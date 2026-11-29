@@ -83,7 +83,9 @@ module LatexBundler
     packager.rb
     arxiv.rb
     sandbox.rb
+    archive_dir.rb
     make_indep.rb
+    figs_archive.rb
     gitignore_check.rb
     cli_targets.rb
     cli_options.rb

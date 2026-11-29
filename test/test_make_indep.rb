@@ -329,7 +329,7 @@ class TestMakeIndep < Minitest::Test
     case expected
     when :none then refute_path_exists ignore
     when :kept then assert_equal before.chomp, File.read(ignore)
-    else assert_equal "#{before}\n# leeni -I backups\narchive/\n", File.read(ignore)
+    else assert_equal "#{before}\n# leeni archive (backups, unused figures)\narchive/\n", File.read(ignore)
     end
   end
 

@@ -61,6 +61,8 @@ require_relative 'lib/leeni/bib_fix'
 require_relative 'lib/leeni/sandbox'
 require_relative 'lib/leeni/gitignore_check'
 require_relative 'lib/leeni/make_indep'
+require_relative 'lib/leeni/archive_dir'
+require_relative 'lib/leeni/figs_archive'
 require_relative 'lib/leeni/cli_targets'
 require_relative 'lib/leeni/cli_options'
 
@@ -157,8 +159,8 @@ module LatexCLI
       warn "#{prog_name}: error: --sandbox cannot be combined with --arxiv, --meta or --bib-extract"
       exit 2
     end
-    if options[:dry_run] && !options[:make_indep] && !options[:bib_fix]
-      warn "#{prog_name}: error: --dry-run only applies to -I/--make-indep and --bib-fix"
+    if options[:dry_run] && !options[:make_indep] && !options[:bib_fix] && !options[:figs_archive_unused]
+      warn "#{prog_name}: error: --dry-run only applies to -I/--make-indep, --bib-fix and --figs-archive-unused"
       exit 2
     end
     return unless options[:make_indep]

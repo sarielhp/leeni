@@ -160,7 +160,10 @@ module LatexCLI
     opts.on('-I', '--make-indep', 'Convert the paper in place to compile with --no-env: copy external styles to styles/, extract cited entries to <doc>.bib; originals saved in archive/old_ver_yy_mm_dd_hh_mm.zip') do
       options[:make_indep] = true
     end
-    opts.on('--dry-run', 'With -I or --bib-fix: show the changes without making them') do
+    opts.on('--figs-archive-unused', 'Build; move files under figs/ the paper does not read (keeping sources of used figures) and emptied directories to archive/figs/') do
+      options[:figs_archive_unused] = true
+    end
+    opts.on('--dry-run', 'With -I, --bib-fix or --figs-archive-unused: show the changes without making them') do
       options[:dry_run] = true
     end
     opts.on('--[no-]styles-inject', 'Enable or disable isolating harvested styles into styles/ and injecting \input@path') do |v|

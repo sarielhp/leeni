@@ -19,6 +19,7 @@ require_relative 'tmp_space'
 require_relative 'bib_extractor'
 require_relative 'bib_checks'
 require_relative 'packager'
+require_relative 'archive_dir'
 
 class LatexIndependizer
   STYLES_DIR = 'styles'
@@ -28,11 +29,7 @@ class LatexIndependizer
   FONT_EXTS = %w[.tfm .vf .pfb .otf .ttf .enc .map].freeze
   NEW_FILES_LIST = 'leeni-make-indep-new-files.txt'
   SKIP_IN_SANDBOX = %w[.git .hg .svn junk .junk].freeze
-  ARCHIVE_DIR = 'archive'
-  ARCHIVE_IGNORE = "#{ARCHIVE_DIR}/".freeze
-  # .gitignore lines (leading and trailing / dropped) that already keep the
-  # whole archive/ directory out of git.
-  IGNORE_COVERS = %w[archive archive/* **/archive].freeze
+  ARCHIVE_DIR = LeeniArchiveDir::DIR
 
   Plan = Struct.new(:copies, :edits) do
     def empty?
@@ -91,7 +88,7 @@ class LatexIndependizer
     backup = write_backup(plan)
     return false unless backup
 
-    keep_archive_out_of_git
+    LeeniArchiveDir.keep_out_of_git
     apply_plan(plan, '.')
     report(plan, backup)
     true
@@ -471,31 +468,6 @@ class LatexIndependizer
   rescue SystemCallError => e
     warn Rainbow("[FAIL] Could not write the backup in #{ARCHIVE_DIR}/: #{e.message}; nothing was changed.").red.bright
     nil
-  end
-
-  # Backups never go into git: a project .gitignore that does not already
-  # ignore archive/ gets a line for the whole directory. A project without
-  # one is left alone.
-  def keep_archive_out_of_git
-    return unless File.file?('.gitignore')
-    return if archive_ignored?
-
-    content = LaTeXUtils.safe_read('.gitignore')
-    separator = content.empty? || content.end_with?("\n") ? '' : "\n"
-    File.write('.gitignore', "#{separator}\n# leeni -I backups\n#{ARCHIVE_IGNORE}\n", mode: 'a')
-    puts " -- Added #{ARCHIVE_IGNORE} to .gitignore"
-  rescue SystemCallError => e
-    warn Rainbow("[WARN] Could not add #{ARCHIVE_IGNORE} to .gitignore: #{e.message}").yellow
-  end
-
-  def archive_ignored?
-    lines = LaTeXUtils.safe_read('.gitignore').lines.map { |line| line.strip.delete_prefix('/').delete_suffix('/') }
-    return true if lines.intersect?(IGNORE_COVERS)
-
-    _, status = Open3.capture2e('git', 'check-ignore', '-q', ARCHIVE_IGNORE)
-    status.success?
-  rescue SystemCallError
-    false
   end
 
   def fill_backup_stage(plan, stage)

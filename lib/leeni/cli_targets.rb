@@ -40,6 +40,8 @@ module LatexCLITargets
       process_make_indep_target(target, options)
     elsif options[:gitignore_init]
       process_gitignore_target(target, options)
+    elsif options[:figs_archive_unused]
+      process_figs_archive_target(target, options)
     elsif options[:meta_only]
       process_meta_target(target, options)
     elsif options[:arxiv]
@@ -75,6 +77,16 @@ module LatexCLITargets
       exit 1
     end
     exit 1 unless LeeniGitignore.new(builder).run!
+  end
+
+  # Only a successful build says which figures the paper reads.
+  def process_figs_archive_target(target, options)
+    builder = LatexBuilder.new(target, options)
+    unless builder.run!
+      warn Rainbow('[FAIL] The paper did not build; no figure was moved.').red.bright
+      exit 1
+    end
+    exit 1 unless LeeniFigsArchive.new(builder).run!
   end
 
   # --zip-alone first converts the paper in place as -I does, so every file

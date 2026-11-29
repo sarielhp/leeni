@@ -72,7 +72,8 @@ l --json paper.tex
 | `-I` | `--make-indep` | flag | `false` | Convert the paper in place to compile with `--no-env` (styles to `styles/`, cited entries to `<doc>.bib`); verified in a sandbox first; originals saved in `archive/old_ver_yy_mm_dd_hh_mm.zip`. |
 | `-Z` | `--zip-alone` | flag | `false` | Convert the paper in place as `-I` does, rebuild with `--no-env` in the cache sandbox, require no errors or alerts and a matching PDF, then zip that sandbox. |
 | *(none)* | `--sandbox` | flag | `false` | After the build, rebuild an isolated copy (kept in the cache) with `--no-env` and compare PDFs; exit 1 on mismatch. |
-| *(none)* | `--dry-run` | flag | `false` | With `-I`: run the sandbox check and print copies and diffs; change nothing. |
+| *(none)* | `--figs-archive-unused` | flag | `false` | Build; move files under `figs/` the build did not read (same-stem sources of used figures stay) and directories left empty to `archive/figs/`; adds `archive/` to an existing `.gitignore`. |
+| *(none)* | `--dry-run` | flag | `false` | With `-I`: run the sandbox check and print copies and diffs; with `--bib-fix` or `--figs-archive-unused`: print the plan; change nothing. |
 | *(none)* | `--bib-fix` | flag | `false` | Build; add missing entries, `@string` macros and `@preamble` blocks to the paper's local `.bib` from `bib_fix_sources` and `BIBINPUTS`; conflicts become `<key>_leeni_alt_N` entries with an alert; exit 1 if keys remain missing. |
 | *(none)* | `--bib-missing` | flag | `false` | Build; print only cited keys missing from the bibliography, one per line; exit 1 if any is missing, 0 if none (regular output and exit 1 on build errors). |
 | `-B` | `--bib-extract`| flag | `false` | Extract cited references into local standalone `.bib` file. |

@@ -58,7 +58,8 @@ All long options accept either `-` or `--` and allow internal dashes to be omitt
 | `--zip-flat` | Packaging | Create self-contained portable zip archive with inlined `.tex`. |
 | `-t`, `--verify` | Packaging | Check the zip's contents in the cache sandbox with `--no-env`, then zip that sandbox. |
 | `-I`, `--make-indep` | Packaging | Convert the paper in place to compile with `--no-env`; originals saved in `archive/old_ver_yy_mm_dd_hh_mm.zip`. |
-| `--dry-run` | Packaging | With `-I`: check the conversion and show the changes without making them. |
+| `--figs-archive-unused` | Packaging | Build; move files under `figs/` the paper does not read (sources of used figures stay) and emptied directories to `archive/figs/`. |
+| `--dry-run` | Packaging | With `-I`, `--bib-fix` or `--figs-archive-unused`: show the changes without making them. |
 | `--bib-fix` | Bibliography | Build; add missing entries, `@string` macros and `@preamble` blocks to the paper's own `.bib` from `bib_fix_sources` and `BIBINPUTS` (see [bibkit.md](bibkit.md)). |
 | `--bib-missing` | Diagnostics | Build as usual; print only the keys of cited entries missing from the bibliography (regular output on errors). |
 | `-B`, `--bib-extract` | Packaging | Extract cited bibliography entries into local `.bib` file. |
@@ -319,6 +320,14 @@ Add `--dry-run` to run the sandbox check and print what would be copied, plus a 
 ```bash
 l -I paper.tex
 l -I --dry-run paper.tex
+```
+
+### `--figs-archive-unused`
+Builds the paper and, if it builds, moves every file under `figs/` (recursively) that the build did not read to `archive/figs/`, at the same relative path. The sources of a figure the build read stay: files in the same directory with the same stem (`plot.ipe`, `plot.svg` for `plot.pdf`), or with the stem minus a view suffix (`plot.ipe` for `plot-2.pdf`, `plot_b.pdf` or `plot-fig3.pdf`). Hidden files (`.keep`, `.gitignore`) stay where they are. Directories left empty, `figs/` included, move to `archive/` too. A name already taken in `archive/figs/` gets `-2`, `-3`, … before its extension, so nothing is overwritten. If the project has a `.gitignore` that does not already ignore `archive/`, `archive/` is added to it. Only the figures this build reads count: a figure used only by another variant of the paper (another `\documentclass` branch, a commented-out `\includegraphics`) is archived, and can be moved back from `archive/figs/`. Refuses to run when `figs/` is a symbolic link.
+Add `--dry-run` to list the files and directories that would move, without moving them.
+```bash
+l --figs-archive-unused paper.tex
+l --figs-archive-unused --dry-run paper.tex
 ```
 
 ### `--bib-missing`

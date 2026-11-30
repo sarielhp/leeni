@@ -700,8 +700,10 @@ module LaTeXDiagnostics
       errors = place_merged_brace_errors(prepare_error_items(compiler_errors), brace_errors)
       alerts, warnings, whatevers = partition_diagnostics(content, extract_warnings(content, verbose: false))
       alerts = alerts.reject { |alert| distribution_box_alert?(alert) }
-      Leeni::DiagnosticAnalysis.new(errors: errors, alerts: alerts, warnings: warnings, whatevers: whatevers,
-                                    error_count: errors.size, brace_errors: brace_errors)
+      confine_to_document_sources!(
+        Leeni::DiagnosticAnalysis.new(errors: errors, alerts: alerts, warnings: warnings, whatevers: whatevers,
+                                      error_count: errors.size, brace_errors: brace_errors)
+      )
     end
 
     def report_error_summary(analysis, raw, io: $stdout)

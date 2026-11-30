@@ -143,8 +143,8 @@ module LaTeXDiagnostics
     def normalize_diagnostic(item, tier)
       cat = item[:category] || item.dig(:catalog, :category) || (respond_to?(:diagnostic_category, true) ? diagnostic_category(item) : nil)
       {
-        file: compile_display_file(item),
-        line: normalized_line(item),
+        file: item[:unplaced] ? nil : compile_display_file(item),
+        line: item[:unplaced] ? nil : normalized_line(item),
         col: normalized_col(item),
         tier: tier.to_s,
         category: cat,

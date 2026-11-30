@@ -20,6 +20,7 @@ require_relative 'build_workspace'
 require_relative 'compatibility'
 require_relative 'diagnostics'
 require_relative 'brace_checker'
+require_relative 'document_sources'
 require_relative 'bib_manager'
 require_relative 'build_runtime'
 require_relative 'index_pass'
@@ -462,28 +463,7 @@ class LatexBuilder
   def extract_fls_dependencies(fls_path)
     return [] unless File.exist?(fls_path)
 
-    root_abs = File.expand_path('.')
-    deps = []
-
-    File.foreach(fls_path) do |line|
-      next unless line.start_with?('INPUT ')
-
-      path = line.sub(/\AINPUT\s+/, '').strip
-      next if path.empty?
-
-      abs = File.expand_path(path)
-      workspace_abs = File.expand_path(@junk_dir)
-      next if abs == workspace_abs || abs.start_with?(workspace_abs + File::SEPARATOR)
-
-      if abs.start_with?(root_abs + File::SEPARATOR) && File.file?(abs)
-        rel = abs.sub(%r{\A#{Regexp.escape(root_abs)}/?}, '')
-        next if rel.start_with?("#{@junk_dir}/") || rel.start_with?('junk/') || rel.start_with?('.junk/') || rel.empty?
-
-        deps << rel
-      end
-    end
-
-    deps.uniq
+    LeeniDocumentSources.new(fls_path, junk_dir: @junk_dir).project_files
   end
 
   def snapshot_build_inputs!
@@ -702,9 +682,7 @@ class LatexBuilder
   end
 
   def collect_brace_check_candidates
-    fls_file = File.join(@junk_dir, "#{@bfilename}.fls")
-    candidates = File.exist?(fls_file) ? extract_fls_dependencies(fls_file).select { |f| f.end_with?('.tex') } : []
-    candidates.concat(Dir['*.tex', '*/*.tex'].select { |f| File.file?(f) })
+    candidates = document_sources&.tex_files || []
     patterns = @options[:exclude_source_tex] || LaTeXUtils::DEFAULT_EXCLUDE_SOURCE_PATTERNS
     candidates.uniq.reject do |f|
       f == @filename || patterns.any? { |pat| File.fnmatch?(pat, f, File::FNM_CASEFOLD | File::FNM_EXTGLOB) }

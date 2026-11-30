@@ -390,7 +390,7 @@ module LatexBuildRuntime
 
     command = build_latex_pass_cmd
     write_pass_header(pass_log, command)
-    pass_started_at = Time.now
+    pass_started_at = @pass_started_at = Time.now
     output, status = capture_pass_output(command)
     return run_latex_pass(suffix) if !status.success? && seed_missing_aux(output)
 

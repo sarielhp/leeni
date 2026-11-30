@@ -240,14 +240,20 @@ module LaTeXDiagnostics
       [primary, "junk/#{@bfilename}.#{extension}", ".junk/#{@bfilename}.#{extension}"].uniq
     end
 
+    # The files the last TeX pass read; nil without a recorder file from this
+    # build. Other .tex files in the directory (an old draft, a copy) are not
+    # part of the document: scanning them reported their alerts and sent
+    # warning locations into them.
+    def document_sources
+      fls_file = diagnostic_artifact_candidates('fls').find { |f| File.file?(f) }
+      LeeniDocumentSources.load(fls_file, junk_dir: diagnostics_junk_dir, pass_started_at: @pass_started_at)
+    end
+
+    # The main file, and the .tex files the pass read.
     def collect_source_candidates
       candidates = []
       candidates << @filename if @filename && File.file?(@filename)
-      fls_file = diagnostic_artifact_candidates('fls').find { |f| File.file?(f) }
-      if @bfilename && fls_file && respond_to?(:extract_fls_dependencies, true)
-        candidates.concat(extract_fls_dependencies(fls_file).select { |f| f.end_with?('.tex') })
-      end
-      candidates.concat(Dir['*.tex', '*/*.tex'].select { |f| File.file?(f) })
+      candidates.concat(document_sources&.tex_files || [])
       patterns = (@options && @options[:exclude_source_tex]) || LaTeXUtils::DEFAULT_EXCLUDE_SOURCE_PATTERNS
       candidates.uniq.reject do |f|
         patterns.any? { |pat| File.fnmatch?(pat, f, File::FNM_CASEFOLD | File::FNM_EXTGLOB) }

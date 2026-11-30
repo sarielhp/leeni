@@ -1,0 +1,114 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative 'test_env'
+require 'minitest/autorun'
+require 'tmpdir'
+require 'fileutils'
+require_relative 'leeni_test_support'
+
+# The document's sources are the files the TeX pass read (its .fls), and a
+# diagnostic may only point into one of them.
+class TestDocumentSources < LeeniTestBase
+  # A project with a main file, an \input chapter, an unread draft and a build
+  # directory; the .fls lists what a pass over main.tex would read.
+  def in_project
+    Dir.mktmpdir('leeni_doc_sources') do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p(%w[ch drafts junk sys])
+        %w[main.tex ch/one.tex drafts/old.tex junk/main.aux junk/main.bbl sys/article.cls].each do |f|
+          File.write(f, "%\n")
+        end
+        File.symlink('ch', 'alias')
+        File.write('junk/main.fls', <<~FLS)
+          PWD #{File.expand_path('.')}
+          INPUT #{File.expand_path('sys/article.cls')}
+          INPUT main.tex
+          INPUT ./ch/one.tex
+          INPUT junk/main.aux
+          INPUT junk/main.bbl
+          OUTPUT junk/main.log
+        FLS
+        yield LeeniDocumentSources.load('junk/main.fls', junk_dir: 'junk')
+      end
+    end
+  end
+
+  def test_tex_files_are_the_project_sources_the_pass_read
+    in_project { |sources| assert_equal %w[main.tex ch/one.tex], sources.tex_files }
+  end
+
+  def test_locations_must_be_files_the_pass_read
+    in_project do |sources|
+      %w[main.tex ./ch/one.tex alias/one.tex main.bbl junk/main.aux].each { |f| assert sources.allows?(f), f }
+      assert sources.allows?(File.expand_path('sys/article.cls'))
+      refute sources.allows?('drafts/old.tex')
+      refute sources.allows?('missing.tex')
+    end
+  end
+
+  def test_tool_files_and_unplaced_messages_are_outside_the_rule
+    in_project do |sources|
+      [nil, '', './bibliography', 'refs.bib', 'main.blg', 'main.pdf'].each { |f| assert sources.allows?(f), f.inspect }
+    end
+  end
+
+  def test_no_recorder_file_or_one_older_than_the_pass_gives_nothing
+    in_project do
+      assert_nil LeeniDocumentSources.load('junk/none.fls', junk_dir: 'junk')
+      File.utime(Time.now - 60, Time.now - 60, 'junk/main.fls')
+      assert_nil LeeniDocumentSources.load('junk/main.fls', junk_dir: 'junk', pass_started_at: Time.now)
+      refute_nil LeeniDocumentSources.load('junk/main.fls', junk_dir: 'junk', pass_started_at: Time.now - 120)
+      File.write('junk/main.fls', "PWD #{Dir.pwd}\n")
+      assert_nil LeeniDocumentSources.load('junk/main.fls', junk_dir: 'junk')
+    end
+  end
+
+  # Mixes in the diagnostics with the project's build directory.
+  class Diagnostics
+    include LaTeXDiagnostics
+
+    def initialize
+      @filename = 'main.tex'
+      @bfilename = 'main'
+      @junk_dir = 'junk'
+      @options = { color: false }
+    end
+  end
+
+  def analysis_with(item)
+    Leeni::DiagnosticAnalysis.new(errors: [], alerts: [], warnings: [item], whatevers: [], error_count: 0,
+                                  brace_errors: [])
+  end
+
+  def foreign_warning = { file: 'drafts/old.tex', line: 7, line_str: '7', text: 'Warning: overfull', tier: 'warnings' }
+
+  def test_a_location_outside_the_sources_raises_in_strict_mode
+    in_project do
+      assert_raises(LeeniDocumentSources::ForeignLocation) do
+        Diagnostics.new.confine_to_document_sources!(analysis_with(foreign_warning))
+      end
+    end
+  end
+
+  def test_otherwise_the_location_is_dropped_and_the_message_says_why
+    in_project do
+      item = foreign_warning
+      with_env(LeeniDocumentSources::STRICT_ENV => nil) do
+        Diagnostics.new.confine_to_document_sources!(analysis_with(item))
+      end
+      assert_equal LeeniDocumentSources::UNPLACED_FILE, item[:file]
+      assert_nil item[:line]
+      assert_includes item[:text], 'leeni could not place this message'
+      refute_includes item[:formatted], 'old.tex'
+    end
+  end
+
+  def with_env(vars)
+    saved = vars.keys.to_h { |k| [k, ENV.fetch(k, nil)] }
+    vars.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+    yield
+  ensure
+    saved.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+  end
+end

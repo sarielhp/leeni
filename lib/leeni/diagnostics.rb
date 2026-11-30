@@ -22,6 +22,7 @@ require_relative 'diagnostic_bib_messages'
 require_relative 'diagnostic_key_suggestions'
 require_relative 'diagnostic_lost_floats'
 require_relative 'diagnostic_end_of_document'
+require_relative 'diagnostic_source_confinement'
 
 module LaTeXDiagnostics
   include Formatting
@@ -34,6 +35,7 @@ module LaTeXDiagnostics
   include KeySuggestions
   include LostFloats
   include EndOfDocument
+  include SourceConfinement
 
   DIAGNOSTIC_EXPLANATIONS = LaTeXErrorCatalog::WARNING_EXPLANATIONS
 
@@ -134,8 +136,10 @@ module LaTeXDiagnostics
     errors = count_latex_errors(new_content, 0) + counts[:biberr]
     promoted, alert_items, reg_warns = promote_error_grade_items(alert_items, reg_warns)
     err_items.concat(promoted.map { |item| alert_as_error(item) })
-    Leeni::DiagnosticAnalysis.new(errors: prepare_error_items(err_items), alerts: alert_items, warnings: reg_warns,
-                                  whatevers: what_items, error_count: errors + promoted.size, brace_errors: [])
+    confine_to_document_sources!(
+      Leeni::DiagnosticAnalysis.new(errors: prepare_error_items(err_items), alerts: alert_items, warnings: reg_warns,
+                                    whatevers: what_items, error_count: errors + promoted.size, brace_errors: [])
+    )
   end
 
   # Duplicate labels silently rebind every \ref to the last definition, so they

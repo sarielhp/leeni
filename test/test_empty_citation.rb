@@ -42,13 +42,14 @@ class TestEmptyCitation < LeeniTestBase
     \end{document}
   TEX
 
-  def build(final: false)
+  def build(final: false, extra: {})
     Dir.mktmpdir('leeni_empty_cite_build') do |dir|
       FileUtils.mkdir_p(%w[cache paper].map { |d| File.join(dir, d) })
       saved = ENV.fetch('XDG_CACHE_HOME', nil)
       ENV['XDG_CACHE_HOME'] = File.join(dir, 'cache')
       Dir.chdir(File.join(dir, 'paper')) do
         File.write('main.tex', MAIN)
+        extra.each { |path, text| FileUtils.mkdir_p(File.dirname(path)) && File.write(path, text) }
         File.write('refs.bib', "@book{k, author={A}, title={T}, year=2000, publisher={P}}\n")
         opts = { engine: 'pdflatex', passes: 4, lock: false, force: true, final: final }
         out, err = capture_io do
@@ -74,5 +75,15 @@ class TestEmptyCitation < LeeniTestBase
   def test_final_profile_makes_it_an_error
     skip 'bibtex not installed' unless system('bibtex --version', out: File::NULL, err: File::NULL)
     assert_match(/Errors: [1-9]/, build(final: true))
+  end
+
+  # A .tex next to the paper that the document never reads (an old draft) is
+  # not part of the document: its empty citations were reported as alerts.
+  def test_files_the_document_does_not_read_are_not_scanned
+    skip 'bibtex not installed' unless system('bibtex --version', out: File::NULL, err: File::NULL)
+    text = build(extra: { 'drafts/old.tex' => "Old \\cite{} text.\n", 'other.tex' => "\\cite{}\n" })
+    assert_match(/^3: .*Empty \\cite\{\}/, text)
+    refute_includes text, 'old.tex'
+    refute_includes text, 'other.tex'
   end
 end

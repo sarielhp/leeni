@@ -15,7 +15,8 @@ module LaTeXCompileFormat
   WARNING_HEADER_PATTERN = /^(?:LaTeX|Class|Package|\*)(?:\s+[-\w.@*]+)*\s+[Ww]arning:\s*/
 
   def render(record, color: true, link: false)
-    loc = format_location(record[:file], record[:line], record[:col], color: color, link: link)
+    # A message leeni could not place has no file: GNU's "program: message".
+    loc = record[:file] ? format_location(record[:file], record[:line], record[:col], color: color, link: link) : 'leeni:'
     sev = format_severity(record[:tier], color: color)
     msg = format_message(record, color: color)
 

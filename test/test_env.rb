@@ -38,3 +38,7 @@ module LeeniTestLoad
     (seconds * factor).round(3)
   end
 end
+
+# A diagnostic that points into a file the TeX pass never read (not in its
+# .fls) raises in tests instead of being shown without a location.
+ENV['LEENI_STRICT_SOURCES'] ||= '1'

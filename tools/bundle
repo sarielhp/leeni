@@ -39,6 +39,7 @@ module LatexBundler
     help_manual.rb
     cli_help.rb
     brace_checker.rb
+    document_sources.rb
     final_checks.rb
     pdf_checks.rb
     flattener.rb
@@ -64,6 +65,7 @@ module LatexBundler
     diagnostic_key_suggestions.rb
     diagnostic_lost_floats.rb
     diagnostic_end_of_document.rb
+    diagnostic_source_confinement.rb
     diagnostics.rb
     bbl_provenance.rb
     bib_manager.rb

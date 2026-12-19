@@ -31,7 +31,7 @@ class TestTmpSpace < Minitest::Test
       made = LeeniTmp.mktmpdir('zip-stage')
       assert_equal File.join(tmp, LeeniTmp.user_name, 'leeni', 'zip-stage'), File.dirname(made)
       assert_match(/\A\d{8}-\d{6}-/, File.basename(made))
-      assert_equal 0o700, File.stat(File.dirname(made)).mode & 0o777
+      assert_equal 0o700, File.stat(File.dirname(made)).mode & 0o777 unless Gem.win_platform?
 
       kept = nil
       LeeniTmp.mktmpdir('report') { |d| kept = d }
@@ -63,11 +63,24 @@ class TestTmpSpace < Minitest::Test
     end
   end
 
-  def test_user_directory_open_to_others_is_refused
+  def test_project_directory_open_to_others_is_made_private
+    skip 'POSIX permission bits' if Gem.win_platform?
     with_tmpdir do |tmp|
-      hostile = File.join(tmp, LeeniTmp.user_name)
-      Dir.mkdir(hostile)
-      File.chmod(0o777, hostile)
+      project = File.join(tmp, LeeniTmp.user_name, 'leeni')
+      FileUtils.mkdir_p(project)
+      File.chmod(0o777, project)
+      LeeniTmp.root
+      assert_equal 0o700, File.stat(project).mode & 0o777
+    end
+  end
+
+  def test_symlinked_project_directory_is_refused
+    skip 'symlinks' if Gem.win_platform?
+    with_tmpdir do |tmp|
+      elsewhere = File.join(tmp, 'elsewhere')
+      Dir.mkdir(elsewhere)
+      FileUtils.mkdir_p(File.join(tmp, LeeniTmp.user_name))
+      File.symlink(elsewhere, File.join(tmp, LeeniTmp.user_name, 'leeni'))
       assert_raises(SystemExit) { capture_io { LeeniTmp.root } }
     end
   end

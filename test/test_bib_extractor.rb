@@ -71,7 +71,7 @@ class TestBibExtractor < Minitest::Test
       FileUtils.mkdir_p(sub_dir)
       dummy_builder = Struct.new(:filename, :bfilename, :bdir, :options).new('paper.tex', 'paper', dir, {})
       saved = ENV.fetch('BIBINPUTS', nil)
-      ENV['BIBINPUTS'] = ".:#{sub_dir}:"
+      ENV['BIBINPUTS'] = LeeniTestPaths.join('.', sub_dir, '')
       Dir.chdir(dir) do
         extractor = LaTeXBibExtractor.new(dummy_builder)
         assert extractor.send(:validate_target_safety!, File.expand_path('paper.bib')),

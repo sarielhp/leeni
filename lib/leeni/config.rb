@@ -203,7 +203,7 @@ module LaTeXConfig
 
     FileUtils.mkdir_p(CONFIG_DIR)
     content = File.file?(LEGACY_GLOBAL_CONFIG_FILE) ? File.read(LEGACY_GLOBAL_CONFIG_FILE) : DEFAULT_CONFIG_TEMPLATE
-    File.write(GLOBAL_CONFIG_FILE, content)
+    File.binwrite(GLOBAL_CONFIG_FILE, content)
   rescue StandardError
     # Silently ignore if unable to create in restricted environments
   end
@@ -222,7 +222,7 @@ module LaTeXConfig
       return
     end
 
-    File.write(local_path, DEFAULT_CONFIG_TEMPLATE)
+    File.binwrite(local_path, DEFAULT_CONFIG_TEMPLATE)
     puts "Created local configuration file: #{local_path}"
   end
 
@@ -248,7 +248,7 @@ module LaTeXConfig
         'owner' => 'latex',
         'fileLocation' => ['relative', '${workspaceFolder}'],
         'pattern' => {
-          'regexp' => '^([^:]+):(\\d+)(?::(\\d+))?:\\s+(error|warning|alert|note):\\s+(.*)$',
+          'regexp' => '^((?:[A-Za-z]:)?[^:]+):(\\d+)(?::(\\d+))?:\\s+(error|warning|alert|note):\\s+(.*)$',
           'file' => 1,
           'line' => 2,
           'column' => 3,
@@ -268,7 +268,7 @@ module LaTeXConfig
     tasks = raw_tasks.reject { |t| t.is_a?(Hash) && [VSCODE_TASK_LABEL, 'Build LaTeX (latex_it)'].include?(t['label']) }
     tasks << default_vscode_task
     data['tasks'] = tasks
-    File.write(tasks_file, "#{JSON.pretty_generate(data)}\n")
+    File.binwrite(tasks_file, "#{JSON.pretty_generate(data)}\n")
     tasks_file
   end
 
@@ -299,7 +299,7 @@ module LaTeXConfig
     data['latex-workshop.latex.autoBuild.cleanAndRetry.enabled'] = false
     data['latex-workshop.view.pdf.viewer'] ||= 'tab'
 
-    File.write(settings_file, "#{JSON.pretty_generate(data)}\n")
+    File.binwrite(settings_file, "#{JSON.pretty_generate(data)}\n")
     settings_file
   end
 
@@ -434,7 +434,7 @@ module LaTeXConfig
   def self.init_gitignore!(dir = '.')
     target = File.join(dir, '.gitignore')
     unless File.exist?(target)
-      File.write(target, DEFAULT_GITIGNORE_TEMPLATE)
+      File.binwrite(target, DEFAULT_GITIGNORE_TEMPLATE)
       puts "      Created #{target} with standard leeni and LaTeX ignore rules."
       return [target, :created]
     end
@@ -453,7 +453,7 @@ module LaTeXConfig
     end
 
     addition = "\n# Added by leeni --gitignore-init\n" + missing.join("\n") + "\n"
-    File.open(target, 'a') { |f| f.write(addition) }
+    File.open(target, 'ab') { |f| f.write(addition) }
     puts "      Updated #{target} (+#{missing.size} #{missing.size == 1 ? 'entry' : 'entries'} added)."
     [target, :updated]
   end
@@ -480,7 +480,8 @@ module LaTeXConfig
 
   def self.save_settings!(settings, target_file)
     FileUtils.mkdir_p(File.dirname(target_file))
-    content = File.exist?(target_file) ? File.read(target_file) : DEFAULT_CONFIG_TEMPLATE.dup
+    # Read raw (not text mode), so a CRLF file stays CRLF on Windows when written back.
+    content = File.exist?(target_file) ? File.read(target_file, mode: 'rb:UTF-8') : DEFAULT_CONFIG_TEMPLATE.dup
 
     settings.each do |k, v|
       if k == 'zip' && v.is_a?(Hash)
@@ -490,7 +491,7 @@ module LaTeXConfig
       end
     end
 
-    File.write(target_file, content)
+    File.binwrite(target_file, content)
     true
   rescue StandardError => e
     warn " -- Warning: Could not persist settings to #{target_file}: #{e.message}"
@@ -539,7 +540,7 @@ module LaTeXConfig
       return false
     end
 
-    content = File.read(file)
+    content = File.read(file, mode: 'rb:UTF-8') # raw, as save_settings! reads it
     unless JSON.parse(strip_comments(content)).key?(key)
       puts "#{key} is already unset in #{file}"
       return true
@@ -552,7 +553,7 @@ module LaTeXConfig
     end
 
     JSON.parse(strip_comments(changed))
-    File.write(file, changed)
+    File.binwrite(file, changed)
     puts "Unset #{key} in #{file}"
     true
   rescue JSON::ParserError => e

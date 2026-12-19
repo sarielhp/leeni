@@ -6,6 +6,12 @@ require 'minitest/autorun'
 require 'open3'
 
 class TestCodeMetrics < Minitest::Test
+  # Developer tooling (bubblewrap sandbox, code audit) that runs on Linux only.
+  def setup
+    skip 'Linux-only developer tooling' if Gem.win_platform?
+    super
+  end
+
   ROOT = File.expand_path('..', __dir__)
 
   def test_ast_code_metrics_zero_violations

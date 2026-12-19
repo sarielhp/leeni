@@ -54,15 +54,15 @@ module LeeniReport
 
   def stage_bundle(stage, target, options, level)
     diagnostics = capture_diagnostics(target, options)
-    File.write(File.join(stage, 'diagnostics.json'), diagnostics[:json])
-    File.write(File.join(stage, 'diagnostics.txt'), diagnostics[:text])
+    File.binwrite(File.join(stage, 'diagnostics.json'), diagnostics[:json])
+    File.binwrite(File.join(stage, 'diagnostics.txt'), diagnostics[:text])
     build_dir = LeeniBuildWorkspace.resolve('.', options[:junk_dir] || options[:config_junk_dir])
     copy_build_files(build_dir, File.join(stage, 'build'))
     copy_quarantine(File.join(stage, 'quarantine'))
     sources = level == 'full' ? copy_sources(build_dir, target, File.join(stage, 'sources')) : []
     manifest = manifest(target, options, level, diagnostics, sources)
     manifest[:project_record] = LeeniProjectRecord.touch_report!(build_dir) if File.directory?(build_dir)
-    File.write(File.join(stage, 'manifest.json'), JSON.pretty_generate(manifest))
+    File.binwrite(File.join(stage, 'manifest.json'), JSON.pretty_generate(manifest))
     Dir.glob('**/*', base: stage).select { |rel| File.file?(File.join(stage, rel)) }.sort
   end
 

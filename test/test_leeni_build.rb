@@ -342,7 +342,6 @@ class TestLeeniBuild < LeeniTestBase
       cfg = LaTeXConfig.load_merged_config(dir)
       assert_equal 'lualatex', cfg['engine']
       assert_equal true, cfg.dig('zip', 'inject_styles')
-      assert_equal false, cfg['fast']
     end
   end
 

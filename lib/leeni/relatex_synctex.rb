@@ -40,8 +40,9 @@ module LeeniRelatexSynctex
   def pid_path(junk_dir) = File.join(junk_dir, PID_FILE)
   def log_path(junk_dir) = File.join(junk_dir, LOG_FILE)
 
+  # Not on Windows: the run is detached with nice and identified through /proc.
   def wanted?(options, engine)
-    options[:relatex_synctex] == true && engine == RELATEX_ENGINE &&
+    options[:relatex_synctex] == true && engine == RELATEX_ENGINE && !LeeniPlatform.windows? &&
       EXCLUDING_OPTIONS.none? { |key| options[key] } && LaTeXUtils.command_available?(COMMAND)
   end
 
@@ -60,7 +61,7 @@ module LeeniRelatexSynctex
     pdf = "#{File.basename(main_file, '.*')}.pdf"
     command = ['nice', '-n', '19', COMMAND, 'synctex', '.', '--main', main_file, '--for', pdf]
     command << '--replace-pdf' if replace_pdf
-    File.write(log_path(junk_dir), "#{LOG_HEADER}#{command.join(' ')}\n")
+    File.binwrite(log_path(junk_dir), "#{LOG_HEADER}#{command.join(' ')}\n")
     pid = Process.spawn(env, *command, in: File::NULL, out: [log_path(junk_dir), 'a'], err: %i[child out],
                                        pgroup: true)
     Process.detach(pid)
@@ -71,7 +72,7 @@ module LeeniRelatexSynctex
   end
 
   def record(junk_dir, pid)
-    File.write(pid_path(junk_dir), "#{pid}\n")
+    File.binwrite(pid_path(junk_dir), "#{pid}\n")
     pid
   rescue SystemCallError
     pid

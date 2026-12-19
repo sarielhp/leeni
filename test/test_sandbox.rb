@@ -62,7 +62,7 @@ class TestSandbox < Minitest::Test
     FileUtils.mkdir_p(outside)
     File.write(File.join(outside, 'bar.sty'), "\\ProvidesPackage{bar}\n\\newcommand{\\msg}{OLD}\n")
     write('paper.tex', "\\documentclass{article}\n\\usepackage{bar}\n\\begin{document}\\msg\\end{document}\n")
-    @env['TEXINPUTS'] = ".:#{outside}:"
+    @env['TEXINPUTS'] = LeeniTestPaths.join('.', outside, '')
     assert_build_success
     assert_includes assert_build_success, 'up-to-date'
     File.write(File.join(outside, 'bar.sty'), "\\ProvidesPackage{bar}\n\\newcommand{\\msg}{NEW}\n")
@@ -75,7 +75,7 @@ class TestSandbox < Minitest::Test
     FileUtils.mkdir_p(outside)
     File.write(File.join(outside, 'bar.sty'), "\\ProvidesPackage{bar}\n\\newcommand{\\msg}{OLD}\n")
     write('paper.tex', "\\documentclass{article}\n\\usepackage{bar}\n\\begin{document}\\msg\\end{document}\n")
-    @env['TEXINPUTS'] = ".:#{outside}:"
+    @env['TEXINPUTS'] = LeeniTestPaths.join('.', outside, '')
 
     first = assert_build_success('--sandbox')
     assert_includes first, 'Sandbox refreshed: 2 copied'

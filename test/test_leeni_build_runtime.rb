@@ -260,7 +260,7 @@ class TestLeeniBuildRuntime < LeeniTestBase
 
   def test_capture_pass_output_executes_and_terminates_on_timeout
     builder = legacy_builder('main.tex', timeout: 1)
-    out, status = builder.send(:capture_pass_output, %w[sleep 5])
+    out, status = builder.send(:capture_pass_output, [RbConfig.ruby, '-e', 'sleep 5'])
     refute status.success?
     assert_includes out, 'Compilation timed out'
   end
@@ -393,6 +393,7 @@ class TestLeeniBuildRuntime < LeeniTestBase
   end
 
   def test_subcommand_interrupt_exits_with_signal_status
+    skip 'POSIX signals and pgrep' if Gem.win_platform?
     Dir.mktmpdir('leeni_sigint') do |dir|
       tex = File.join(dir, 'slow.tex')
       File.write(tex, "\\documentclass{article}\n\\begin{document}\n\\loop\\iftrue\\repeat\n\\end{document}\n")

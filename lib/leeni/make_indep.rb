@@ -339,7 +339,7 @@ class LatexIndependizer
 
   # Local for -I: a project file, named relatively so it moves with the paper.
   def local_bib?(name)
-    !name.start_with?('/', '~') && LatexBibChecks.local_source?(name, @options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS)
+    !LeeniPlatform.absolute_path?(name) && !name.start_with?('~') && LatexBibChecks.local_source?(name, @options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS)
   end
 
   def extract_bibliography(extractor)
@@ -407,7 +407,7 @@ class LatexIndependizer
     plan.edits.each do |rel, content|
       target = File.join(root, rel)
       FileUtils.mkdir_p(File.dirname(target))
-      File.write(target, content)
+      File.binwrite(target, content)
     end
   end
 
@@ -473,8 +473,8 @@ class LatexIndependizer
   def fill_backup_stage(plan, stage)
     existing, created = plan.paths.partition { |rel| File.file?(rel) }
     existing.each { |rel| LaTeXPackagingShared.copy_preserving_path(rel, stage) }
-    File.write(File.join(stage, NEW_FILES_LIST),
-               "# Files added by leeni --make-indep; delete them to undo.\n#{created.map { |rel| "#{rel}\n" }.join}")
+    File.binwrite(File.join(stage, NEW_FILES_LIST),
+                  "# Files added by leeni --make-indep; delete them to undo.\n#{created.map { |rel| "#{rel}\n" }.join}")
   end
 
   def report(plan, backup)
@@ -500,13 +500,29 @@ class LatexIndependizer
     end
 
     puts " -- edit #{rel}"
-    LeeniTmp.mktmpdir('indep-diff') do |dir|
-      updated = File.join(dir, File.basename(rel))
-      File.write(updated, content)
-      diff, = Open3.capture2e('diff', '-u', '--label', "#{rel} (now)", '--label', "#{rel} (after -I)", rel, updated)
-      puts diff.lines.map { |line| "      #{line}" }.join
-    end
+    diff = LaTeXUtils.command_available?('diff') ? unified_diff(rel, content) : changed_region(File.binread(rel), content)
+    puts diff.lines.map { |line| "      #{line}" }.join
   rescue SystemCallError
     nil
+  end
+
+  def unified_diff(rel, content)
+    LeeniTmp.mktmpdir('indep-diff') do |dir|
+      updated = File.join(dir, File.basename(rel))
+      File.binwrite(updated, content)
+      Open3.capture2e('diff', '-u', '--label', "#{rel} (now)", '--label', "#{rel} (after -I)", rel, updated).first
+    end
+  end
+
+  # Without diff (Windows): the lines between the unchanged first and last ones.
+  def changed_region(old_text, new_text)
+    old_lines = old_text.lines
+    new_lines = new_text.lines
+    head = old_lines.zip(new_lines).take_while { |a, b| a == b }.size
+    tail = 0
+    tail += 1 while tail < [old_lines.size, new_lines.size].min - head && old_lines[-1 - tail] == new_lines[-1 - tail]
+    removed = old_lines[head...(old_lines.size - tail)].map { |line| "-#{line}" }
+    added = new_lines[head...(new_lines.size - tail)].map { |line| "+#{line}" }
+    "@@ line #{head + 1} @@\n#{(removed + added).map { |line| line.end_with?("\n") ? line : "#{line}\n" }.join}"
   end
 end

@@ -9,6 +9,12 @@ require 'open3'
 require 'json'
 
 class TestBwsReview < Minitest::Test
+  # Developer tooling (bubblewrap sandbox, code audit) that runs on Linux only.
+  def setup
+    skip 'Linux-only developer tooling' if Gem.win_platform?
+    super
+  end
+
   BIN = File.expand_path('../tools/bws_run', __dir__)
 
   def with_source

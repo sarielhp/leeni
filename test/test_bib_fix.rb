@@ -48,7 +48,7 @@ class TestBibFix < LeeniTestBase
       end
       File.write(File.join(dir, 'paper.tex'), tex)
       File.write(File.join(dir, 'paper.bib'), local) if local
-      yield dir, { 'BIBINPUTS' => "#{lib}:" }
+      yield dir, { 'BIBINPUTS' => LeeniTestPaths.join(lib, '') }
     end
   end
 

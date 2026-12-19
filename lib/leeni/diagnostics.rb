@@ -43,7 +43,10 @@ module LaTeXDiagnostics
     tex sty cls aux bbl bib dtx def ldf cfg clo toc lof lot png pdf jpg eps fd fontspec out idx code\.tex
   ].join('|').freeze
 
-  LOG_FILE_PATTERN = %r{\A\((?:"([^"]+)"|((?:\.{1,2}[\\/][^\s()]+|[a-zA-Z0-9_\-./]+?\.(?:#{LOG_FILE_EXTENSIONS}))\b))}
+  # An optional drive letter: TeX on Windows logs absolute paths as c:/Users/....
+  LOG_FILE_DRIVE = '(?:[A-Za-z]:)?'
+
+  LOG_FILE_PATTERN = %r{\A\((?:"([^"]+)"|((?:\.{1,2}[\\/][^\s()]+|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:#{LOG_FILE_EXTENSIONS}))\b))}
 
   # One canonical recogniser for a LaTeX/package/class warning header. Five
   # near-but-not-equal variants of this used to be spelled out inline, and the
@@ -83,6 +86,28 @@ module LaTeXDiagnostics
 
   def typeset_source_echo?(line)
     line.match?(%r{^\s*\\[A-Z][A-Z0-9]*/\S+\s})
+  end
+
+  # The error of a helper script TeX ran (TeX Live's runscript.tlu wrapper of
+  # mktexpk or extractbb, a Perl tool) names a line of the script, not of the
+  # document: it is placed where TeX was, like a "!" error. Lua is left out:
+  # LuaTeX reports errors in a project's own .lua files this way.
+  TOOL_SCRIPT_ERROR = /\A(.+?\.(?:tlu|texlua|pl|py|rb|sh)):\d+:\s+(.*)\z/im
+
+  def tool_script?(file) = "#{file}:0: x".match?(TOOL_SCRIPT_ERROR)
+
+  # "...\runscript.tlu:922: ...\runscript.tlu:431: attempt to ..." (Lua nests
+  # them) -> "attempt to ... (in helper script runscript.tlu)": a line of the
+  # script would read as the document's (extract_error_line takes the first
+  # ":N:").
+  def unlocate_tool_script_error(line)
+    message = line
+    script = nil
+    while (match = message.match(TOOL_SCRIPT_ERROR))
+      script = match[1].split(%r{[\\/]}).last
+      message = match[2].chomp
+    end
+    script ? "#{message} (in helper script #{script})" : line
   end
 
   def extract_error_line(err_text)

@@ -21,7 +21,8 @@ class TestBblProvenance < LeeniTestBase
         [139] biblatexml.pm:200> INFO - Found biblatexml data source 'extra.bltxml'
         [140] bibtex.pm:1519> INFO - Found BibTeX data source 'https://example.org/x.bib'
       LOG
-      assert_equal ['/papers/refs.bib', File.join(dir, 'extra.bltxml')], P.logged_inputs(:biber, blg, dir, {})
+      expected = [File.expand_path('/papers/refs.bib'), File.join(dir, 'extra.bltxml')] # C:/papers/... on Windows
+      assert_equal expected, P.logged_inputs(:biber, blg, dir, {})
     end
   end
 

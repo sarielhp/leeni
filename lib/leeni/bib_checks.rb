@@ -143,7 +143,7 @@ module LatexBibChecks
   end
 
   def self.write_cache(path, files)
-    File.write(path, JSON.generate({ 'format' => CACHE_FORMAT, 'files' => files }))
+    File.binwrite(path, JSON.generate({ 'format' => CACHE_FORMAT, 'files' => files }))
   rescue SystemCallError
     nil
   end

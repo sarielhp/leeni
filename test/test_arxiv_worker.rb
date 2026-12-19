@@ -87,6 +87,7 @@ class TestArxivWorker < Minitest::Test
   end
 
   def test_command_uses_null_stdin_and_pgroup
+    skip 'POSIX process groups' if Gem.win_platform?
     worker do |runner, _root|
       spawn_args = nil
       mock_spawn = lambda do |*_args, **kwargs|

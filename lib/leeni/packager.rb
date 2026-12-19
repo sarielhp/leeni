@@ -219,7 +219,7 @@ class LatexPackager
     cwd = Dir.pwd
     selected = candidates.map { |p| normalize_dep_path(p) }.uniq.select do |p|
       expanded = File.expand_path(p)
-      File.file?(p) && (expanded.start_with?(cwd + '/') || expanded == cwd || !p.start_with?('/'))
+      File.file?(p) && (LeeniPlatform.inside?(expanded, cwd) || expanded == cwd || !LeeniPlatform.absolute_path?(p))
     end
     selected.reject do |p|
       p =~ %r{(^|/)(junk|\.junk|bak|old|archive)/} || p.end_with?('.bak', '~')
@@ -277,7 +277,7 @@ class LatexPackager
       return false
     end
 
-    File.write(dest_path, inject_style_search_path(content, has_styles))
+    File.binwrite(dest_path, inject_style_search_path(content, has_styles))
     true
   end
 
@@ -313,7 +313,7 @@ class LatexPackager
     FileUtils.mkdir_p(File.dirname(dest_path))
 
     content = LaTeXUtils.safe_read(@filename)
-    File.write(dest_path, inject_style_search_path(content, has_styles))
+    File.binwrite(dest_path, inject_style_search_path(content, has_styles))
   end
 
   def inject_style_search_path(content, has_styles)

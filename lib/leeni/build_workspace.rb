@@ -2,6 +2,7 @@
 
 require 'digest'
 require_relative 'tmp_space'
+require_relative 'platform'
 
 module LeeniBuildWorkspace
   module_function
@@ -12,7 +13,7 @@ module LeeniBuildWorkspace
 
   def cache_home
     configured = ENV['XDG_CACHE_HOME'].to_s
-    return configured if configured.start_with?(File::SEPARATOR)
+    return configured if LeeniPlatform.absolute_path?(configured)
 
     File.join(Dir.home, '.cache')
   end

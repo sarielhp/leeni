@@ -91,7 +91,7 @@ class TestBibkitCollection < Minitest::Test
       write(root, 'flat/sub/deep.bib', '@book{deep, title={Deep}}')
       write(root, 'tree/sub/t.bib', '@book{k, title={Tree}}')
       write(root, 'project/local.bib', '@book{k, title={Local}}')
-      path = ["#{root}/flat", '', "#{root}/tree//", "#{root}/project"].join(':')
+      path = ["#{root}/flat", '', "#{root}/tree//", "#{root}/project"].join(File::PATH_SEPARATOR)
       col = Bibkit::Collection.build(preferred: ["#{root}/pref/p.bib"], search_path: path, exclude: ["#{root}/project"])
       titles = col.entries_for('k').map { |h| h.item.field('title').value }
       assert_equal %w[{Preferred} {Flat} {Tree}], titles

@@ -58,8 +58,8 @@ module LeeniQuarantine
     budget = { left: MAX_CASE_BYTES, skipped: [] }
     copy_tree(junk_dir, File.join(case_dir, 'build'), budget)
     copy_files(project, sources, File.join(case_dir, 'sources'), budget)
-    File.write(File.join(case_dir, 'manifest.json'),
-               JSON.pretty_generate(manifest(project, main_file, junk_dir, engine, failure, sources, budget)))
+    File.binwrite(File.join(case_dir, 'manifest.json'),
+                  JSON.pretty_generate(manifest(project, main_file, junk_dir, engine, failure, sources, budget)))
     prune!
     case_dir
   end

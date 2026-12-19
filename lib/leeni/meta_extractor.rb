@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require 'open3'
+require_relative 'platform'
 
 module LaTeXMetaExtractor
   ARXIV_ABSTRACT_SYMBOLS = {
@@ -434,7 +435,7 @@ module LaTeXMetaExtractor
       next unless path =~ /\.(pdf|png|jpg|jpeg|mps)$/i
 
       expanded = File.expand_path(path, cwd)
-      count += 1 if expanded.start_with?(cwd + '/') || expanded == cwd
+      count += 1 if LeeniPlatform.inside?(expanded, cwd) || expanded == cwd
     end
     count
   end
@@ -472,6 +473,6 @@ module LaTeXMetaExtractor
   end
 
   def self.write_meta_file(filename, meta_txt)
-    File.write(filename, meta_txt)
+    File.binwrite(filename, meta_txt)
   end
 end

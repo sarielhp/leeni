@@ -94,6 +94,15 @@ class TestMakeIndep < Minitest::Test
     end
   end
 
+  # The dry-run preview without a diff program (Windows): the changed lines.
+  def test_changed_region_shows_the_edited_lines
+    indep = LatexIndependizer.allocate
+    old_text = "\\documentclass{article}\n\\input{../shared}\nend\n"
+    new_text = "\\documentclass{article}\n\\input{styles/shared}\nend\n"
+    assert_equal "@@ line 2 @@\n-\\input{../shared}\n+\\input{styles/shared}\n", indep.send(:changed_region, old_text, new_text)
+    assert_equal "@@ line 2 @@\n+X\n", indep.send(:changed_region, "a\nb\n", "a\nX\nb\n")
+  end
+
   def test_dry_run_shows_changes_and_changes_nothing
     with_external_tree do |root, project, env|
       File.write(File.join(root, 'shared.tex'), "Shared text.\n")
@@ -122,7 +131,8 @@ class TestMakeIndep < Minitest::Test
       File.write(File.join(root, 'sub', 'y.tex'), "Sub Y.\n")
       File.write(File.join(project, 'paper.tex'), "\\documentclass{article}\n\\begin{document}\\input{sub/x}\\end{document}\n")
 
-      output, status = Open3.capture2e(env.merge('TEXINPUTS' => ".:#{root}/:"), BIN, '-e', 'p', '-I', 'paper.tex', chdir: project)
+      env = env.merge('TEXINPUTS' => LeeniTestPaths.join('.', "#{root}/", ''))
+      output, status = Open3.capture2e(env, BIN, '-e', 'p', '-I', 'paper.tex', chdir: project)
       assert status.success?, output
       %w[x.tex y.tex].each { |name| assert_path_exists File.join(project, 'styles', 'sub', name) }
       assert_includes File.read(File.join(project, 'paper.tex')), '\\input{sub/x}'
@@ -357,7 +367,8 @@ class TestMakeIndep < Minitest::Test
       File.write(File.join(bibdir, 'refs2.bib'), "@misc{other, title={Other}}\n")
       plain = Open3.capture2('kpsewhich', 'plain.bst').first.strip
       FileUtils.cp(plain, File.join(bst, 'myplain.bst'))
-      env = { 'TEXINPUTS' => ".:#{sty}:", 'BIBINPUTS' => "#{bibdir}:", 'BSTINPUTS' => "#{bst}:" }
+      env = { 'TEXINPUTS' => LeeniTestPaths.join('.', sty, ''), 'BIBINPUTS' => LeeniTestPaths.join(bibdir, ''),
+              'BSTINPUTS' => LeeniTestPaths.join(bst, '') }
       yield root, project, env
     end
   end

@@ -40,7 +40,7 @@ module LatexIndexPass
     idx_hash = Digest::SHA256.file(idx_file).hexdigest
     cmd = ['makeindex', '-q', "#{@bfilename}.idx"]
     out, status = Dir.chdir(@junk_dir) { capture_pass_output(cmd) }
-    File.write(File.join(@junk_dir, "#{@bfilename}.ilg"), out) unless out.empty?
+    File.binwrite(File.join(@junk_dir, "#{@bfilename}.ilg"), out) unless out.empty?
 
     if @options[:time]
       t1 = Process.clock_gettime(Process::CLOCK_MONOTONIC)

@@ -12,6 +12,12 @@ require 'rubygems/package'
 require 'stringio'
 
 class TestArxivRunnerReview < Minitest::Test
+  # Developer tooling (bubblewrap sandbox, code audit) that runs on Linux only.
+  def setup
+    skip 'Linux-only developer tooling' if Gem.win_platform?
+    super
+  end
+
   RUNNER = File.expand_path('../tools/test_arxiv', __dir__)
   PAPER = "\\documentclass{article}\n\\title{Sample Paper}\n\\author{Example Author}\n" \
           "\\begin{document}\n\\maketitle\nHello.\n\\end{document}\n"

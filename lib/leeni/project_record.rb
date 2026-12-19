@@ -42,7 +42,7 @@ module LeeniProjectRecord
   def write(build_dir, record)
     FileUtils.mkdir_p(build_dir)
     tmp = "#{path(build_dir)}.#{Process.pid}.tmp"
-    File.write(tmp, JSON.pretty_generate(record))
+    File.binwrite(tmp, JSON.pretty_generate(record))
     File.rename(tmp, path(build_dir))
     record
   rescue SystemCallError

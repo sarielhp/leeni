@@ -109,7 +109,7 @@ class LatexArxivPackager
       warn Rainbow("[FAIL] Could not flatten LaTeX source: #{e.message}").red.bright
       return false
     end
-    File.write(File.join(stage_dir, @filename), single_bibliography_system(flattened_tex))
+    File.binwrite(File.join(stage_dir, @filename), single_bibliography_system(flattened_tex))
 
     stage_bbl(stage_dir)
     stage_bib_sources(stage_dir)
@@ -206,7 +206,7 @@ class LatexArxivPackager
       next unless p =~ /\.(sty|cls|def)$/i
 
       exp = File.expand_path(p)
-      if (exp.start_with?(cwd + '/') || exp == cwd || !p.start_with?('/')) && File.file?(p)
+      if (LeeniPlatform.inside?(exp, cwd) || exp == cwd || !LeeniPlatform.absolute_path?(p)) && File.file?(p)
         FileUtils.cp(p, File.join(stage_dir, File.basename(p)))
       end
     end

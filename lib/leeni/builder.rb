@@ -400,7 +400,7 @@ class LatexBuilder
     why = cycling ? 'the auxiliary files keep cycling between states' : "a rerun is still requested after #{pass} passes"
     msg = "\nLaTeX Warning: leeni: build did not converge; #{why}. " \
           "References or page numbers may be stale (raise -n/--passes, max #{LaTeXUtils::MAX_PASSES}).\n"
-    File.open("#{@pdferr}_#{pass}", 'a') { |f| f.write(msg) }
+    File.open("#{@pdferr}_#{pass}", 'ab') { |f| f.write(msg) }
   end
 
   def run_convergence_loop
@@ -521,7 +521,7 @@ class LatexBuilder
     idx_file = File.join(@junk_dir, "#{@bfilename}.idx")
     state['idx_sha'] = Digest::SHA256.file(idx_file).hexdigest if File.file?(idx_file)
 
-    File.write(File.join(@junk_dir, '.build_state.json'), JSON.generate(state))
+    File.binwrite(File.join(@junk_dir, '.build_state.json'), JSON.generate(state))
   rescue StandardError => e
     warn "Warning: Could not save build state: #{e.message}" if @options[:verbose]
   end

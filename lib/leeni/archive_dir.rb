@@ -25,7 +25,7 @@ module LeeniArchiveDir
 
     content = LaTeXUtils.safe_read('.gitignore')
     separator = content.empty? || content.end_with?("\n") ? '' : "\n"
-    File.write('.gitignore', "#{separator}\n# leeni archive (backups, unused figures)\n#{IGNORE_LINE}\n", mode: 'a')
+    File.binwrite('.gitignore', "#{separator}\n# leeni archive (backups, unused figures)\n#{IGNORE_LINE}\n", mode: 'a')
     puts " -- Added #{IGNORE_LINE} to .gitignore"
   rescue SystemCallError => e
     warn Rainbow("[WARN] Could not add #{IGNORE_LINE} to .gitignore: #{e.message}").yellow

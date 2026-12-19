@@ -52,7 +52,7 @@ module LaTeXDiagnostics
                      line =~ /^(?:Overfull|Underfull)/ || line =~ /^\[\d+\]/ ||
                      line =~ /^!\s+/ || line =~ /^.+:\d+:/ ||
                      line =~ /^Runaway argument\?/ || line =~ /^\s*\)/ ||
-                     line =~ %r{^\s*\((?:\.[\\/]|[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
+                     line =~ %r{^\s*\((?:\.[\\/]|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
 
       false
     end
@@ -203,7 +203,7 @@ module LaTeXDiagnostics
       line_no = 0
       line_str = ''
 
-      if clean =~ /^([^\s:]+):(\d+):/
+      if clean =~ /^((?:[A-Za-z]:)?[^\s:]+):(\d+):/
         file_name = Regexp.last_match(1)
         line_no = Regexp.last_match(2).to_i
         line_str = Regexp.last_match(2)
@@ -360,14 +360,13 @@ module LaTeXDiagnostics
     LUA_TRACEBACK_FRAME = /\A\s*\S+:\d+: in (?:main chunk|function|upvalue|local|global|field|method|for iterator|\?)|\A\s*stack traceback:/
 
     def error_line_match(line)
-      return [false, nil] if typeset_source_echo?(line)
-      return [false, nil] if line =~ FATAL_ABORT_PATTERN
+      return [false, nil] if typeset_source_echo?(line) || line.match?(FATAL_ABORT_PATTERN)
       # A frame of a script run by TeX (extractbb, TeX.SE 549254) is not a
       # place in the document; only a frame of TeX's own Lua stands alone.
       return [false, nil] if line.match?(LUA_TRACEBACK_FRAME) && !line.match?(/\A\s*\[/)
 
       if line =~ /^(.+?):(\d+):\s+(?!warning\b)(?!\(see\b)\S+/i
-        [true, Regexp.last_match(1)]
+        [true, Regexp.last_match(1).then { |file| file unless tool_script?(file) }]
       elsif line =~ /^!\s+\S+/ || line =~ /^Runaway argument\?/ || line =~ /^Error:\s+/i
         [true, nil]
       else
@@ -389,7 +388,7 @@ module LaTeXDiagnostics
                  curr =~ /^!\s+\S+/ || curr =~ /^Runaway argument\?/ ||
                  curr =~ WARNING_LINE_PATTERN ||
                  curr =~ /^(?:Overfull|Underfull) \\(?:hbox|vbox)/ ||
-                 curr =~ /^\s*\)/ || curr =~ %r{^\s*\((?:\.[\\/]|[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
+                 curr =~ /^\s*\)/ || curr =~ %r{^\s*\((?:\.[\\/]|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
 
         err_block << curr
         i += 1
@@ -424,7 +423,7 @@ module LaTeXDiagnostics
     def extract_errors(content)
       errors = []
       clean_content = join_error_continuations(LaTeXUtils.filter_subcommand_noise(content))
-      lines = clean_content.lines
+      lines = clean_content.lines.map { |line| line.match?(LUA_TRACEBACK_FRAME) ? unlocate_tool_script_error(line) : line }
       file_stack = [@filename]
       last_bib_entry_key = nil
       last_bib_entry_file = nil
@@ -448,6 +447,7 @@ module LaTeXDiagnostics
 
         is_err, err_file = error_line_match(line)
         if is_err
+          lines[i] = unlocate_tool_script_error(line) unless err_file
           cur_file = err_file || current_log_file(file_stack)
           bib_key = last_bib_entry_file == cur_file ? last_bib_entry_key : nil
           err_item, i = build_error_entry(lines, i, err_file, file_stack, bib_entry: bib_key)

@@ -264,23 +264,33 @@ class TestDestructivePaths < Minitest::Test
     end
   end
 
+  # A lock directory of ours left open to others is made private; one reached
+  # through a symlink (which could point anywhere) is refused.
   def test_lock_directory_must_be_private_and_owned
+    skip 'POSIX permission bits and symlinks' if Gem.win_platform?
     Dir.mktmpdir('leeni_tmpdir_test') do |dir|
-      hostile = File.join(dir, LeeniTmp.user_name)
-      Dir.mkdir(hostile, 0o777)
-      File.chmod(0o777, hostile)
+      open_dir = File.join(dir, LeeniTmp.user_name, 'leeni', 'locks')
+      FileUtils.mkdir_p(open_dir)
+      File.chmod(0o777, open_dir)
+      with_tmpdir_env(dir) do
+        LatexBuilder.new('paper.tex', build_options).send(:project_tmp_dir)
+        assert_equal 0o700, File.stat(open_dir).mode & 0o777, 'an open lock directory stayed open'
 
-      builder = LatexBuilder.new('paper.tex', build_options)
-      original = ENV.fetch('TMPDIR', nil)
-      begin
-        ENV['TMPDIR'] = dir
-        assert_raises(SystemExit, 'a world-writable temp directory was accepted') do
-          capture_io { builder.send(:project_tmp_dir) }
+        FileUtils.rm_rf(open_dir)
+        File.symlink(dir, open_dir)
+        assert_raises(SystemExit, 'a symlinked lock directory was accepted') do
+          capture_io { LatexBuilder.new('paper.tex', build_options).send(:project_tmp_dir) }
         end
-      ensure
-        ENV['TMPDIR'] = original
       end
     end
+  end
+
+  def with_tmpdir_env(dir)
+    original = ENV.fetch('TMPDIR', nil)
+    ENV['TMPDIR'] = dir
+    yield
+  ensure
+    ENV['TMPDIR'] = original
   end
 
   def test_private_lock_directory_is_accepted
@@ -290,7 +300,8 @@ class TestDestructivePaths < Minitest::Test
       begin
         ENV['TMPDIR'] = dir
         path = builder.send(:project_tmp_dir)
-        assert_equal 0o700, File.stat(path).mode & 0o777
+        assert File.directory?(path)
+        assert_equal 0o700, File.stat(path).mode & 0o777 unless Gem.win_platform?
       ensure
         ENV['TMPDIR'] = original
       end

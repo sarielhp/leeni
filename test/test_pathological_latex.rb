@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require 'fileutils'
+require_relative '../lib/leeni/platform'
 
 class TestPathologicalLatex < Minitest::Test
   BIN = File.expand_path('../leeni', __dir__)
@@ -477,9 +478,5 @@ class TestPathologicalLatex < Minitest::Test
     BIB
   end
 
-  def executable?(name)
-    ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).any? do |dir|
-      File.executable?(File.join(dir, name))
-    end
-  end
+  def executable?(name) = !LeeniPlatform.which(name).nil?
 end

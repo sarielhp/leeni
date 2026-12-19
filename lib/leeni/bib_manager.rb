@@ -125,7 +125,7 @@ class LaTeXBibManager
     return true if targets.empty?
 
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    bib_dirs = (['.'] + configured_dirs + ENV['BIBINPUTS'].to_s.split(':')).reject(&:empty?)
+    bib_dirs = (['.'] + configured_dirs + ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR)).reject(&:empty?)
     targets.any? do |target|
       bib_dirs.any? do |d|
         File.file?(File.join(d, "#{target}.bib")) || File.file?(File.join(d, target))
@@ -248,10 +248,10 @@ class LaTeXBibManager
 
   def invoke_bibliography_command(tool, fnbbl, previous)
     bib_out, status = execute_bibliography(tool)
-    File.write(biberr, bib_out)
+    File.binwrite(biberr, bib_out)
     [bib_out, status]
   rescue Errno::ENOENT => e
-    File.write(biberr, e.message)
+    File.binwrite(biberr, e.message)
     restore_bibliography(fnbbl, previous)
     warn "\nBibliography tool unavailable: #{e.message}"
     @bib_fatal = true
@@ -306,7 +306,7 @@ class LaTeXBibManager
   def collect_bib_candidates(bibdata_str, files)
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
     prefixes = [''] + configured_dirs.map { |d| "#{d.chomp('/')}/" }
-    prefixes += ENV['BIBINPUTS'].to_s.split(':').reject(&:empty?).map { |d| "#{d.chomp('/')}/" }
+    prefixes += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR).reject(&:empty?).map { |d| "#{d.chomp('/')}/" }
     bibdata_str.split(',').map(&:strip).each do |name|
       stem = name.delete_suffix('.bib')
       match = prefixes.map { |pfx| "#{pfx}#{stem}.bib" }.find { |cand| File.file?(cand) }
@@ -337,11 +337,11 @@ class LaTeXBibManager
     rewritten = original && absolute_bibdata(original)
     return yield if rewritten.nil? || rewritten == original
 
-    File.write(aux, rewritten)
+    File.binwrite(aux, rewritten)
     begin
       yield
     ensure
-      File.write(aux, original)
+      File.binwrite(aux, original)
     end
   end
 

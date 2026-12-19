@@ -18,6 +18,7 @@ class TestRelatexSynctex < LeeniTestBase
   RUBY
 
   def setup
+    skip 'relatex SyncTeX is POSIX-only (nice, process groups, /proc)' if Gem.win_platform?
     super
     @saved_env = ENV.to_h.slice('PATH', 'SOURCE_DATE_EPOCH', 'FORCE_SOURCE_DATE', 'TZ')
     @dir = Dir.mktmpdir('leeni-relatex-')
@@ -33,6 +34,8 @@ class TestRelatexSynctex < LeeniTestBase
   end
 
   def teardown
+    return super unless @dir
+
     @pids.each { |pid| Process.kill('KILL', -pid) rescue nil } # rubocop:disable Style/RescueModifier
     %w[PATH SOURCE_DATE_EPOCH FORCE_SOURCE_DATE TZ].each { |key| ENV[key] = @saved_env[key] }
     FileUtils.rm_rf(@dir)

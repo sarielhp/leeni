@@ -10,7 +10,7 @@
   <a href="https://github.com/sarielhp/leeni/actions/workflows/ci.yml"><img src="https://github.com/sarielhp/leeni/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/sarielhp/leeni/releases/latest"><img src="https://img.shields.io/github/v/release/sarielhp/leeni?color=blue&label=release" alt="Release"></a>
   <a href="https://www.ruby-lang.org"><img src="https://img.shields.io/badge/ruby-%3E%3D%203.0-red.svg" alt="Ruby >= 3.0"></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Platform">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Platform">
   <img src="https://img.shields.io/badge/engines-XeLaTeX%20%7C%20LuaLaTeX%20%7C%20pdfLaTeX-blueviolet.svg" alt="Engines">
   <a href="docs/llm_reference.md"><img src="https://img.shields.io/badge/AI%20Agents-Claude%20%7C%20Cursor%20%7C%20Aider-success.svg" alt="AI Agents"></a>
 </p>
@@ -51,6 +51,21 @@ cd leeni
 
 *(Installs to `~/bin/leeni` along with all shortcut symlinks (`l`, `lw`, `ll`, `lp`, etc.). Ensure `~/bin` is in your `$PATH`.)*
 
+### Windows
+
+Install Ruby (for example `scoop install ruby`, or RubyInstaller) and TeX Live, then from a
+PowerShell prompt:
+
+```powershell
+git clone https://github.com/sarielhp/leeni.git
+cd leeni
+ruby tools\install_windows
+```
+
+*(Installs `%USERPROFILE%\bin\leeni` with `.cmd` launchers for `leeni`, `l`, `lw`, `ll`, `lp`,
+etc.; add `%USERPROFILE%\bin` to your `PATH`. `-z`, `--arxiv` and `--report` need `zip` and
+`unzip` on `PATH`, e.g. `scoop install zip unzip`.)*
+
 ### Standalone Executable
 
 To create a single-file executable without installing it, run `./tools/bundle -o leeni-standalone` from the cloned repository.
@@ -74,7 +89,7 @@ with `tools/install`.
 
 ### Requirements
 
-- **Operating System**: **Linux** (primary target; macOS is supported/functional via Homebrew/MacTeX; Windows requires WSL).
+- **Operating System**: **Linux** (primary target; macOS is supported/functional via Homebrew/MacTeX; Windows is supported natively with TeX Live, see above).
 - **Ruby**: 3.0 or newer.
 - **TeX Distribution**: TeX Live, MacTeX, or compatible (`xelatex`, `lualatex`, or `pdflatex`).
 - **Optional**: `poppler-utils` (provides `pdftotext` for `-d` / `--update-if-changed` text diffing; `brew install poppler` on macOS).

@@ -9,6 +9,8 @@
 # a diagnostic taken from the TeX log may only point into a file it lists.
 # ==============================================================================
 
+require_relative 'platform'
+
 class LeeniDocumentSources
   # Raised in strict mode (tests) when a diagnostic points at a file TeX never
   # read: the location is a leeni bug, the log parsed or a source guessed wrong.
@@ -96,9 +98,10 @@ class LeeniDocumentSources
     []
   end
 
+  # Compared, not shown: case-folded on Windows, where c:/ and C:/ are one path.
   def real(path)
-    File.realpath(path)
+    LeeniPlatform.path_key(File.realpath(path))
   rescue SystemCallError
-    path
+    LeeniPlatform.path_key(path)
   end
 end

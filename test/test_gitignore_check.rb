@@ -71,7 +71,8 @@ class TestGitignoreCheck < Minitest::Test
       File.write(File.join(dir, 'paper.tex'), "\\documentclass{article}\n\\usepackage{sharedsty}\n\\begin{document}x\\end{document}\n")
       File.write(File.join(dir, '.gitignore'), "styles/\n")
       Open3.capture2e('git', 'init', '-q', chdir: dir)
-      output, status = Open3.capture2e({ 'TEXINPUTS' => "#{shared}:.:" }, BIN, '-e', 'p', '--gitignore-init', 'paper.tex', chdir: dir)
+      env = { 'TEXINPUTS' => LeeniTestPaths.join(shared, '.', '') }
+      output, status = Open3.capture2e(env, BIN, '-e', 'p', '--gitignore-init', 'paper.tex', chdir: dir)
       assert_equal 1, status.exitstatus, output
       assert_match %r{styles/sharedsty\.sty\s+\(\.gitignore:1:styles/\)}, output
     end

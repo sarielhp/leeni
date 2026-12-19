@@ -123,5 +123,8 @@ class TestPdfDriverFailure < LeeniTestBase
     assert builder.send(:killed_pass?, signaled)
     assert builder.send(:killed_pass?, timed_out)
     refute builder.send(:killed_pass?, failed)
+    # Windows: no SIGPIPE, XeTeX exits 1 and says so.
+    assert builder.send(:killed_pass?, failed, "No output PDF file written.\r\nxelatex.exe: fwrite: Broken pipe\r\n")
+    refute builder.send(:killed_pass?, failed, "! LaTeX Error: File `x.sty' not found.\n")
   end
 end

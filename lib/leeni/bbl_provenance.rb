@@ -53,7 +53,7 @@ module LeeniBblProvenance
     return FileUtils.rm_f(file) if inputs.empty?
 
     data = { 'bbl' => sha(bbl), 'inputs' => inputs.uniq.to_h { |path| [path, sha(path)] } }
-    File.write(file, JSON.generate(data))
+    File.binwrite(file, JSON.generate(data))
   end
 
   # nil when there is no record for this exact .bbl (none written, or the
@@ -78,7 +78,7 @@ module LeeniBblProvenance
   end
 
   def real(path)
-    File.realpath(path)
+    LeeniPlatform.path_key(File.realpath(path))
   rescue SystemCallError
     nil
   end

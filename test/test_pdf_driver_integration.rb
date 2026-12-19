@@ -69,7 +69,8 @@ class TestPdfDriverIntegration < Minitest::Test
   def test_engine_killed_by_sigpipe_leaves_no_cut_off_aux_behind
     with_paper(300, 1500) do |dir|
       out = leeni(dir)
-      assert_includes out, 'terminated by signal 13', 'the document is too short to outlive the driver'
+      # Windows has no SIGPIPE: there the engine fails to write instead of dying of a signal.
+      assert_includes out, 'terminated by signal 13', 'the document is too short to outlive the driver' unless Gem.win_platform?
       assert_driver_error_only(out)
       build_dir = Dir.chdir(dir) { LeeniBuildWorkspace.cache_dir('.') }
       refute File.exist?(File.join(build_dir, 'main.aux')), 'the cut-off .aux was kept'

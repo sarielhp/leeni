@@ -249,6 +249,7 @@ class TestCompileMode < Minitest::Test
   end
 
   def test_compile_mode_auto_detects_kitty_in_tty
+    skip 'no PTY on Windows' if Gem.win_platform?
     Dir.mktmpdir('compile_pty') do |dir|
       File.write(File.join(dir, 'doc.tex'), <<~TEX)
         \\documentclass{article}

@@ -1,0 +1,87 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Windows counterpart of tools/install, run on Windows from a checkout:
+#   ruby tools\install_windows [BIN_DIR]
+# Bundles leeni into BIN_DIR\leeni (default %USERPROFILE%\bin). Windows has no
+# shebangs and no symlinks for an ordinary user, so every name (leeni, l, ll,
+# lp, lw, ...) gets a hard link to the bundle, which keeps the program-name
+# personality, and a NAME.cmd that runs it with this Ruby. The revtex4
+# compatibility files go where tools/install puts them.
+
+require 'fileutils'
+require 'rbconfig'
+
+module LeeniWindowsInstaller
+  ROOT = File.expand_path('..', __dir__)
+  NAMES = %w[leeni l ll lp lw clean_latex latex_file_in_dir].freeze
+  TEXMF_SOURCE = File.join(ROOT, 'vendor', 'revtex4')
+  TEXMF_TARGET = File.expand_path('~/.local/share/leeni/texmf')
+
+  module_function
+
+  def run(bin_dir)
+    abort 'tools/install_windows: for Windows; use tools/install elsewhere' unless Gem.win_platform?
+
+    FileUtils.mkdir_p(bin_dir)
+    bundle = File.join(bin_dir, 'leeni')
+    build(bundle)
+    NAMES.drop(1).each { |name| link(bundle, File.join(bin_dir, name)) }
+    NAMES.each { |name| write_shim(bin_dir, name) }
+    install_texmf
+    verify(bin_dir)
+    report(bin_dir)
+  end
+
+  # Bundles into a temporary file beside the target, then renames it into place.
+  def build(bundle)
+    temporary = "#{bundle}.#{Process.pid}.tmp"
+    ok = system(RbConfig.ruby, File.join(ROOT, 'tools', 'bundle'), '-o', temporary)
+    abort 'tools/install_windows: bundling failed' unless ok && File.file?(temporary)
+
+    File.rename(temporary, bundle)
+  ensure
+    FileUtils.rm_f(temporary)
+  end
+
+  # A fresh hard link each time: the old one still names the previous bundle.
+  def link(bundle, path)
+    FileUtils.rm_f(path)
+    File.link(bundle, path)
+  end
+
+  # Runs the ruby on PATH, so a Ruby upgrade (a new versioned directory) keeps working.
+  def write_shim(bin_dir, name)
+    File.binwrite(File.join(bin_dir, "#{name}.cmd"), "@ruby \"%~dp0#{name}\" %*\r\n")
+  end
+
+  def install_texmf
+    FileUtils.mkdir_p(TEXMF_TARGET)
+    FileUtils.cp_r(File.join(TEXMF_SOURCE, 'tex'), TEXMF_TARGET)
+    FileUtils.cp(File.join(TEXMF_SOURCE, 'README.md'), TEXMF_TARGET)
+  end
+
+  def verify(bin_dir)
+    out = IO.popen([File.join(bin_dir, 'l.cmd'), '--version'], err: %i[child out], &:read)
+    abort "tools/install_windows: installed l.cmd does not run:\n#{out}" unless out.start_with?('leeni ')
+
+    puts "Installed: #{out.strip}"
+  end
+
+  def report(bin_dir)
+    native = File.expand_path(bin_dir).tr('/', '\\')
+    puts "Program: #{native}\\leeni (commands: #{NAMES.join(', ')})"
+    on_path = ENV['PATH'].to_s.split(File::PATH_SEPARATOR).any? { |d| File.expand_path(d).casecmp?(File.expand_path(bin_dir)) }
+    puts "Add #{native} to your PATH to run leeni and l from any directory." unless on_path
+  end
+end
+
+if __FILE__ == $PROGRAM_NAME
+  if ARGV.intersect?(%w[-h --help])
+    puts 'Usage: ruby tools\\install_windows [BIN_DIR]   (default %USERPROFILE%\\bin)'
+    exit
+  end
+  abort 'Usage: ruby tools\\install_windows [BIN_DIR]' if ARGV.size > 1
+
+  LeeniWindowsInstaller.run(File.expand_path(ARGV.first || '~/bin'))
+end

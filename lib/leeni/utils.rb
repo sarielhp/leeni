@@ -12,6 +12,7 @@ require 'open3'
 require 'io/console'
 require 'pathname'
 require_relative 'build_workspace'
+require_relative 'platform'
 require_relative 'project_record'
 require_relative 'log_promoter'
 begin
@@ -361,10 +362,7 @@ module LaTeXUtils
   end
 
   def self.command_available?(cmd)
-    ENV['PATH'].to_s.split(File::PATH_SEPARATOR).any? do |dir|
-      bin = File.join(dir, cmd.to_s)
-      File.file?(bin) && File.executable?(bin)
-    end
+    !LeeniPlatform.which(cmd).nil?
   end
 
   def self.check_program(cmd)
@@ -504,7 +502,8 @@ module LaTeXUtils
     remove_workspace(path)
   end
 
-  SYSTEM_TEX_TREES = '$TEXMFDIST:$TEXMFLOCAL:$TEXMFSYSVAR:$TEXMFSYSCONFIG:$TEXMFVAR:$TEXMFMAIN'
+  # Joined as kpsewhich prints a path list (';' on Windows), so the output splits back.
+  SYSTEM_TEX_TREES = %w[$TEXMFDIST $TEXMFLOCAL $TEXMFSYSVAR $TEXMFSYSCONFIG $TEXMFVAR $TEXMFMAIN].join(File::PATH_SEPARATOR)
 
   # The TeX trees kpathsea still searches once --no-env has cleared the
   # user's variables: the distribution, not personal additions.
@@ -521,7 +520,7 @@ module LaTeXUtils
 
   def self.system_tex_file?(path)
     expanded = File.expand_path(path)
-    system_tex_trees.any? { |tree| expanded.start_with?(tree + File::SEPARATOR) }
+    system_tex_trees.any? { |tree| LeeniPlatform.inside?(expanded, tree) }
   end
 
   def self.reset_latex_environment!

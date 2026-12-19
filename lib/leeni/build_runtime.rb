@@ -29,6 +29,8 @@ module LatexBuildRuntime
                            'this error. Restore the .bib file, or replace the .bbl with one matching the document.'
 
   # biblatex refusing a BibTeX .bbl.
+  # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
+  BROKEN_PIPE_EXIT = /^\S+: fwrite: Broken pipe\s*$/
   BBL_NOT_FROM_BIBLATEX = /File '[^']+\.bbl' not created by biblatex/
 
   STYLE_COPY_EXTS = %w[.sty .cls .clo .def .fd .cfg .bst .bbx .cbx .lbx .dbx .ldf .bib].freeze
@@ -141,8 +143,8 @@ module LatexBuildRuntime
   def junk_dir_create
     dir = junk_dir
     FileUtils.mkdir_p(dir, mode: 0o700)
-    FileUtils.mkdir_p(File.join(dir, File.basename(dir)), mode: 0o700) unless dir.start_with?(File::SEPARATOR)
-    File.write(File.join(dir, '.leeni_workspace'), LeeniBuildWorkspace.project_root)
+    FileUtils.mkdir_p(File.join(dir, File.basename(dir)), mode: 0o700) unless LeeniPlatform.absolute_path?(dir)
+    File.binwrite(File.join(dir, '.leeni_workspace'), LeeniBuildWorkspace.project_root)
     target_subdirs = (@options && @options[:junk_subdirs]) || LaTeXUtils::DEFAULT_JUNK_SUBDIRS
     target_subdirs.each { |subdir| FileUtils.mkdir_p(File.join(dir, subdir), mode: 0o700) }
     mirror_project_subdirs_to_junk if @options && @options[:auto_mirror_subdirs] == true
@@ -225,7 +227,7 @@ module LatexBuildRuntime
   # An empty .bbl, not a missing one: the engine would read the working-tree copy.
   def regenerate_bbl_from_scratch(junk_bbl)
     FileUtils.mkdir_p(@junk_dir)
-    File.write(junk_bbl, '')
+    File.binwrite(junk_bbl, '')
   end
 
   def restore_root_bbl?(root_bbl, junk_bbl)
@@ -257,27 +259,7 @@ module LatexBuildRuntime
     env.merge(relatex_date_environment)
   end
 
-  def kill_process_group(pid)
-    pgid = Process.getpgid(pid)
-    Process.kill('-KILL', pgid)
-  rescue Errno::ESRCH, Errno::ECHILD
-    nil
-  ensure
-    terminate_process(pid)
-  end
-
-  def terminate_process(pid)
-    begin
-      Process.kill('KILL', pid)
-    rescue Errno::ESRCH
-      nil
-    end
-    begin
-      Process.waitpid(pid, Process::WNOHANG)
-    rescue Errno::ECHILD
-      nil
-    end
-  end
+  def kill_process_group(pid) = LeeniPlatform.kill_tree(pid)
 
   def shell_quote(str) = LaTeXUtils.shell_quote(str)
   def format_trace_command(env, cmd, cwd = Dir.pwd) = LaTeXUtils.format_trace_command(env, cmd, cwd)
@@ -323,7 +305,7 @@ module LatexBuildRuntime
   end
 
   def capture_with_timeout(env, cmd_args, timeout)
-    Open3.popen2e(env, *cmd_args, pgroup: true) do |stdin, stdout_err, wait_thread|
+    Open3.popen2e(env, *cmd_args, **LeeniPlatform.group_spawn_options) do |stdin, stdout_err, wait_thread|
       stdin.close
       output = +''
       reader = Thread.new { read_process_output(stdout_err, output) }
@@ -359,14 +341,7 @@ module LatexBuildRuntime
     reader.kill
   end
 
-  def process_group_alive?(pgid)
-    Process.kill(0, -pgid)
-    true
-  rescue Errno::ESRCH
-    false
-  rescue Errno::EPERM
-    true
-  end
+  def process_group_alive?(pgid) = LeeniPlatform.group_alive?(pgid)
 
   def read_process_output(stream, output)
     loop { output << stream.readpartial(65_536) }
@@ -394,16 +369,16 @@ module LatexBuildRuntime
     output, status = capture_pass_output(command)
     return run_latex_pass(suffix) if !status.success? && seed_missing_aux(output)
 
-    if killed_pass?(status)
+    if killed_pass?(status, output)
       output = errors_before_kill + output
       discard_truncated_outputs(pass_started_at)
     end
     output = strip_draft_notice(output)
     exit_status = process_exit_status(status)
-    File.open(pass_log, 'a') { |file| file.write(output) }
+    File.open(pass_log, 'ab') { |file| file.write(output) }
     report_process_failure(status, exit_status)
     handle_pass_errors(exit_status, pass_log)
-    File.open(@log, 'a') { |file| file.write(output) }
+    File.open(@log, 'ab') { |file| file.write(output) }
     print_pass_time(started) if @options[:time]
     status.success?
   end
@@ -415,21 +390,23 @@ module LatexBuildRuntime
   # asked for and runs the pass again. Each file is written once, so this ends.
   def seed_missing_aux(output)
     name = output[/^! LaTeX Error: File `([^`']+\.aux)' not found\./, 1]
-    return false if name.nil? || name.start_with?('/') || name.split('/').include?('..')
+    return false if name.nil? || LeeniPlatform.absolute_path?(name) || name.split('/').include?('..')
 
     aux = File.join(@junk_dir, name)
     return false if File.exist?(aux)
 
     FileUtils.mkdir_p(File.dirname(aux))
-    File.write(aux, "\\relax \n")
+    File.binwrite(aux, "\\relax \n")
     true
   end
 
   # A killed engine (a signal, typically SIGPIPE once xdvipdfmx died, or the
   # timeout) leaves its .aux, .out, .toc, ... cut off mid-buffer; the next run
   # would read them and fail with runaway arguments at \begin{document}.
-  def killed_pass?(status)
-    (status.respond_to?(:signaled?) && status.signaled?) || status.exitstatus == 124
+  # Windows has no SIGPIPE: there XeTeX reports the broken pipe and exits 1.
+  def killed_pass?(status, output = '')
+    (status.respond_to?(:signaled?) && status.signaled?) || status.exitstatus == 124 ||
+      output.match?(BROKEN_PIPE_EXIT)
   end
 
   # TeX buffers what it writes to a pipe, so a pass killed in a loop leaves the
@@ -485,7 +462,7 @@ module LatexBuildRuntime
   end
 
   def write_pass_header(pass_log, command)
-    File.open(pass_log, 'a') do |file|
+    File.open(pass_log, 'ab') do |file|
       file.puts '========================================'
       file.puts format_trace_command(pass_environment, command)
       file.puts '========================================'
@@ -519,7 +496,7 @@ module LatexBuildRuntime
   # rewritten it, and the rerun reads the new one. Each kind is dropped once.
   def drop_stale_bbl
     (@stale_dropped ||= []) << @stale_bibliography
-    File.write(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
+    File.binwrite(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
   end
 
   def stale_bbl_failure?(pass_log)

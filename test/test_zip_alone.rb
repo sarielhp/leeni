@@ -45,7 +45,7 @@ class TestZipAlone < Minitest::Test
       File.write(File.join(external, 'custominner.sty'),
                  "\\ProvidesPackage{custominner}\n\\newcommand{\\customtext}{External style works.}\n")
 
-      output, status = Open3.capture2e({ 'TEXINPUTS' => ".:#{external}:" }, BIN,
+      output, status = Open3.capture2e({ 'TEXINPUTS' => LeeniTestPaths.join('.', external, '') }, BIN,
                                        '-zipalone', '--no-styles-inject', 'paper.tex', '--', 'notes.txt', chdir: project)
       assert status.success?, output
       assert_includes output, 'Isolated build has no errors or alerts'
@@ -105,7 +105,8 @@ class TestZipAlone < Minitest::Test
       make_pdf(File.join(external, 'figs', 'mark.pdf'))
       File.write(File.join(project, 'paper.tex'),
                  "\\documentclass{article}\n\\usepackage{marked}\n\\begin{document}\\input{externaltext}\\duckmark\\end{document}\n")
-      output, status = Open3.capture2e({ 'TEXINPUTS' => ".:#{external}//:" }, BIN, '--zip-alone', 'paper.tex', chdir: project)
+      env = { 'TEXINPUTS' => LeeniTestPaths.join('.', "#{external}//", '') }
+      output, status = Open3.capture2e(env, BIN, '--zip-alone', 'paper.tex', chdir: project)
       assert status.success?, output
       listing = Open3.capture2e('unzip', '-Z1', File.join(project, 'paper.zip')).first.lines.map(&:strip)
       %w[styles/externaltext.tex styles/marked.sty styles/figs/mark.pdf].each { |rel| assert_includes listing, rel }

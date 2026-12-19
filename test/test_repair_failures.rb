@@ -345,6 +345,7 @@ class TestRepairFailures < Minitest::Test
   end
 
   def test_kill_process_group_signals_pgid_and_pid
+    skip 'POSIX process groups' if Gem.win_platform?
     with_project do |builder|
       killed = []
       Process.stub(:getpgid, ->(_pid) { 12_345 }) do
@@ -394,11 +395,11 @@ class TestRepairFailures < Minitest::Test
       FileUtils.mkdir_p('styles')
       root = File.expand_path('.')
       saved = ENV.fetch('BSTINPUTS', nil)
-      ENV['BSTINPUTS'] = '/shared/bst:'
+      sep = File::PATH_SEPARATOR
+      ENV['BSTINPUTS'] = "/shared/bst#{sep}"
       env = builder.send(:bib_manager).bibliography_search_env
-
-      assert_equal "#{root}:#{root}/styles:/shared/bst:", env['BSTINPUTS']
-      assert env['BIBINPUTS'].start_with?("#{root}:#{root}/styles:")
+      assert_equal "#{root}#{sep}#{root}/styles#{sep}/shared/bst#{sep}", env['BSTINPUTS']
+      assert env['BIBINPUTS'].start_with?("#{root}#{sep}#{root}/styles#{sep}")
       refute File.exist?('junk/styles')
     ensure
       ENV['BSTINPUTS'] = saved

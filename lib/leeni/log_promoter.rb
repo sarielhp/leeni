@@ -18,7 +18,10 @@
 # ==============================================================================
 
 module LaTeXLogPromoter
-  TRIGGER = /\\end occurred|^No file \S+\.tex\.|^(?:! |.+?:\d+: )?Missing character: |^No pages of output\.|^pdfTeX warning \(ext4\): destination|^xdvipdfmx:fatal: /
+  # XeTeX's page markers ("[183", "]") and the driver's message share the
+  # terminal and interleave around the message when the machine is loaded.
+  TEX_PROGRESS = '[\\[\\]\\d ]*'
+  TRIGGER = /\\end occurred|^No file \S+\.tex\.|^(?:! |.+?:\d+: )?Missing character: |^No pages of output\.|^pdfTeX warning \(ext4\): destination|^#{TEX_PROGRESS}xdvipdfmx:fatal: /
   DUPLICATE_DESTINATION = /^pdfTeX warning \(ext4\): destination with the same identifier \(name\{(.+?)\}\) has been already used, duplicate ignored/
   UNCLOSED_GROUP_NOTICE = /^\(\\end occurred inside a group at level \d+\)\s*$/
   UNCLOSED_GROUP_DETAIL = /^### (.+? group) \(level \d+\) entered at line (\d+) \((.+)\)\s*$/
@@ -30,8 +33,8 @@ module LaTeXLogPromoter
   # of context; the run goes on across them while no error intervenes.
   NULLFONT_RUN = /(?:#{NULLFONT_NOTE.source}(?:(?:^(?!! |\S+:\d+: |Missing character: )[^\n]*\n){1,8}(?=#{NULLFONT_NOTE.source}))?)+(?:^\.\n(?:^(?:<[^>\n]+>|[ \t]+)[^\n]*\n)*)?/
   NO_PAGES = /^No pages of output\.\s*$/
-  DRIVER_IMAGE_FAILED = /^xdvipdfmx:fatal: Image inclusion failed for "(?<path>.+?)" \(page=(?<page>\d+)\)\.?\s*$/
-  DRIVER_FATAL = /^xdvipdfmx:fatal: (?<what>.+?)\.?\s*$/
+  DRIVER_IMAGE_FAILED = /^#{TEX_PROGRESS}xdvipdfmx:fatal: #{TEX_PROGRESS}Image inclusion failed for "(?<path>.+?)" \(page=(?<page>\d+)\)\.?#{TEX_PROGRESS}\s*$/
+  DRIVER_FATAL = /^#{TEX_PROGRESS}xdvipdfmx:fatal: #{TEX_PROGRESS}(?<what>.+?)\.?\s*$/
 
   COMPILER_ERROR = /^(?:!\s+\S|Runaway argument\?|Error:\s|.+?:\d+:\s+(?!warning\b)(?!\(see\b)\S)/i
   PENDING_BIBLIOGRAPHY = /^No file \S+\.bbl\.|\(re\)run Biber|Please run BibTeX/i

@@ -32,6 +32,7 @@ module LatexBundler
     project_record.rb
     quarantine.rb
     log_promoter.rb
+    tex_trees.rb
     utils.rb
     cache_pruner.rb
     doctor.rb

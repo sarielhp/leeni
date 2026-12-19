@@ -35,7 +35,7 @@ module LaTeXDiagnostics
       real_file = LaTeXErrorCatalog.find_source_file(file) || file
       return display_str unless File.exist?(real_file)
 
-      abs_path = ::URI::DEFAULT_PARSER.escape(File.expand_path(real_file.to_s))
+      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
       uri = "file://#{abs_path}##{target_line}"
       styled = display_str
       if @options[:color] != false
@@ -466,7 +466,7 @@ module LaTeXDiagnostics
 
     def build_snippet_lines(code_lines, start_line, target_line, target_end, end_line, real_file:, color_enabled:, col_pos:, token_len:,
                             catalog:, root_col:)
-      abs_path = ::URI::DEFAULT_PARSER.escape(File.expand_path(real_file.to_s))
+      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
       g_len = [end_line.to_s.length, 3].max
       links_active = color_enabled && (@options.nil? || @options[:link] != false)
       lines = []

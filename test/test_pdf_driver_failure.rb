@@ -76,6 +76,19 @@ class TestPdfDriverFailure < LeeniTestBase
     end
   end
 
+  # XeTeX's page markers and the driver's message share the terminal, so a
+  # "]" lands before the message or inside it (both seen in loaded runs).
+  def test_image_inclusion_failure_interleaved_with_page_markers
+    ['[24]xdvipdfmx:fatal: Image inclusion failed for "./figs/vis.pdf" (page=3).',
+     "[24]\nxdvipdfmx:fatal: ]Image inclusion failed for \"./figs/vis.pdf\" (page=3).[25"].each do |line|
+      with_project("#{line}\n\nNo output PDF file written.\n") do |builder, path|
+        errors = builder.send(:extract_errors, File.read(path))
+        assert_equal([:pdf_driver_image_failed], errors.map { |e| e[:catalog_id] }, line)
+        assert_equal 6, errors.first[:line].to_i, line
+      end
+    end
+  end
+
   def test_other_driver_fatals_are_errors
     log = "xdvipdfmx:fatal: Cannot proceed without .vf or \"physical\" font for PDF output...\n"
     with_project(log) do |builder, path|

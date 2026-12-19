@@ -14,6 +14,7 @@ require 'pathname'
 require_relative 'build_workspace'
 require_relative 'platform'
 require_relative 'project_record'
+require_relative 'tex_trees'
 require_relative 'log_promoter'
 begin
   require 'unicode/display_width'
@@ -502,20 +503,10 @@ module LaTeXUtils
     remove_workspace(path)
   end
 
-  # Joined as kpsewhich prints a path list (';' on Windows), so the output splits back.
-  SYSTEM_TEX_TREES = %w[$TEXMFDIST $TEXMFLOCAL $TEXMFSYSVAR $TEXMFSYSCONFIG $TEXMFVAR $TEXMFMAIN].join(File::PATH_SEPARATOR)
-
   # The TeX trees kpathsea still searches once --no-env has cleared the
   # user's variables: the distribution, not personal additions.
   def self.system_tex_trees
-    @system_tex_trees ||= begin
-      env = TEX_ENV_VARS.to_h { |var| [var, nil] }
-      out, status = Open3.capture2e(env, 'kpsewhich', "--expand-var=#{SYSTEM_TEX_TREES}")
-      trees = status.success? ? out.strip.split(File::PATH_SEPARATOR) : []
-      trees.map { |tree| File.expand_path(tree.delete_prefix('!!')) }.reject { |tree| tree == '/' }.uniq
-    rescue SystemCallError
-      []
-    end
+    @system_tex_trees ||= LeeniTexTrees.trees(TEX_ENV_VARS.to_h { |var| [var, nil] })
   end
 
   def self.system_tex_file?(path)

@@ -132,7 +132,7 @@ class TestCompileFormat < Minitest::Test
     }
 
     rendered = LaTeXCompileFormat.render(rec, color: false, link: true)
-    abs_path = URI::DEFAULT_PARSER.escape(File.expand_path('chap1.tex'))
+    abs_path = URI::RFC2396_PARSER.escape(File.expand_path('chap1.tex'))
     expected_link = "\e]8;;file://#{abs_path}#42\e\\chap1.tex:42:\e]8;;\e\\"
     assert_includes rendered, expected_link
     assert_includes rendered, "warning: [alert] label `sec:dup' multiply defined"

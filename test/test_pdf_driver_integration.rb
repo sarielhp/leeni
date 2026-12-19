@@ -56,10 +56,22 @@ class TestPdfDriverIntegration < Minitest::Test
     out
   end
 
-  def assert_driver_error_only(out)
+  def assert_driver_error_only(out, dir = nil)
+    raw = dir ? driver_lines(dir) : ''
     assert_includes out, "main.tex:#{@bad_line}: error: PDF driver could not include page 3 of image " \
-                         "'figs/one_page.pdf'"
-    refute_match(/runaway argument|file ended while scanning|unclassified/i, out)
+                         "'figs/one_page.pdf'", raw
+    refute_match(/runaway argument|file ended while scanning|unclassified/i, out, raw)
+  end
+
+  # What the driver wrote, as the pass captured it: the interleaving with
+  # XeTeX's own terminal output is what a failure here is about.
+  def driver_lines(dir)
+    build_dir = Dir.chdir(dir) { LeeniBuildWorkspace.cache_dir('.') }
+    lines = Dir.glob(File.join(build_dir, '*')).select { |f| File.file?(f) }.flat_map do |file|
+      File.binread(file).scrub.lines.each_with_index.select { |line, _| line.include?('xdvipdfmx') }
+          .map { |line, i| "#{File.basename(file)}:#{i + 1}: #{line.inspect}" }
+    end
+    "raw driver lines:\n#{lines.join("\n")}"
   end
 
   def test_short_document_reports_the_driver_error_at_its_line
@@ -71,10 +83,10 @@ class TestPdfDriverIntegration < Minitest::Test
       out = leeni(dir)
       # Windows has no SIGPIPE: there the engine fails to write instead of dying of a signal.
       assert_includes out, 'terminated by signal 13', 'the document is too short to outlive the driver' unless Gem.win_platform?
-      assert_driver_error_only(out)
+      assert_driver_error_only(out, dir)
       build_dir = Dir.chdir(dir) { LeeniBuildWorkspace.cache_dir('.') }
       refute File.exist?(File.join(build_dir, 'main.aux')), 'the cut-off .aux was kept'
-      assert_driver_error_only(leeni(dir))
+      assert_driver_error_only(leeni(dir), dir)
     end
   end
 

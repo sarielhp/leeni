@@ -392,7 +392,7 @@ module LaTeXDiagnostics
       real_file = LaTeXErrorCatalog.find_source_file(file) || file
       return display_str unless File.exist?(real_file)
 
-      abs_path = ::URI::DEFAULT_PARSER.escape(File.expand_path(real_file.to_s))
+      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
       uri = "file://#{abs_path}"
       "\e]8;;#{uri}\e\\#{display_str}\e]8;;\e\\"
     end

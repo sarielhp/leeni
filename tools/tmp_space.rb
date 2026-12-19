@@ -39,10 +39,12 @@ module ProjectTmp
       ensure_private_dir(File.join(base, project))
     end
 
+    # Windows has no password database (getpwuid is nil and the uid is 0 for
+    # everyone): the login name is the user there.
     def user_name
-      Etc.getpwuid(Process.uid)&.name || Process.uid.to_s
+      Etc.getpwuid(Process.uid)&.name || Etc.getlogin || Process.uid.to_s
     rescue ArgumentError
-      Process.uid.to_s
+      Etc.getlogin || Process.uid.to_s
     end
 
     # A long-lived private directory for one purpose, such as locks.

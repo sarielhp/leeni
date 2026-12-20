@@ -284,6 +284,16 @@ class TestLogRecognisers < Minitest::Test
     assert_equal '\\reallyit', LaTeXErrorCatalog::UNDEFINED_CS_EXTRACTOR.call(nil, block)
   end
 
+  # TeX elides the start of a long expansion, even mid-name, with "  ...":
+  # the culprit still ends that line, not the l.N line's last token.
+  def test_elided_expansion_names_the_culprit_ending_its_line
+    block = ['./sequence.tex:131: Undefined control sequence.',
+             '\\frac  ...ket_use:n {math/luamml/artifact}\\Ustack ',
+             '                                                  {\\begingroup #1\\endgroup \\...',
+             'l.131     \\]']
+    assert_equal '\\Ustack', LaTeXErrorCatalog::UNDEFINED_CS_EXTRACTOR.call(nil, block)
+  end
+
   def test_consolidate_missing_bib_entries_deduplicates_biber_and_bbl
     b = builder
     warn_items = [

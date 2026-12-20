@@ -240,4 +240,78 @@ class TestRelatexSynctex < LeeniTestBase
     assert parse.call({}, %w[--xelatex-preview])[:xelatex_preview]
     refute parse.call({ 'xelatex_preview' => true }, %w[--no-xelatex-preview])[:xelatex_preview]
   end
+
+  # The preview is a preference: a local xelatex_preview "never" outranks the
+  # flag. The false of a local file made from the template does not.
+  def test_local_never_outranks_the_preview_flag_but_template_false_does_not
+    in_paper do
+      capture_io { LaTeXConfig.create_local_template!('.') }
+      assert_equal false, LeeniLocalConfig.settings('.')['xelatex_preview']
+      assert_equal 'xelatex', builder(xelatex_preview: true).send(:preview_engine, 'lualatex')
+      File.write('.l.jsonc', %({\n  "xelatex_preview": "never"\n}\n))
+      b = builder(xelatex_preview: true)
+      assert_equal 'lualatex', b.send(:preview_engine, 'lualatex')
+    end
+  end
+
+  def test_recorded_opt_out_creates_a_minimal_file_or_keeps_the_existing_one
+    in_paper do
+      file = LeeniRelatexSynctex.record_opt_out('.', Time.new(2026, 12, 20))
+      assert_equal({ 'xelatex_preview' => 'never' }, LeeniLocalConfig.settings('.'))
+      assert_includes File.read(file), '// Set by leeni on 2026-12-20'
+      File.write('.l.jsonc', %({\n  // mine\n  "passes": 3,\n  "xelatex_preview": true\n}\n))
+      2.times { LeeniRelatexSynctex.record_opt_out('.') }
+      assert_equal({ 'passes' => 3, 'xelatex_preview' => 'never' }, LeeniLocalConfig.settings('.'))
+      assert_includes File.read('.l.jsonc'), '// mine'
+      assert_equal 1, File.read('.l.jsonc').scan('Set by leeni').size, 'a second record replaces the comment'
+      assert LeeniRelatexSynctex.opted_out?('.')
+    end
+  end
+
+  def tex_engines?
+    %w[xelatex lualatex].all? { |engine| LaTeXUtils.command_available?(engine) }
+  end
+
+  def build_preview(body)
+    File.write('paper.tex', "\\documentclass{article}\\begin{document}#{body}\\end{document}\n")
+    b = legacy_builder('paper.tex', relatex_synctex: true, xelatex_preview: true, engine: 'lualatex', force: true)
+    status = nil
+    out, err = capture_io do
+      b.run!
+    rescue SystemExit => e
+      status = e.status
+    end
+    @pids << b.instance_variable_get(:@relatex_pid) if b.instance_variable_get(:@relatex_pid)
+    [b, status, strip_ansi(out + err)]
+  end
+
+  # XeLaTeX fails, LuaLaTeX works: the same build finishes with LuaLaTeX,
+  # relatex in its SyncTeX-only mode, and the project opts out of the preview.
+  def test_failed_preview_rebuilds_with_lualatex_and_records_the_opt_out
+    skip 'needs xelatex and lualatex' unless tex_engines?
+    in_paper do
+      b, status, out = build_preview('\ifdefined\directlua x\else\undefinedinxetex\fi')
+      assert_nil status, out
+      assert_equal 'lualatex', b.engine_name
+      assert_includes out, 'XeLaTeX preview failed; rebuilding with lualatex.'
+      assert_includes out, 'set xelatex_preview to "never" in .l.jsonc'
+      assert LeeniRelatexSynctex.opted_out?('.')
+      assert File.file?('paper.pdf')
+      assert(wait_for { log_text.include?('args:') })
+      refute_includes log_text, '--replace-pdf'
+    end
+  end
+
+  # A document that fails under both engines is broken: its LuaLaTeX errors
+  # are reported and the preview stays on.
+  def test_document_failing_under_both_engines_keeps_the_preview
+    skip 'needs xelatex and lualatex' unless tex_engines?
+    in_paper do
+      _b, status, out = build_preview('\undefinedeverywhere')
+      assert_equal 1, status
+      assert_includes out, 'XeLaTeX preview failed; rebuilding with lualatex.'
+      assert_includes out, 'undefinedeverywhere'
+      refute File.exist?('.l.jsonc')
+    end
+  end
 end

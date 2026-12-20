@@ -27,7 +27,8 @@ This document provides architectural guidelines, core invariants, development wo
   - `diagnostics.rb`: LaTeX compilation log diagnostic analysis, AUCTeX error extraction, and 4-tier categorization.
   - `builder.rb`: Compilation lifecycle manager, convergence scheduler, caching, and output finalization.
   - `build_runtime.rb`: Locking, cache workspace preparation, compiler execution, timeouts, and LaTeX passes.
-  - `relatex_synctex.rb`: Opt-in background `relatex synctex` run (lualatex, `relatex_synctex`): shared pinned build date, pid file and log in the build directory, stopped on failure and by the next build; `xelatex_preview` runs leeni's passes with xelatex and relatex with `--replace-pdf`.
+  - `local_config.rb`: The project's own `.l.jsonc` read without the global settings, and settings leeni records there itself (with a comment saying why).
+  - `relatex_synctex.rb`: Opt-in background `relatex synctex` run (lualatex, `relatex_synctex`): shared pinned build date, pid file and log in the build directory, stopped on failure and by the next build; `xelatex_preview` runs leeni's passes with xelatex and relatex with `--replace-pdf`; a failed xelatex pass raises `PreviewFailed`, the passes rerun with lualatex, and on success a local `"xelatex_preview": "never"` (which outranks the flag) is recorded.
   - `draft_passes.rb`: Draft LaTeX passes (`-draftmode`, xelatex `-no-pdf`) only before a pass that is certain to follow (bibliography or index tool known to run); a draft that ends the loop gets a regular pass at once.
   - `index_pass.rb`: makeindex pass for `--index`: when it runs, running it, and index staleness for the build cache.
   - `bib_missing.rb`: `--bib-missing`: the build runs with stdout buffered; a clean build prints only the cited keys with no bibliography entry (from the build directory, so cached builds work), and a failed build replays the buffered output.

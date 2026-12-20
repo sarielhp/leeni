@@ -17,6 +17,7 @@
 # ==============================================================================
 
 require 'fileutils'
+require_relative 'local_config'
 
 module LeeniRelatexSynctex
   PID_FILE = 'relatex_synctex.pid'
@@ -48,6 +49,24 @@ module LeeniRelatexSynctex
 
   # A preview: leeni's passes run XeLaTeX and relatex replaces their PDF.
   def preview?(options, engine) = options[:xelatex_preview] == true && wanted?(options, engine)
+
+  # Raised by a failed pass of a preview: the build goes on with LuaLaTeX.
+  class PreviewFailed < StandardError; end
+
+  PREVIEW_KEY = 'xelatex_preview'
+  # Not false: the config template, which local files start from, says false.
+  PREVIEW_NEVER = 'never'
+
+  # The preview is a preference: a project whose local config sets
+  # xelatex_preview to "never" builds with LuaLaTeX even under --xelatex-preview.
+  # leeni records that setting itself once XeLaTeX fails where LuaLaTeX works.
+  def opted_out?(dir) = LeeniLocalConfig.settings(dir)[PREVIEW_KEY] == PREVIEW_NEVER
+
+  def record_opt_out(dir, date = Time.now)
+    comment = "Set by leeni on #{date.strftime('%Y-%m-%d')}: XeLaTeX failed here where LuaLaTeX works; " \
+              'delete to try the preview again.'
+    LeeniLocalConfig.record!(PREVIEW_KEY, PREVIEW_NEVER, comment: comment, dir: dir)
+  end
 
   # Pins one build time for leeni's passes and relatex unless the caller already did.
   def date_environment(env = ENV)
@@ -138,11 +157,31 @@ module LeeniRelatexSynctex
     # whose PDF relatex replaces; the document's engine otherwise.
     def preview_engine(engine)
       @relatex_document_engine = engine
+      @options[:xelatex_preview] = false if @options[:xelatex_preview] && LeeniRelatexSynctex.opted_out?('.')
       LeeniRelatexSynctex.preview?(@options, engine) ? PREVIEW_ENGINE : engine
+    end
+
+    def previewing? = !@relatex_document_engine.nil? && @engine_name != @relatex_document_engine
+
+    # The preview's XeLaTeX pass failed: stop its relatex, rerun the passes with
+    # the document's own engine, and run relatex in its SyncTeX-only mode. The
+    # build directory stays: a leftover file LuaLaTeX cannot read is a cache
+    # failure, which the ordinary recovery cleans.
+    def abandon_preview
+      LeeniRelatexSynctex.stop(@junk_dir, @relatex_pid)
+      @relatex_pid = nil
+      @options[:xelatex_preview] = false
+      @preview_abandoned = true
+      @engine_name = @relatex_document_engine
+      LaTeXUtils.check_program(@engine_name)
+      @pdferr = "#{@junk_dir}/err_#{@engine_name}"
+      relatex_note("XeLaTeX preview failed; rebuilding with #{@engine_name}.")
+      start_relatex_synctex
     end
 
     # A build that did not deliver a PDF leaves relatex nothing to match.
     def finish_relatex_synctex(result)
+      record_preview_opt_out if result == 'ok' && @preview_abandoned
       return unless @relatex_pid
 
       if result == 'ok'
@@ -159,8 +198,20 @@ module LeeniRelatexSynctex
       return if compile_mode? || @options[:json] || @options[:llm] || @options[:score]
 
       log = LeeniRelatexSynctex.log_path(@junk_dir)
-      preview = @relatex_document_engine && @relatex_document_engine != @engine_name ? ', replaces the XeLaTeX preview' : ''
+      preview = previewing? ? ', replaces the XeLaTeX preview' : ''
       puts "      #{Rainbow("relatex SyncTeX running in background#{preview} (log: #{log})").faint}"
+    end
+
+    # LuaLaTeX built what XeLaTeX could not: later builds skip the preview.
+    def record_preview_opt_out
+      file = LeeniRelatexSynctex.record_opt_out('.')
+      relatex_note("#{@engine_name} works where XeLaTeX fails; set xelatex_preview to \"never\" in #{File.basename(file)}.") if file
+    end
+
+    # On stderr where stdout is machine-read (JSON, compile mode).
+    def relatex_note(message)
+      LaTeXIndicator.stop(clear: true, enabled: interactive_tty?)
+      compile_mode? || @options[:json] ? warn("leeni: note: #{message}") : puts(Rainbow(message).yellow)
     end
 
     def relatex_date_environment = @relatex_env || {}

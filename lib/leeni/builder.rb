@@ -170,6 +170,7 @@ class LatexBuilder
     paper_cleanup
     record_build_start
     @build_result = run_build_steps
+    report_preview_failure
     @build_result != 'failed'
   ensure
     finish_relatex_synctex(@build_result)

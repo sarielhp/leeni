@@ -50,8 +50,8 @@ This creates `.l.jsonc` pre-populated with default settings and comments:
 
   // With relatex_synctex and lualatex: leeni's passes run xelatex and relatex replaces
   // that PDF and SyncTeX with its LuaLaTeX PDF and word-level SyncTeX (--[no-]xelatex-preview).
-  // "never" in a project's .l.jsonc outranks the flag; leeni writes it when XeLaTeX fails
-  // there and LuaLaTeX succeeds.
+  // If xelatex fails, the build reruns with lualatex and, if that works, fails with
+  // xelatex's errors (LuaLaTeX's PDF is kept).
   "xelatex_preview": false,
 
   // Help screen visual style: "plain" (default) or "lines" (subdued horizontal dividers)

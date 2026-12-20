@@ -117,6 +117,7 @@ module LaTeXErrorCatalog
   # A control sequence as TeX shows it; expl3 names keep _ and :
   # (\tl_if_gput_right:Nn, TeX.SE 655907): TeX breaks the line right after it.
   CS_TOKEN = /\\[a-zA-Z@_:]+|\\[^\s]/
+  ELIDED_EXPANSION = /\A\\[a-zA-Z@_:]+\s+\.\.\.\s*/
 
   def self.extract_undefined_cs_info(err_block)
     block_text = err_block.join("\n")
@@ -135,9 +136,10 @@ module LaTeXErrorCatalog
     end
 
     # A long expansion is elided ("\beamer@doifinframe ... \par Second \badcs",
-    # the body of a beamer frame); the line still ends at the culprit.
-    elided = err_block.find { |l| l =~ /\A\\[a-zA-Z@]+ \.\.\. / }
-    cs = elided.sub(/\A\\[a-zA-Z@]+ \.\.\. /, '').scan(CS_TOKEN).last if elided
+    # the body of a beamer frame; "\frac  ...ket_use:n {...}\Ustack" when the
+    # cut falls inside a name); the line still ends at the culprit.
+    elided = err_block.find { |l| l =~ ELIDED_EXPANSION }
+    cs = elided.sub(ELIDED_EXPANSION, '').scan(CS_TOKEN).last if elided
     return [cs, nil] if cs
 
     # Check <argument> lines: <argument> ... \badcs

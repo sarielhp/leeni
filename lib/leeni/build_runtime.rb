@@ -480,7 +480,7 @@ module LatexBuildRuntime
 
     failure = @recovered ? nil : cache_failure(pass_log)
     raise failure if failure
-    raise LeeniRelatexSynctex::PreviewFailed if previewing?
+    raise LeeniRelatexSynctex::PreviewFailed, pass_log if previewing?
 
     revert_bib_missing_output! if @options[:bib_missing]
     announce_detected_failure if exit_status.zero?
@@ -593,8 +593,8 @@ module LatexBuildRuntime
   rescue StaleBibliography
     drop_stale_bbl
     run_convergence_loop_with_recovery
-  rescue LeeniRelatexSynctex::PreviewFailed
-    abandon_preview
+  rescue LeeniRelatexSynctex::PreviewFailed => e
+    abandon_preview(e.message)
     run_convergence_loop_with_recovery
   rescue LeeniQuarantine::CacheFailure => e
     @recovered = true

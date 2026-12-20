@@ -128,6 +128,19 @@ class TestErrorCatalog < Minitest::Test
     refute_includes item[:hint], 'Did you mean'
   end
 
+  # TeX elides the start of a long expansion, even mid-name, with "  ...":
+  # the culprit still ends the line, not the l.N line's last token.
+  def test_classify_undefined_control_sequence_in_elided_expansion
+    err_lines = [
+      './sequence.tex:131: Undefined control sequence.',
+      '\\frac  ...ket_use:n {math/luamml/artifact}\\Ustack ',
+      '                                                  {\\begingroup #1\\endgroup \\...',
+      'l.131     \\]'
+    ]
+    item = LaTeXErrorCatalog.classify(err_lines.join("\n"), err_lines)
+    assert_equal '\\Ustack', item[:token]
+  end
+
   def test_classify_undefined_control_sequence_root_location_in_align_environment
     Dir.mktmpdir('test_align_macro') do |dir|
       file = File.join(dir, 'doc.tex')

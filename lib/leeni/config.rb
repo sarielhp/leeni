@@ -58,9 +58,9 @@ module LaTeXConfig
 
       // With relatex_synctex and lualatex: leeni's passes run xelatex (its SyncTeX
       // names the right files at once) and relatex replaces that PDF and SyncTeX with
-      // its LuaLaTeX PDF and word-level SyncTeX (--[no-]xelatex-preview). "never" in
-      // a project's .l.jsonc outranks the flag; leeni writes it when XeLaTeX fails there
-      // and LuaLaTeX succeeds.
+      // its LuaLaTeX PDF and word-level SyncTeX (--[no-]xelatex-preview). If
+      // xelatex fails, the build reruns with lualatex and, if that works, fails with
+      // xelatex's errors (LuaLaTeX's PDF is kept).
       "xelatex_preview": false,
 
       // Display execution timing diagnostics per pass (-T / --time)

@@ -34,6 +34,7 @@ module LatexCLI
     end
     opts.on('--[no-]draft-passes', 'Skip PDF output on passes certain to be followed by another (default: on)') do |v|
       options[:draft_passes] = v
+      options[:explicit_draft_passes] = true
     end
     opts.on('-i') { raise OptionParser::InvalidOption }
     opts.on('-e', '--engine ENGINE', 'Compiler engine: x (xelatex), l (lualatex), or p (pdflatex)') do |v|
@@ -71,14 +72,24 @@ module LatexCLI
       options[:xelatex_preview] = v
       options[:explicit_xelatex_preview] = true
     end
+    opts.on('--tag-on', "Tagged build: keep the document's \\DocumentMetadata tagging (slow; config: tagging)") do
+      options[:tagging] = true
+      options[:explicit_tagging] = true
+    end
+    opts.on('--tag-off', 'Untagged build (the default): leeni turns \\DocumentMetadata tagging off') do
+      options[:tagging] = false
+      options[:explicit_tagging] = true
+    end
     opts.on('--synctex-status', 'Show whether the background relatex SyncTeX run is alive, with its log tail, and exit') do
       options[:synctex_status] = true
     end
     opts.on('--[no-]mirror-subdirs', 'Mirror project subdirectories into build directory (default: false)') do |v|
       options[:auto_mirror_subdirs] = v
+      options[:explicit_mirror_subdirs] = true
     end
     opts.on('--[no-]copy-subdirs', 'Alias for --[no-]mirror-subdirs') do |v|
       options[:auto_mirror_subdirs] = v
+      options[:explicit_mirror_subdirs] = true
     end
   end
 
@@ -106,6 +117,7 @@ module LatexCLI
     end
     opts.on('--final', 'Final-build profile: undefined references and citations, stale builds and oversized floats are errors; draft leftovers are alerts (implied by -z and --arxiv)') do
       options[:final] = true
+      options[:explicit_final] = true
     end
     opts.on('--errors-only', 'Suppress alerts, warnings and Whatevers; only errors cause diagnostic failure') do
       options.merge!(suppress_alerts: true, suppress_warnings: true, suppress_whatevers: true,
@@ -117,8 +129,8 @@ module LatexCLI
       options[:trace] = true
       options[:explicit_trace] = true
     end
-    opts.on('--alert-hbox PT', Float, 'Overfull hbox threshold in points to classify as Alert (default: 24.0)') { |v| options[:alert_overfull_pt] = v.to_f }
-    opts.on('--whatever-pt PT', Float, 'Overfull hbox threshold in points to classify as Whatever (default: 2.5)') { |v| options[:whatever_overfull_pt] = v.to_f }
+    opts.on('--alert-hbox PT', Float, 'Overfull hbox threshold in points to classify as Alert (default: 24.0)') { |v| options.merge!(alert_overfull_pt: v.to_f, explicit_alert_hbox: true) }
+    opts.on('--whatever-pt PT', Float, 'Overfull hbox threshold in points to classify as Whatever (default: 2.5)') { |v| options.merge!(whatever_overfull_pt: v.to_f, explicit_whatever_pt: true) }
     opts.on('--context NUM', Integer, 'Show NUM lines of surrounding source context for diagnostics') do |v|
       options[:context_lines] = v.to_i
       options[:explicit_context_lines] = true
@@ -175,13 +187,14 @@ module LatexCLI
   def self.add_compilation_options_env(opts, options)
     opts.separator ''
     opts.separator '  Environment, Theming & Configuration:'
-    opts.on('--[no-]color', 'Enable or disable colored terminal output (default: auto)') { |v| options[:color] = v }
+    opts.on('--[no-]color', 'Enable or disable colored terminal output (default: auto)') { |v| options.merge!(color: v, explicit_color: true) }
     opts.on('--[no-]link', 'Enable or disable clickable terminal hyperlinks (default: auto-detect)') do |v|
       options[:link] = v
+      options[:explicit_link] = true
     end
     opts.on('--theme THEME', 'Set diagnostic color theme (e.g. blush, catppuccin, or "+1" to cycle)') { |v| options[:theme_arg] = v }
     opts.on('--theme-list', 'List available diagnostic color themes with previews and exit') { options[:list_themes] = true }
-    opts.on('--[no-]lock', 'Enable or disable lockfile concurrency protection (default: enabled)') { |v| options[:lock] = v }
+    opts.on('--[no-]lock', 'Enable or disable lockfile concurrency protection (default: enabled)') { |v| options.merge!(lock: v, explicit_lock: true) }
     opts.on('--no-env', 'Reset environment variables used by LaTeX/BibTeX/Biber') { options[:no_env] = true }
     opts.on('--emacs', 'Format warnings/errors for Emacs AUCTeX integration (suppress line prefixes)') do
       options[:emacs] = true

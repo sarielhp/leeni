@@ -164,7 +164,7 @@ module LeeniCachePruner
     parts << "#{summary[:removed_orphans]} of deleted projects" if summary[:removed_orphans].positive?
     parts << "#{summary[:removed_idle]} idle for more than #{summary[:days]} days" if summary[:removed_idle].positive?
     text = "Removed #{n} stale build director#{n == 1 ? 'y' : 'ies'} (#{parts.join(', ')})."
-    text += " #{summary[:remaining]} more remain for later runs." if summary[:remaining].positive?
+    text += " #{summary[:remaining]} more on later runs." if summary[:remaining].positive?
     text
   end
 end

@@ -95,7 +95,7 @@ class TestCachePruner < LeeniTestBase
       summary = LeeniCachePruner.run(days: 10, now: NOW, limit: 1)
       assert_equal [oldest], summary[:removed]
       assert_equal 1, summary[:remaining]
-      assert_includes LeeniCachePruner.describe(summary), '1 more remain'
+      assert_includes LeeniCachePruner.describe(summary), '1 more on later runs'
       assert_equal 'No stale build directories.', LeeniCachePruner.describe(LeeniCachePruner.run(days: 0, now: NOW))
     end
   end

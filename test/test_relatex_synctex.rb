@@ -215,6 +215,7 @@ class TestRelatexSynctex < LeeniTestBase
       start(b)
       assert(wait_for { log_text.include?('args:') })
       refute_includes log_text, '--replace-pdf'
+      assert_includes log_text, '--tag-off', 'an untagged build asks relatex for the same'
       assert_match(/byte-identical/, LeeniRelatexSynctex.status_lines('junk')[1])
     end
   end
@@ -225,6 +226,8 @@ class TestRelatexSynctex < LeeniTestBase
         b = builder(options.merge(xelatex_preview: true))
         assert_equal b.engine_name, b.send(:preview_engine, b.engine_name), "no preview for #{options}"
       end
+      assert_equal 'lualatex', builder(xelatex_preview: true, tagging: true).send(:preview_engine, 'lualatex'),
+                   'XeLaTeX cannot build a tagged preview'
     end
   end
 

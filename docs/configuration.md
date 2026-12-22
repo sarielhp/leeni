@@ -54,6 +54,10 @@ This creates `.l.jsonc` pre-populated with default settings and comments:
   // xelatex's errors (LuaLaTeX's PDF is kept).
   "xelatex_preview": false,
 
+  // Tagged PDF (--tag-on / --tag-off). Off: leeni (and relatex synctex) add tagging=off
+  // to \DocumentMetadata and drop unicode-math's math tagging, several times faster.
+  "tagging": false,
+
   // Help screen visual style: "plain" (default) or "lines" (subdued horizontal dividers)
   "help_style": "plain",
 

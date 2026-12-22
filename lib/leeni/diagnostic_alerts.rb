@@ -308,10 +308,15 @@ module LaTeXDiagnostics
                      txt.include?('Some font shapes were not available') ||
                      txt.include?('Size substitutions with differences') ||
                      txt =~ /Font shape .* (?:undefined using|tried instead|defaults substituted)/i ||
-                     txt.include?('Extended allocation already in use')
+                     txt.include?('Extended allocation already in use') ||
+                     txt.match?(TAGPDF_NO_INTERWORD)
 
       path_prefixed_package?(txt)
     end
+
+    # tagpdf cannot mark interword spaces under XeTeX or pdfTeX (only LuaTeX can):
+    # a fact of the engine, not of the document.
+    TAGPDF_NO_INTERWORD = %r{engine/output mode \S+ doesn't support\s+(?:\(tagpdf\)\s+)?interword\s+(?:\(tagpdf\)\s+)?spaces}i
 
     # A package found through \input@path (styles/ from -z --styles-inject or
     # --make-indep), or a class kept in a subdirectory (\documentclass{lipics/x}),

@@ -37,6 +37,7 @@ All long options accept either `-` or `--` and allow internal dashes to be omitt
 | `--update-if-changed` | Build | Only replace target PDF if extracted text changed (`pdftotext`). |
 | `--[no-]relatex-synctex` | Build | With lualatex, a background `relatex` replaces the SyncTeX with a verified word-level one. |
 | `--[no-]xelatex-preview` | Build | With `--relatex-synctex`, build a XeLaTeX preview that relatex replaces with its LuaLaTeX PDF and word-level SyncTeX. |
+| `--tag-on`, `--tag-off` | Build | Tagged PDF (the document's `\DocumentMetadata` as written) or untagged (default: `tagging=off`). |
 | `--synctex-status` | Build | Show whether the background relatex SyncTeX run is alive, with its log tail. |
 | `-c`, `--clean` | Cleaning | Clean the project cache and regenerable root files before compiling. |
 | `-C`, `--clean-only` | Cleaning | Clean the project cache and root auxiliary files, then exit. |
@@ -153,6 +154,12 @@ l -e lualatex --relatex-synctex paper.tex
 Opt-in (config key `"xelatex_preview"`), and only together with `--relatex-synctex` for a lualatex document. leeni's own passes run `xelatex` instead, so the PDF and its SyncTeX arrive quickly and the SyncTeX names the right files (LuaLaTeX's can send clicks into a package such as a TikZ library until relatex's arrives). relatex runs with `--replace-pdf`: it builds with LuaLaTeX and installs its own PDF together with its word-level `FILE.synctex.gz` in place of XeLaTeX's pair, only while `FILE.pdf` is still the file it waited for and the sources are unchanged (SyncTeX renamed first, PDF second; a newer build is never overwritten, relatex logs `superseded` and installs nothing). The viewer shows the XeLaTeX PDF first and the LuaLaTeX one a few seconds later, so use it for papers that look alike under both engines. When the XeLaTeX passes fail, the same build reruns its passes with LuaLaTeX (relatex in its SyncTeX-only mode). If that succeeds, LuaLaTeX's PDF is kept and the build fails (exit 1) with XeLaTeX's errors, which say what to fix for the preview; every build of such a paper tries XeLaTeX again, so fix those errors or drop the flag. Every failing build under the flag pays for its LuaLaTeX rerun. A document that fails under LuaLaTeX too reports its LuaLaTeX errors. No build date is pinned (XeTeX would date `\today` in UTC). `--synctex-status` names the mode.
 ```bash
 l -e lualatex --relatex-synctex --xelatex-preview paper.tex
+```
+
+### `--tag-on`, `--tag-off`
+Config key `"tagging"` (default `false`). LaTeX's tagging (`\DocumentMetadata{tagging=on}`) makes every pass several times slower, so leeni builds untagged unless asked: `--tag-off` puts code before the document that appends `tagging=off` to its `\DocumentMetadata` keys and removes LaTeX's math tagging for `unicode-math` (the `latex-lab-testphase-math` chunk of the `package/unicode-math/after` hook). That chunk redefines `\frac` with LuaTeX's `\Ustack` even with tagging off, so without its removal XeLaTeX fails on every `\frac`. The source is never changed; a document without `\DocumentMetadata` is untouched. relatex synctex gets `--tag-off` too, so both builds stay byte-identical. `--tag-on` builds the document as written, for the tagged PDF (use lualatex: XeLaTeX cannot tag `unicode-math`'s math), and turns `--xelatex-preview` off. Switching rebuilds.
+```bash
+l -e lualatex --tag-on paper.tex
 ```
 
 ### `--synctex-status`
@@ -428,7 +435,7 @@ l --doctor prune
 ```
 
 ### `--config-save`
-Persists CLI options passed on the command line into `.l.jsonc` (or global config with `--global`).
+Persists the options given on the command line into `.l.jsonc` (or the global config with `--global`), creating the file from the commented template if needed, then builds. Saved: `-e`, `-n`, `-I`, `-T`, `-r`, `-W`, `--trace`, `--emacs`, `--final`, `--tag-on`/`--tag-off`, `--[no-]relatex-synctex`, `--[no-]xelatex-preview`, `--[no-]draft-passes`, `--update-if-changed`, `--[no-]color`, `--[no-]link`, `--[no-]lock`, `--alert-hbox`, `--whatever-pt`, `--[no-]mirror-subdirs`, `--junk-dir`, `--[no-]styles-inject`, `--theme`, `--help-style` and `--set-main-file`.
 ```bash
 l -e lualatex --update-if-changed --config-save
 ```

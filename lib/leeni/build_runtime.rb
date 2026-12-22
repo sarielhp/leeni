@@ -457,7 +457,8 @@ module LatexBuildRuntime
     latexopts = ENV['LATEXOPTS'] || ''
     latexoptions = ENV['LATEXOPTIONS'] || ''
     prefix = latexoptions.empty? ? latexopts : "#{latexoptions} "
-    input = "#{prefix}#{self.class::RUNTIME_HOOK}\\input{#{@filename}}"
+    tag_off = @options[:tagging] == true ? '' : self.class::TAG_OFF_HOOK
+    input = "#{prefix}#{tag_off}#{self.class::RUNTIME_HOOK}\\input{#{@filename}}"
     [@engine_name] + @latex_flags + draft_pass_flags + [input]
   end
 

@@ -162,7 +162,10 @@ module LatexCLITargets
     return if options[:compile] || options[:json] || options[:llm] || options[:agent] || options[:score] || options[:emacs] ||
               options[:bib_missing]
 
-    puts "      #{Rainbow("Cache: #{LeeniCachePruner.describe(summary)}").cyan}"
+    # Wrapped at the terminal's width, continuation lines under the text.
+    text = LaTeXUtils.wrap_text("Cache: #{LeeniCachePruner.describe(summary)}",
+                                width: LaTeXUtils.terminal_width(default: 80, max: 100) - 6, indent: '       ')
+    text.each_line { |line| puts "      #{Rainbow(line.chomp).cyan}" }
   end
 
   def process_standard_target(target, options)

@@ -47,7 +47,10 @@ module LeeniRelatexSynctex
   end
 
   # A preview: leeni's passes run XeLaTeX and relatex replaces their PDF.
-  def preview?(options, engine) = options[:xelatex_preview] == true && wanted?(options, engine)
+  # Not for a tagged build: XeLaTeX cannot tag unicode-math's math.
+  def preview?(options, engine)
+    options[:xelatex_preview] == true && options[:tagging] != true && wanted?(options, engine)
+  end
 
   # Raised by a failed pass of a preview, with that pass's log as its message:
   # the build goes on with LuaLaTeX.
@@ -64,10 +67,11 @@ module LeeniRelatexSynctex
   end
 
   # The log's first line is the command, so --synctex-status can tell the mode.
-  def spawn(env, junk_dir, main_file, replace_pdf: false)
+  def spawn(env, junk_dir, main_file, replace_pdf: false, tag_off: true)
     pdf = "#{File.basename(main_file, '.*')}.pdf"
     command = ['nice', '-n', '19', COMMAND, 'synctex', '.', '--main', main_file, '--for', pdf]
     command << '--replace-pdf' if replace_pdf
+    command << '--tag-off' if tag_off
     File.binwrite(log_path(junk_dir), "#{LOG_HEADER}#{command.join(' ')}\n")
     pid = Process.spawn(env, *command, in: File::NULL, out: [log_path(junk_dir), 'a'], err: %i[child out],
                                        pgroup: true)
@@ -138,7 +142,8 @@ module LeeniRelatexSynctex
       LeeniRelatexSynctex.stop(@junk_dir)
       preview = LeeniRelatexSynctex.preview?(@options, engine)
       @relatex_env = preview ? {} : LeeniRelatexSynctex.date_environment
-      @relatex_pid = LeeniRelatexSynctex.spawn(pass_environment, @junk_dir, @filename, replace_pdf: preview)
+      tag_off = @options[:tagging] != true
+      @relatex_pid = LeeniRelatexSynctex.spawn(pass_environment, @junk_dir, @filename, replace_pdf: preview, tag_off:)
     end
 
     # The engine leeni's passes run: XeLaTeX for a preview of a lualatex document

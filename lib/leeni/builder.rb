@@ -91,6 +91,18 @@ class LatexBuilder
                    '\else\let\leeni@xf\@xfloat\def\@xfloat##1{\leeni@flt{##1}\leeni@xf{##1}}\fi' \
                    '\let\leeni@mp\marginpar\def\marginpar{\leeni@flt{marginpar}\leeni@mp}}' \
                    '\ifdefined\AddToHook\AddToHook{begindocument/end}{\leeni@fltinstall}\fi'
+
+  # Untagged builds (the default; --tag-on keeps the document's): tagging=off
+  # after the document's \DocumentMetadata keys, and without LaTeX's math
+  # tagging for unicode-math, which puts LuaTeX's \Ustack in \frac (breaking
+  # XeLaTeX) even with tagging off. relatex's build injects the same text.
+  TAG_OFF_HOOK = '\makeatletter\ifdefined\DocumentMetadata\ifdefined\NewCommandCopy' \
+                 '\NewCommandCopy\leeni@DocumentMetadata\DocumentMetadata' \
+                 '\RenewDocumentCommand\DocumentMetadata{m}{\leeni@DocumentMetadata{#1,tagging=off}' \
+                 '\@ifpackageloaded{latex-lab-testphase-math}' \
+                 '{\RemoveFromHook{package/unicode-math/after}[latex-lab-testphase-math]}{}}' \
+                 '\fi\fi\makeatother'
+
   RUNTIME_HOOK = "\\makeatletter#{LABEL_HOOK}#{BIBLATEX_HOOK}#{LOST_CHARS_HOOK}#{FLOAT_BOX_HOOK}\\makeatother".freeze
 
   def initialize(target, options)
@@ -565,6 +577,7 @@ class LatexBuilder
       passes: @options[:passes],
       single_pass: @options[:single_pass] == true,
       no_env: @options[:no_env] == true,
+      tagging: @options[:tagging] == true,
       environment: values
     }
     Digest::SHA256.hexdigest(JSON.generate(payload))

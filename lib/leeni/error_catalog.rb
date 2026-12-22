@@ -30,6 +30,17 @@ module LaTeXErrorCatalog
       "in a \\caption, \\section or other moving argument protect it too (\\protect\\#{cmd}) or give a short [caption]"
   end
 
+  # LuaTeX primitives XeTeX lacks. \Ustack comes from LaTeX's math tagging,
+  # loaded by any \DocumentMetadata: with unicode-math it redefines \frac with
+  # \Ustack on every engine (TeX Live 2026). Untagged builds (--tag-off, the
+  # default) drop it; a tagged one needs LuaLaTeX.
+  LUATEX_ONLY_HINTS = {
+    'Ustack' => "'\\Ustack' is LuaTeX-only: LaTeX's math tagging (\\DocumentMetadata) puts it in \\frac with " \
+                'unicode-math; build tagged (--tag-on) with lualatex, or untagged (--tag-off)',
+    'directlua' => "'\\directlua' exists only in LuaLaTeX; build with lualatex or guard it with \\ifdefined\\directlua",
+    'luaexec' => "'\\luaexec' (luacode) works only in LuaLaTeX; build with lualatex or guard it with \\ifdefined\\directlua"
+  }.freeze
+
   def self.suggest_command(raw_tok, file: nil, macro: nil, junk_dir: nil)
     return 'Undefined command; check spelling or \\usepackage' if raw_tok.nil? || raw_tok.empty?
 
@@ -39,6 +50,7 @@ module LaTeXErrorCatalog
     macro_ctx = macro ? " (in expansion of '#{macro}')" : ''
 
     return tikz_path_command_hint(cmd) if TIKZ_PATH_COMMANDS.include?(cmd)
+    return LUATEX_ONLY_HINTS[cmd] if LUATEX_ONLY_HINTS.key?(cmd)
 
     pkg = PACKAGE_COMMANDS[cmd]
     return "Command '\\#{cmd}'#{macro_ctx} requires \\usepackage{#{pkg}}" if pkg

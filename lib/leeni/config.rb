@@ -51,17 +51,17 @@ module LaTeXConfig
       // Only update target PDF if extracted text content changed (requires pdftotext)
       "update_on_diff": false,
 
-      // lualatex only: run `relatex synctex` in the background so a verified
-      // word-level NAME.synctex.gz replaces the line-level one (--[no-]relatex-synctex).
-      // Off when relatex is not on PATH; l --synctex-status shows the outcome.
+      // lualatex: a background `relatex synctex` swaps in a verified word-level SyncTeX
+      // (--[no-]relatex-synctex; off without relatex on PATH; see l --synctex-status).
       "relatex_synctex": false,
 
-      // With relatex_synctex and lualatex: leeni's passes run xelatex (its SyncTeX
-      // names the right files at once) and relatex replaces that PDF and SyncTeX with
-      // its LuaLaTeX PDF and word-level SyncTeX (--[no-]xelatex-preview). If
-      // xelatex fails, the build reruns with lualatex and, if that works, fails with
-      // xelatex's errors (LuaLaTeX's PDF is kept).
+      // With relatex_synctex and lualatex: leeni's passes run xelatex, relatex replaces
+      // the PDF with its LuaLaTeX one (--[no-]xelatex-preview); if xelatex fails, a lualatex
+      // rerun that works keeps its PDF and fails with xelatex's errors.
       "xelatex_preview": false,
+
+      // Tagged PDF (--tag-on/--tag-off); off adds tagging=off to \\DocumentMetadata (faster).
+      "tagging": false,
 
       // Display execution timing diagnostics per pass (-T / --time)
       "time": false,
@@ -500,24 +500,22 @@ module LaTeXConfig
     false
   end
 
+  # [set when the option was given, config key, option holding the value]
   SAVABLE_CLI_MAPPINGS = [
-    [:explicit_index, 'index', ->(opts) { opts[:index] }],
-    [:engine_explicit, 'engine', ->(opts) { opts[:engine] }],
-    [:explicit_passes, 'passes', ->(opts) { opts[:passes] }],
-    [:explicit_update_on_diff, 'update_on_diff', ->(opts) { opts[:update_on_diff] }],
-    [:explicit_relatex_synctex, 'relatex_synctex', ->(opts) { opts[:relatex_synctex] }],
-    [:explicit_xelatex_preview, 'xelatex_preview', ->(opts) { opts[:xelatex_preview] }],
-    [:explicit_time, 'time', ->(opts) { opts[:time] }],
-    [:explicit_raw, 'raw', ->(opts) { opts[:raw] }],
-    [:explicit_trace, 'trace', ->(opts) { opts[:trace] }],
-    [:explicit_werror, 'werror', ->(opts) { opts[:werror] }],
-    [:explicit_emacs, 'emacs', ->(opts) { opts[:emacs] }],
-    [:explicit_help_style, 'help_style', ->(opts) { opts[:help_style] }],
-    [:theme_arg, 'theme', ->(opts) { opts[:theme_arg] }],
-    [:explicit_junk_dir, 'junk_dir', ->(opts) { opts[:junk_dir] }],
-    [:explicit_styles_inject, 'styles_inject', ->(opts) { opts[:inject_styles] }],
-    [:main_file_explicit, 'main_file', ->(opts) { opts[:main_file] }]
-  ].freeze
+    %i[explicit_index index index], %i[engine_explicit engine engine], %i[explicit_passes passes passes],
+    %i[explicit_update_on_diff update_on_diff update_on_diff],
+    %i[explicit_relatex_synctex relatex_synctex relatex_synctex],
+    %i[explicit_xelatex_preview xelatex_preview xelatex_preview], %i[explicit_tagging tagging tagging],
+    %i[explicit_draft_passes draft_passes draft_passes], %i[explicit_final final final],
+    %i[explicit_time time time], %i[explicit_raw raw raw], %i[explicit_trace trace trace],
+    %i[explicit_werror werror werror], %i[explicit_emacs emacs emacs], %i[explicit_help_style help_style help_style],
+    %i[theme_arg theme theme_arg], %i[explicit_color color color], %i[explicit_link links link],
+    %i[explicit_lock lock lock], %i[explicit_alert_hbox alert_overfull_pt alert_overfull_pt],
+    %i[explicit_whatever_pt whatever_overfull_pt whatever_overfull_pt],
+    %i[explicit_mirror_subdirs auto_mirror_subdirs auto_mirror_subdirs],
+    %i[explicit_junk_dir junk_dir junk_dir], %i[explicit_styles_inject styles_inject inject_styles],
+    %i[main_file_explicit main_file main_file]
+  ].map { |flag, key, option| [flag, key.to_s, option] }.freeze
 
   UNSETTABLE_KEYS = SAVABLE_CLI_MAPPINGS.map { |mapping| mapping[1] }.reject { |key| key == 'styles_inject' }.freeze
 
@@ -587,10 +585,10 @@ module LaTeXConfig
 
   def self.extract_savable_settings(options)
     settings = {}
-    SAVABLE_CLI_MAPPINGS.each do |flag_key, config_key, extractor|
+    SAVABLE_CLI_MAPPINGS.each do |flag_key, config_key, option|
       next unless options[flag_key]
 
-      val = extractor.call(options)
+      val = options[option]
       if config_key == 'styles_inject'
         settings['zip'] = { 'styles_inject' => val }
       else

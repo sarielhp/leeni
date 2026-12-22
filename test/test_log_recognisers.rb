@@ -157,6 +157,21 @@ class TestLogRecognisers < Minitest::Test
     assert_equal 1, whatevers.size
   end
 
+  def test_tagpdf_engine_without_interword_spaces_is_a_whatever
+    log = <<~LOG
+      Package tagpdf Warning: engine/output mode xetex doesn't support interword
+      (tagpdf)                spaces on input line 3.
+    LOG
+
+    b = builder
+    items = b.send(:extract_warnings, log, verbose: false)
+    _alerts, regular, whatevers = b.send(:partition_diagnostics, log, items)
+
+    assert_equal 1, items.size, 'the tagpdf warning was not recognised'
+    assert_empty regular
+    assert_equal 1, whatevers.size
+  end
+
   def test_differently_named_document_class_stays_a_warning
     log = <<~LOG
       LaTeX Warning: You have requested document class `lipics/socg-lipics-v2021',
@@ -292,6 +307,9 @@ class TestLogRecognisers < Minitest::Test
              '                                                  {\\begingroup #1\\endgroup \\...',
              'l.131     \\]']
     assert_equal '\\Ustack', LaTeXErrorCatalog::UNDEFINED_CS_EXTRACTOR.call(nil, block)
+    hint = LaTeXErrorCatalog.suggest_command('\\Ustack')
+    assert_includes hint, '--tag-on) with lualatex'
+    assert_includes LaTeXErrorCatalog.suggest_command('directlua'), 'only in LuaLaTeX'
   end
 
   def test_consolidate_missing_bib_entries_deduplicates_biber_and_bbl

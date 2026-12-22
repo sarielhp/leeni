@@ -304,6 +304,7 @@ module LatexCLI
       update_on_diff: cfg['update_on_diff'] == true,
       relatex_synctex: cfg['relatex_synctex'] == true, explicit_relatex_synctex: false, synctex_status: false,
       xelatex_preview: cfg['xelatex_preview'] == true, explicit_xelatex_preview: false,
+      tagging: cfg['tagging'] == true, explicit_tagging: false,
       draft_passes: cfg['draft_passes'] == true,
       bib: cfg['bib'],
       passes: (cfg['passes'] || LaTeXUtils::DEFAULT_PASSES).to_i.clamp(1, LaTeXUtils::MAX_PASSES),

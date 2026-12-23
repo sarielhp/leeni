@@ -74,6 +74,9 @@ class TestZipAlone < Minitest::Test
       output, status = Open3.capture2e(BIN, '--zip-alone', 'paper.tex', chdir: dir)
       refute status.success?, output
       assert_includes output, 'Isolated build reported errors or alerts'
+      assert_match(/reported errors or alerts:\n  paper\.tex:2:.*too wide/, output)
+      assert_includes output, 'l -Z --errors-only paper.tex'
+      refute_includes output, '"diagnostics"'
       assert_includes output, 'Preserved existing paper.zip'
       assert_equal 'previous archive', File.read(File.join(dir, 'paper.zip'))
       assert_empty Dir.glob(File.join(dir, '.paper.tmp.*.zip'))
@@ -125,6 +128,19 @@ class TestZipAlone < Minitest::Test
     capture_io { refute packager.send(:verify_clean_diagnostics, '{"summary":null}') }
     capture_io { refute packager.send(:verify_clean_diagnostics, 'null') }
     capture_io { refute packager.send(:verify_clean_diagnostics, 'not JSON') }
+  end
+
+  def test_rejected_build_lists_its_diagnostics_or_the_raw_output
+    packager = LatexPackager.new(LatexBuilder.new('paper.tex', zip_alone: true))
+    records = [{ file: 'refs.bib', line: 694, tier: 'alerts', message: 'Alert: 27.30pt too wide [bib entry key-25]' },
+               { file: 'paper.tex', line: 531, tier: 'warnings', message: 'Warning: 16.42pt too wide' }]
+    output = JSON.generate(success: true, diagnostics: records)
+    listed = capture_io { packager.send(:report_rejected_build, output, %w[errors alerts]) }.last
+    assert_match(/\A  refs\.bib:694:.*27\.30pt too wide \[bib entry key-25\]\n\z/, listed)
+    # Nothing to list: the output is all there is to go on.
+    ['not JSON', 'null', output].each do |raw|
+      assert_equal "#{raw}\n", capture_io { packager.send(:report_rejected_build, raw, %w[errors]) }.last
+    end
   end
 
   def test_missing_comparison_tools_are_fatal

@@ -367,7 +367,7 @@ class LatexPackager
 
     unless compile_stat.success? && File.file?(new_pdf) && File.size(new_pdf).positive?
       warn Rainbow('[FAIL] Verification failed! Document did not compile in clean environment.').red.bright
-      warn compile_out
+      report_rejected_build(compile_out, %w[errors])
       warn compile_err unless compile_err.empty?
       return false
     end
@@ -419,12 +419,37 @@ class LatexPackager
       return true
     end
 
-    warn Rainbow("[FAIL] Isolated build reported #{tier_names}.").red.bright
-    warn output
+    warn Rainbow("[FAIL] Isolated build reported #{tier_names}:").red.bright
+    report_rejected_build(output, rejected_tiers)
+    suggest_errors_only(result, summary)
     false
   rescue JSON::ParserError, KeyError, TypeError => e
     warn Rainbow("[FAIL] Could not verify isolated build diagnostics: #{e.message}").red.bright
     false
+  end
+
+  # --zip-alone builds with --json: list the diagnostics that rejected the
+  # build, or print the output as it is when it names none.
+  def report_rejected_build(output, tiers)
+    records = @options[:zip_alone] ? rejected_records(output, tiers) : []
+    return warn(output) if records.empty?
+
+    presenter = Leeni::AgentPresenter.new
+    records.each { |record| warn "  #{presenter.render_line(record)}" }
+  end
+
+  def rejected_records(output, tiers)
+    result = JSON.parse(output, symbolize_names: true)
+    records = result.is_a?(Hash) ? Array(result[:diagnostics]) : []
+    records.select { |record| tiers.include?(record[:tier]) }
+  rescue JSON::ParserError
+    []
+  end
+
+  def suggest_errors_only(result, summary)
+    return unless result['success'] == true && summary['errors'].zero?
+
+    warn "Fix the alerts, or run 'l -Z --errors-only #{@filename}' to archive the paper with them."
   end
 
   def verify_pdf_visual_match(original, rebuilt)

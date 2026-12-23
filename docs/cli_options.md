@@ -287,7 +287,7 @@ l --sandbox paper.tex
 ```
 
 ### `-Z`, `--zip-alone`
-First converts the paper in place as `-I` (`--make-indep`) does, so files found through `TEXINPUTS` and similar paths (styles, inputs, figures a style tests for) are copied into the project; on a paper already converted this changes nothing. Then builds with `--no-env`, runs `--sandbox` with a forced rebuild and strict checks, and zips the sandbox, so the archive is exactly what built without the environment (minus SyncTeX files). Verification requires a newly generated, nonempty PDF, zero errors and alerts, identical extracted text layout, and identical rendered pages at 150 dpi. Requires `pdftotext` and `pdftoppm`; verification failure preserves any existing archive. Standard LaTeX packages must still be installed.
+First converts the paper in place as `-I` (`--make-indep`) does, so files found through `TEXINPUTS` and similar paths (styles, inputs, figures a style tests for) are copied into the project; on a paper already converted this changes nothing. Then builds with `--no-env`, runs `--sandbox` with a forced rebuild and strict checks, and zips the sandbox, so the archive is exactly what built without the environment (minus SyncTeX files). Verification requires a newly generated, nonempty PDF, zero errors and alerts, identical extracted text layout, and identical rendered pages at 150 dpi. Requires `pdftotext` and `pdftoppm`; verification failure preserves any existing archive, and the errors or alerts that caused it are listed. Standard LaTeX packages must still be installed.
 
 ```bash
 l -Z paper.tex

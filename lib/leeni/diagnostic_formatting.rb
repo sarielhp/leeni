@@ -625,6 +625,7 @@ module LaTeXDiagnostics
       display_text = format_diagnostic_item_text(item)
       out = format_diagnostic_line(item[:line_str], display_text, base_color, width: width, file: item[:file], tier: tier)
       out += append_diagnostic_verbose_lines(item, width: width, base_color: base_color)
+      out += append_box_hint(item, width)
       out += append_diagnostic_item_context(item)
       out
     end
@@ -638,6 +639,17 @@ module LaTeXDiagnostics
         @options[:emacs] ? el : "#{indent}#{highlight_line_numbers(el, base_color, file: item[:file])}"
       end
       "\n#{formatted.join("\n")}"
+    end
+
+    # The hint of an overfull line (BoxAdvice), wrapped under its message.
+    def append_box_hint(item, width)
+      hint = item.dig(:catalog, :hint)
+      return '' if hint.nil? || @options[:emacs] || !overfull_hbox?(item)
+
+      arrow = @options[:color] == false ? '▸' : Rainbow('▸').cyan.bright
+      prefix = "#{' ' * (width + (show_tier_badges? ? 5 : 2))}#{arrow} "
+      text = @options[:color] == false ? "Hint: #{hint}" : Rainbow("Hint: #{hint}").cyan.to_s
+      "\n#{@options[:no_wrap] ? "#{prefix}#{text}" : LaTeXUtils.wrap_text(text, width: terminal_columns, prefix: prefix)}"
     end
 
     def append_diagnostic_item_context(item)

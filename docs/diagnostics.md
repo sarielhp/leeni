@@ -43,7 +43,7 @@ Standard tools like `latexmk` treat these as clean builds because the compiler d
 
 **Key Examples of Alerts:**
 - **Inverted `\label` Before `\caption`**: Placing `\label{fig:myfig}` before `\caption{...}` in a figure or table causes the cross-reference to secretly bind to the enclosing section number rather than the figure number. In the published paper, *"as seen in Figure 3"* will literally render as *"as seen in Figure 1"* because Section 1 was current when the label was defined!
-- **Severe Overfull `\hbox` ($\ge 24\text{pt}$)**: When an unhyphenated word, inline URL, or wide equation overflows the page margin by $8.5\text{mm}+$ ($1/3\text{rd}$ of an inch), text gets visibly clipped off the edge of the printed page.
+- **Severe Overfull `\hbox` ($\ge 24\text{pt}$)**: When an unhyphenated word, inline URL, or wide equation overflows the page margin by $8.5\text{mm}+$ ($1/3\text{rd}$ of an inch), text gets visibly clipped off the edge of the printed page. One overfull line per build carries a hint when it may be the engine's doing: `microtype` has no font expansion under XeLaTeX, so a line that sticks out there may fit under LuaLaTeX. For a biblatex bibliography entry the hint also suggests `\AtBeginBibliography{\emergencystretch=3em}`, unless the paper already sets it.
 - **Multiply-Defined Labels**: Having two different sections or equations share the same `\label{eq:bound}` causes TeX to silently resolve references to whichever happened to compile last. `leeni` reports both definitions and fails the build (error tier); `alert_as_warning` can still downgrade the category.
 - **Type 3 (Bitmap) Fonts**: Low-resolution raster fonts embedded in the PDF that cause automatic rejection by journal submission portals (IEEE PDF eXpress, ACM TAPS).
 

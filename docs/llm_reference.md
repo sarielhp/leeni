@@ -211,3 +211,4 @@ In `-llm` text output, alerts and warnings are sorted alerts-first, then by file
 | `Package biblatex Error: File ... not found` | Missing compiled `.bbl` or backend mismatch. | Run `l -f` to force rebuild; verify `bib_dirs` in `.l.jsonc`. |
 | `Token not allowed in a PDF string` | Math or formatting macro inside `\section{...}`. | Use `\texorpdfstring{$O(n)$}{O(n)}` in section title. |
 | `Overfull \hbox ... (>= 24pt)` | Line extends >8.5mm past page margin. | Add discretionary hyphen `\-` or wrap offending text in `sloppypar`. |
+| `Overfull \hbox ... [bib entry key]` | biblatex sets the bibliography without extra stretch; XeLaTeX also lacks font expansion. | Add `\AtBeginBibliography{\emergencystretch=3em}` to the preamble. |

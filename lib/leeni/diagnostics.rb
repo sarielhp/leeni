@@ -21,6 +21,7 @@ require_relative 'diagnostic_summary'
 require_relative 'diagnostic_bib_messages'
 require_relative 'diagnostic_key_suggestions'
 require_relative 'diagnostic_lost_floats'
+require_relative 'diagnostic_box_advice'
 require_relative 'diagnostic_end_of_document'
 require_relative 'diagnostic_source_confinement'
 
@@ -34,6 +35,7 @@ module LaTeXDiagnostics
   include BibMessages
   include KeySuggestions
   include LostFloats
+  include BoxAdvice
   include EndOfDocument
   include SourceConfinement
 
@@ -158,6 +160,7 @@ module LaTeXDiagnostics
 
     alert_items, reg_warns, what_items = partition_diagnostics(clean_content, raw_warns)
     reg_warns = drop_empty_key_citation_warnings(alert_items, reg_warns)
+    advise_overfull_lines!(alert_items + reg_warns, clean_content)
     errors = count_latex_errors(new_content, 0) + counts[:biberr]
     promoted, alert_items, reg_warns = promote_error_grade_items(alert_items, reg_warns)
     err_items.concat(promoted.map { |item| alert_as_error(item) })

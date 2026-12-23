@@ -278,7 +278,7 @@ module LaTeXDiagnostics
       item = {
         type: box_type, file: file_name, line: line_no, line_str: line_str, line_end: line_end,
         text: clean_text, raw_text: box_line, base_color: base_color, extra_lines: extra_lines,
-        severity: severity, formatted: formatted, index: start_idx
+        severity: severity, formatted: formatted, index: start_idx, bib_key: bib_key
       }
       [item, i]
     end

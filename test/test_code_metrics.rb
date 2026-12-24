@@ -23,15 +23,11 @@ class TestCodeMetrics < Minitest::Test
     end
     test_files = Dir.glob(File.join(ROOT, 'test', '**', '*.rb'))
     targets = [leeni_bin] + lib_files + tool_files + test_files
-    cmd = ['ruby', audit_bin] + targets
+    cmd = ['ruby', audit_bin, '--strict', '--include-tests'] + targets
     output, status = Open3.capture2e(*cmd)
 
     assert status.success?, "Code metrics violations found:\n#{output}"
-    if output.include?('Ruby audit standard not installed')
-      skip 'Ruby audit standard not installed'
-    else
-      assert_includes output, 'Code metrics check passed'
-    end
+    assert_includes output, 'Code metrics check passed'
   end
 
   def test_standalone_bundle_syntax

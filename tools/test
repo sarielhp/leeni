@@ -18,6 +18,7 @@ module LeeniTestSuite
     test_error_catalog.rb test_flattener.rb test_jsonc_parser.rb
     test_brace_checker.rb test_author_names.rb test_compile_format.rb
     test_diagnostic_record.rb test_presenters.rb
+    test_box_context.rb test_leeni_diagnostics.rb
     test_log_recognisers.rb test_deep_diagnostics.rb test_diagnostic_formatting.rb test_final_checks.rb
     test_document_sources.rb test_pdf_checks.rb test_doctor.rb
     test_project_record.rb test_cache_pruner.rb test_relatex_synctex.rb test_draft_passes.rb
@@ -35,11 +36,14 @@ module LeeniTestSuite
     test_build_cache.rb test_vim_integration.rb test_destructive_paths.rb test_zip_alone.rb
     test_arxiv.rb test_config_save.rb test_code_metrics.rb test_convergence_loop.rb
     test_sample_arxiv_review.rb test_arxiv_cycle.rb test_emacs_auctex.rb test_cache_recovery.rb test_report.rb
-    test_make_indep.rb test_sandbox.rb test_draft_passes_integration.rb test_bib_missing.rb test_bib_fix.rb test_bib_checks.rb
+    test_make_indep.rb test_sandbox.rb test_draft_passes_integration.rb test_relatex_synctex_integration.rb
+    test_bib_missing.rb test_bib_fix.rb test_bib_checks.rb
     test_stale_bbl.rb test_bbl_provenance.rb test_pdf_driver_integration.rb test_empty_citation.rb test_key_suggester.rb
     test_gitignore_check.rb test_bib_edit_matrix.rb test_figs_archive.rb test_tagging.rb test_box_advice.rb
   ].freeze
-  FULL_TESTS = Dir.glob(File.expand_path('../test/test_*.rb', __dir__)).map { |path| File.basename(path) }.freeze
+  FULL_TESTS = Dir.glob(File.expand_path('../test/test_*.rb', __dir__))
+                  .map { |path| File.basename(path) }
+                  .reject { |name| name == 'test_env.rb' }.freeze
   TIERS = { fast: FAST_TESTS, medium: MEDIUM_TESTS + FAST_TESTS,
             full: FULL_TESTS }.freeze
 
@@ -75,8 +79,9 @@ module LeeniTestSuite
           nil
         end)
           file = File.join('test', name)
-          output, status = run_test(file)
-          has_warning = output.lines.any? { |line| line.include?('warning:') }
+          stdout, stderr, status = run_test(file)
+          output = stdout + stderr
+          has_warning = stderr.lines.any? { |line| line.match?(/\A.+:\d+: warning: /) }
           mutex.synchronize { failures << [file, output] } if !status.success? || has_warning
         end
       end
@@ -103,7 +108,7 @@ module LeeniTestSuite
 
   def self.run_test(file)
     env = { 'XDG_CACHE_HOME' => test_cache, 'TMPDIR' => File.join(run_dir, 'tmp'), 'LEENI_TEST_ENV' => '1' }
-    Open3.capture2e(env, 'ruby', '-w', '-I.', file)
+    Open3.capture3(env, 'ruby', '-w', '-I.', file)
   end
 
   def self.abort_failure(label, output)

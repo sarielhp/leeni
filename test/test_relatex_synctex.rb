@@ -18,8 +18,8 @@ class TestRelatexSynctex < LeeniTestBase
   RUBY
 
   def setup
-    skip 'relatex SyncTeX is POSIX-only (nice, process groups, /proc)' if Gem.win_platform?
     super
+    skip 'relatex SyncTeX is POSIX-only (nice, process groups, /proc)' if Gem.win_platform?
     @saved_env = ENV.to_h.slice('PATH', 'SOURCE_DATE_EPOCH', 'FORCE_SOURCE_DATE', 'TZ')
     @dir = Dir.mktmpdir('leeni-relatex-')
     @bin = File.join(@dir, 'bin')
@@ -36,7 +36,12 @@ class TestRelatexSynctex < LeeniTestBase
   def teardown
     return super unless @dir
 
-    @pids.each { |pid| Process.kill('KILL', -pid) rescue nil } # rubocop:disable Style/RescueModifier
+    @pids.each do |pid|
+      Process.kill('KILL', -pid)
+      Process.waitpid(pid, Process::WNOHANG)
+    rescue SystemCallError
+      nil
+    end
     %w[PATH SOURCE_DATE_EPOCH FORCE_SOURCE_DATE TZ].each { |key| ENV[key] = @saved_env[key] }
     FileUtils.rm_rf(@dir)
     super
@@ -244,53 +249,18 @@ class TestRelatexSynctex < LeeniTestBase
     refute parse.call({ 'xelatex_preview' => true }, %w[--no-xelatex-preview])[:xelatex_preview]
   end
 
-  def tex_engines?
-    %w[xelatex lualatex].all? { |engine| LaTeXUtils.command_available?(engine) }
-  end
-
-  def build_preview(body)
-    File.write('paper.tex', "\\documentclass{article}\\begin{document}#{body}\\end{document}\n")
-    b = legacy_builder('paper.tex', relatex_synctex: true, xelatex_preview: true, engine: 'lualatex', force: true)
-    status = nil
-    out, err = capture_io do
-      b.run!
-    rescue SystemExit => e
-      status = e.status
-    end
-    @pids << b.instance_variable_get(:@relatex_pid) if b.instance_variable_get(:@relatex_pid)
-    [b, status, strip_ansi(out + err)]
-  end
-
-  # XeLaTeX fails, LuaLaTeX works: the same build delivers LuaLaTeX's PDF with
-  # relatex in its SyncTeX-only mode, then fails with XeLaTeX's errors, so the
-  # next build tries XeLaTeX again. No config is written.
-  def test_failed_preview_delivers_lualatex_pdf_and_reports_xelatex_errors
-    skip 'needs xelatex and lualatex' unless tex_engines?
+  def test_glob_under_retries_eintr
+    calls = 0
     in_paper do
-      b, status, out = build_preview('\ifdefined\directlua x\else\undefinedinxetex\fi')
-      assert_equal 1, status, out
-      assert_equal 'lualatex', b.engine_name
-      assert_includes out, 'XeLaTeX preview failed; rebuilding with lualatex.'
-      assert_includes out, 'lualatex compiles this paper but XeLaTeX cannot'
-      assert_includes out, 'undefinedinxetex'
-      assert File.file?('paper.pdf')
-      refute File.exist?('.l.jsonc')
-      assert(wait_for { log_text.include?('args:') })
-      refute_includes log_text, '--replace-pdf'
-      assert alive?(b.instance_variable_get(:@relatex_pid)), 'relatex upgrades the SyncTeX of the LuaLaTeX PDF'
-    end
-  end
+      Dir.stub(:glob, lambda { |_pattern, _flags = 0, **_kwargs|
+        calls += 1
+        raise Errno::EINTR if calls == 1
 
-  # A document that fails under both engines is broken: its LuaLaTeX errors
-  # are reported, not XeLaTeX's.
-  def test_document_failing_under_both_engines_reports_lualatex_errors
-    skip 'needs xelatex and lualatex' unless tex_engines?
-    in_paper do
-      _b, status, out = build_preview('\undefinedeverywhere')
-      assert_equal 1, status
-      assert_includes out, 'XeLaTeX preview failed; rebuilding with lualatex.'
-      assert_includes out, 'undefinedeverywhere'
-      refute_includes out, 'XeLaTeX cannot'
+        ['paper.tex']
+      }) do
+        assert_equal ['./paper.tex'], LaTeXUtils.glob_under('.', '*.tex')
+      end
     end
+    assert_equal 2, calls
   end
 end

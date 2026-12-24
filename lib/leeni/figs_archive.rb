@@ -12,6 +12,7 @@
 # ==============================================================================
 
 require 'fileutils'
+require_relative 'archive_dir'
 
 class LeeniFigsArchive
   FIGS_DIR = 'figs'

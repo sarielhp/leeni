@@ -260,7 +260,9 @@ class TestLogRecognisers < Minitest::Test
 
   def test_clean_run_does_not_exit
     b = builder
-    capture_io { b.send(:summarize_and_check_werror, 0, 0, 1, 0) }
+    out, err = capture_io { b.send(:summarize_and_check_werror, 0, 0, 1, 0) }
+    assert_match(/Errors: 0.*Warnings: 1/, out)
+    assert_empty err
   end
 
   def test_werror_fails_on_warnings

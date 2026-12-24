@@ -358,6 +358,7 @@ class TestLeeniBuildRuntime < LeeniTestBase
     out, = capture_io do
       LaTeXIndicator.start('Fast action...', enabled: true, delay: LeeniTestLoad.scale(0.2))
       sleep 0.05
+    ensure
       LaTeXIndicator.stop(clear: true, enabled: true)
     end
     assert_empty out
@@ -367,6 +368,7 @@ class TestLeeniBuildRuntime < LeeniTestBase
     out, = capture_io do
       LaTeXIndicator.start('Slow action...', enabled: true, delay: 0.05)
       sleep LeeniTestLoad.scale(0.12)
+    ensure
       LaTeXIndicator.stop(clear: true, enabled: true)
     end
     assert_includes out, 'Slow action...'

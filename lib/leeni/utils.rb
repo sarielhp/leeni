@@ -275,10 +275,18 @@ module LaTeXUtils
 
   # Glob with `dir` taken literally: interpolating it into the pattern would let
   # [ ] { } * ? in a --junk-dir name match (and act on) unrelated directories.
-  def self.glob_under(dir, pattern)
+  # Retries bounded Errno::EINTR when a detached child exits mid-readdir.
+  def self.glob_under(dir, pattern, flags: 0)
     return [] unless dir && File.directory?(dir)
 
-    Dir.glob(pattern, base: dir).map { |rel| File.join(dir, rel) }
+    attempts = 0
+    begin
+      Dir.glob(pattern, flags, base: dir).map { |rel| File.join(dir, rel) }
+    rescue Errno::EINTR
+      attempts += 1
+      retry if attempts < 4
+      raise
+    end
   end
 
   def self.safe_read(path)

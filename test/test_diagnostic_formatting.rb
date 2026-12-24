@@ -407,6 +407,7 @@ class TestDiagnosticFormatting < Minitest::Test
 
   def test_diagnostic_message_terminal_wrapping_hanging_indent
     builder = LatexBuilder.new('main.tex', color: false, link: false, all: true)
+    saved_columns = ENV.fetch('COLUMNS', nil)
     ENV['COLUMNS'] = '70'
     begin
       long_msg = 'You have requested version `2099/01/01` of package amsmath, ' \
@@ -424,7 +425,7 @@ class TestDiagnosticFormatting < Minitest::Test
         assert LaTeXUtils.visible_width(continuation) <= 70
       end
     ensure
-      ENV.delete('COLUMNS')
+      ENV['COLUMNS'] = saved_columns
     end
   end
 

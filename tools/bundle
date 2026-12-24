@@ -27,17 +27,17 @@ module LatexBundler
     tmp_space.rb
     color.rb
     compatibility.rb
-    config.rb
     build_workspace.rb
+    config.rb
     project_record.rb
     quarantine.rb
     log_promoter.rb
     tex_trees.rb
+    indicator.rb
     utils.rb
     cache_pruner.rb
     doctor.rb
     report.rb
-    indicator.rb
     help_manual.rb
     cli_help.rb
     brace_checker.rb
@@ -46,9 +46,14 @@ module LatexBundler
     pdf_checks.rb
     flattener.rb
     meta_extractor.rb
+    bibkit_scanner.rb
+    bibkit_collection.rb
+    bibkit_fixer.rb
+    bib_checks.rb
     bib_locator.rb
     macro_harvester.rb
     diagnostic_record.rb
+    key_suggester.rb
     error_catalog.rb
     error_catalog_package_data.rb
     error_catalog_data.rb
@@ -63,7 +68,6 @@ module LatexBundler
     diagnostic_alerts.rb
     diagnostic_summary.rb
     diagnostic_bib_messages.rb
-    key_suggester.rb
     diagnostic_key_suggestions.rb
     diagnostic_lost_floats.rb
     diagnostic_box_advice.rb
@@ -79,10 +83,6 @@ module LatexBundler
     bib_missing.rb
     builder.rb
     bib_extractor.rb
-    bibkit_scanner.rb
-    bibkit_collection.rb
-    bibkit_fixer.rb
-    bib_checks.rb
     bib_fix.rb
     packaging_shared.rb
     packager.rb
@@ -95,6 +95,10 @@ module LatexBundler
     cli_targets.rb
     cli_options.rb
   ].freeze
+
+  ALLOWED_FORWARD_REQUIRES = {
+    'error_catalog.rb' => %w[error_catalog_package_data.rb error_catalog_data.rb error_catalog_lookup.rb].freeze
+  }.freeze
 
   # A module's top-level `require 'x'` moves into the bundle header; an
   # indented one (an optional gem inside begin/rescue) stays where it is. The
@@ -113,11 +117,12 @@ module LatexBundler
     lines = content.lines.reject do |line|
       line.start_with?('# frozen_string_literal:') ||
         line.start_with?('#!/usr/bin/env') ||
-        line.match?(/\A\s*require_relative\s+['"]/) ||
+        line.match?(/\Arequire_relative\s+['"]/) ||
         line.match?(TOP_LEVEL_REQUIRE)
     end
     result = lines.join.strip
     result = specialize_version_module(result, version) if name == 'version.rb'
+    result = specialize_compatibility_module(result) if name == 'compatibility.rb'
     result
   end
 
@@ -126,11 +131,16 @@ module LatexBundler
            .sub(/EXECUTABLE = .*\n/, "EXECUTABLE = File.expand_path(__FILE__).freeze\n")
   end
 
+  def self.specialize_compatibility_module(content)
+    content.sub("File.expand_path('../../vendor/revtex4', __dir__)",
+                "File.expand_path('../vendor/revtex4', __dir__)")
+  end
+
   def self.extract_cli_content(entry_content)
     lines = entry_content.lines.reject do |line|
       line.start_with?('# frozen_string_literal:') ||
         line.start_with?('#!/usr/bin/env') ||
-        line.match?(/\A\s*require_relative\s+['"]/) ||
+        line.match?(/\Arequire_relative\s+['"]/) ||
         line.match?(TOP_LEVEL_REQUIRE)
     end
     lines.join.strip
@@ -144,9 +154,27 @@ module LatexBundler
   def self.verify_all_modules_present!
     actual_files = Dir.glob(File.join(LIB_DIR, '*.rb')).map { |p| File.basename(p) }
     missing = actual_files - MODULE_ORDER
-    return if missing.empty?
+    raise "tools/bundle: lib/leeni/ contains modules not in MODULE_ORDER: #{missing.join(', ')}" unless missing.empty?
 
-    raise "tools/bundle: lib/leeni/ contains modules not in MODULE_ORDER: #{missing.join(', ')}"
+    verify_module_order!
+  end
+
+  def self.verify_module_order!
+    positions = MODULE_ORDER.each_with_index.to_h
+    inversions = MODULE_ORDER.flat_map { |mod| forward_requires_for(mod, positions) }
+    return if inversions.empty?
+
+    raise "tools/bundle: MODULE_ORDER inversions: #{inversions.join(', ')}"
+  end
+
+  def self.forward_requires_for(mod, positions)
+    allowed = ALLOWED_FORWARD_REQUIRES.fetch(mod, [])
+    File.read(File.join(LIB_DIR, mod)).scan(/\Arequire_relative\s+['"]([^'"]+)['"]/).flatten.filter_map do |dep|
+      dep_file = dep.end_with?('.rb') ? dep : "#{dep}.rb"
+      next if allowed.include?(dep_file) || !positions.key?(dep_file)
+
+      "#{mod} -> #{dep_file}" if positions[dep_file] > positions[mod]
+    end
   end
 
   def self.bundle
@@ -185,6 +213,12 @@ module LatexBundler
     stdout, status = Open3.capture2e('ruby', '-cw', stdin_data: content)
     unless status.success?
       warn "Bundle syntax check failed:\n#{stdout}"
+      return false
+    end
+    load_out, load_status = Open3.capture2e('ruby', '-e', 'eval($stdin.read, TOPLEVEL_BINDING, "bundle_check")',
+                                            stdin_data: content)
+    unless load_status.success?
+      warn "Bundle load check failed:\n#{load_out}"
       return false
     end
     puts "Bundle verified: Syntax OK (#{content.lines.size} lines)"

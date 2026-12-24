@@ -33,6 +33,7 @@ module LatexCLITargets
   end
 
   def process_target(target, options)
+    options = apply_target_local_config(target, options)
     exit LeeniReport.run(target, options) if options[:report]
     return print_synctex_status(target, options) if options[:synctex_status]
 
@@ -184,5 +185,38 @@ module LatexCLITargets
 
     packager = LatexPackager.new(builder)
     exit 1 unless packager.package!
+  end
+
+  # When a target resides in a different directory than Dir.pwd, load its local
+  # .l.jsonc (sanitized) for non-explicit settings so `l sub/paper.tex` behaves
+  # identically to running `cd sub && l paper.tex`.
+  def apply_target_local_config(target, options)
+    target_dir = File.expand_path(File.dirname(target.to_s))
+    return options if target_dir == File.expand_path('.') || !File.directory?(target_dir)
+
+    local = LeeniBuildWorkspace.sanitize_local_config(LaTeXConfig.load_local_config(target_dir), target_dir)
+    return options if local.empty?
+
+    merged = options.dup
+    apply_local_scalar_overrides(merged, local)
+    apply_local_boolean_overrides(merged, local)
+    merged
+  end
+
+  def apply_local_scalar_overrides(merged, local)
+    merged[:config_engine] = local['engine'] if local['engine']
+    merged[:config_junk_dir] = local['junk_dir'] if local.key?('junk_dir')
+    merged[:bib_dirs] = local['bib_dirs'] if local['bib_dirs']
+    merged[:junk_subdirs] = local['junk_subdirs'] if local['junk_subdirs']
+    merged[:main_file] = local['main_file'] if local['main_file'] && !merged[:main_file_explicit]
+    merged[:passes] = local['passes'].to_i.clamp(1, LaTeXUtils::MAX_PASSES) if local['passes'] && !merged[:explicit_passes]
+  end
+
+  def apply_local_boolean_overrides(merged, local)
+    { 'final' => %i[final explicit_final], 'tagging' => %i[tagging explicit_tagging],
+      'relatex_synctex' => %i[relatex_synctex explicit_relatex_synctex],
+      'xelatex_preview' => %i[xelatex_preview explicit_xelatex_preview] }.each do |cfg_key, (opt_key, exp_key)|
+      merged[opt_key] = (local[cfg_key] == true) if local.key?(cfg_key) && !merged[exp_key]
+    end
   end
 end

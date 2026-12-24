@@ -83,22 +83,20 @@ module LaTeXUtils
   # rather than passed through to Open3 as a program name.
   KNOWN_ENGINES = %w[xelatex lualatex pdflatex latex tectonic].freeze
 
-  def self.normalize_engine(engine)
+  def self.normalize_engine(engine, strict: false)
     return 'xelatex' if engine.nil? || engine.to_s.strip.empty?
 
     eng = engine.to_s.strip.downcase
     first_token = eng.split.first || ''
     base = File.basename(first_token, '.*')
     case base
-    when 'l', 'lua', 'lualatex', 'luatex'
-      'lualatex'
-    when 'x', 'xe', 'xelatex', 'xetex'
-      'xelatex'
-    when 'p', 'pdf', 'pdflatex', 'pdftex'
-      'pdflatex'
-    when *KNOWN_ENGINES
-      base
+    when 'l', 'lua', 'lualatex', 'luatex' then 'lualatex'
+    when 'x', 'xe', 'xelatex', 'xetex' then 'xelatex'
+    when 'p', 'pdf', 'pdflatex', 'pdftex' then 'pdflatex'
+    when *KNOWN_ENGINES then base
     else
+      raise OptionParser::InvalidArgument, "unknown LaTeX engine #{base.inspect} (expected xelatex, lualatex, or pdflatex)" if strict
+
       warn " -- Warning: unknown LaTeX engine #{base.inspect}; using xelatex."
       'xelatex'
     end

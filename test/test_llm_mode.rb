@@ -195,9 +195,9 @@ class TestLLMMode < Minitest::Test
       assert_equal 0, status_dash.exitstatus
       assert_empty out_dash.strip
 
-      out_agent, status_agent = Open3.capture2e(@bin_path, '--agent', '-f', 'clean.tex', chdir: dir)
-      assert_equal 0, status_agent.exitstatus
-      assert_empty out_agent.strip
+      out_llm, status_llm = Open3.capture2e(@bin_path, '--llm', '-f', 'clean.tex', chdir: dir)
+      assert_equal 0, status_llm.exitstatus
+      assert_empty out_llm.strip
     end
   end
 end

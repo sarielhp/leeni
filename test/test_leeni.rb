@@ -80,7 +80,7 @@ class TestLeeniCLI < LeeniTestBase
           %w[--no-env], %w[-W], %w[--werror], ['-e', 'xelatex'], ['-e', 'l'], ['-e', 'p'],
           %w[--engine=xelatex], %w[--engine=lualatex], %w[--engine=pdflatex],
           %w[--help-style=lines], %w[-r], %w[--raw], %w[-cc], %w[--compile],
-          %w[-llm], %w[--llm], %w[--agent], %w[--json],
+          %w[-llm], %w[--llm], %w[--json],
           %w[--config-show], %w[--theme-list],
           %w[--styles-inject], %w[--no-styles-inject],
           %w[-I], %w[--make-indep], %w[--index], %w[--no-index], %w[--config-save], %w[--global], %w[--local]
@@ -103,7 +103,7 @@ class TestLeeniCLI < LeeniTestBase
           --test --env-free --envfree --pdf --lua --xe --pdflatex --fast --cc
           --extract-bib --help-lines --no-help-lines --links --no-links
           --init-config --show-config --init-vscode --list-themes
-          --inject-styles --no-inject-styles -i
+          --inject-styles --no-inject-styles --copy-subdirs --no-copy-subdirs --agent -i
         ]
         removed_aliases.each do |alias_flag|
           argv = [alias_flag]

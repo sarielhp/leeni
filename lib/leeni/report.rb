@@ -43,12 +43,16 @@ module LeeniReport
       return 2
     end
 
-    zip = LeeniTmp.mktmpdir('report') do |stage|
-      files = stage_bundle(stage, target, options, level)
-      archive(stage, target, files)
+    target_dir = File.expand_path(File.dirname(target))
+    local_target = File.basename(target)
+    Dir.chdir(target_dir) do
+      zip = LeeniTmp.mktmpdir('report') do |stage|
+        files = stage_bundle(stage, local_target, options, level)
+        archive(stage, local_target, files)
+      end
+      announce(zip, level, options, io: io)
+      offer_issue(zip, local_target, options, io: io) unless options[:compile] || options[:json]
     end
-    announce(zip, level, options, io: io)
-    offer_issue(zip, target, options, io: io) unless options[:compile] || options[:json]
     0
   end
 
@@ -140,12 +144,17 @@ module LeeniReport
     end
   end
 
+  def effective_engine(target, options)
+    options[:engine] || LaTeXUtils.detect_engine_from_file(target) || options[:config_engine] || 'xelatex'
+  end
+
   def manifest(target, options, level, diagnostics, sources)
     doctor = LeeniDoctor.report
+    engine = effective_engine(target, options)
     {
       leeni_version: Leeni::VERSION, created_at: Time.now.iso8601, level: level,
-      project: File.expand_path('.'), main_file: target, engine: options[:engine],
-      engine_version: engine_version(options[:engine]), platform: RUBY_PLATFORM, ruby: RUBY_VERSION,
+      project: File.expand_path('.'), main_file: target, engine: engine,
+      engine_version: engine_version(engine), platform: RUBY_PLATFORM, ruby: RUBY_VERSION,
       exit_status: { text: diagnostics[:text_status], json: diagnostics[:json_status] },
       engines: doctor[:engines], helpers: doctor[:helpers], sources: sources,
       note: 'Build logs contain fragments of typeset text from box reports; sources are included only at level full.'

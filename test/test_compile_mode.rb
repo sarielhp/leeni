@@ -103,7 +103,7 @@ class TestCompileMode < Minitest::Test
       assert_match(%r{\e\]8;;file://[^\e]*warn\.tex#4\e\\}, out)
 
       File.write(File.join(dir, '.l.jsonc'), '{"werror": true}')
-      %w[--compile --agent --json].each do |mode|
+      %w[--compile --llm --json].each do |mode|
         filtered, filtered_status = Open3.capture2e(
           @bin_path, mode, '--no-color', '--errors-only', '-u', 'warn.tex', chdir: dir
         )

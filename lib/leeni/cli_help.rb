@@ -155,6 +155,25 @@ module LatexCLI
     options[:color] = determine_color_enabled(options) if options[:color].nil?
     Rainbow.enabled = options[:color]
 
+    # Help is checked first so that it wins over every action, destructive ones
+    # included: `l -C -h` or `l --config-init -h` prints usage and does nothing.
+    print_help_or_examples(parser, options, prog_name)
+
+    if options[:show_version]
+      puts "leeni #{Leeni::VERSION}"
+      exit 0
+    end
+
+    if options[:config_init]
+      LaTeXConfig.create_local_template!('.')
+      exit 0
+    end
+
+    if options[:vscode_init]
+      LaTeXConfig.create_vscode_template!('.')
+      exit 0
+    end
+
     if options[:list_themes]
       base_theme = ENV['LEENI_THEME'] || ENV['L_THEME'] || ENV['COLOR_THEME'] ||
                    ENV['BASE16_THEME'] || options[:theme] || LatexColor.default_theme
@@ -169,11 +188,6 @@ module LatexCLI
     end
 
     exit LeeniDoctor.run(options[:doctor], options) if options[:doctor]
-
-    # Help is checked first so that it wins over every action, destructive ones
-    # included: `l -C -h` used to clean the directory and exit 0 without ever
-    # printing the usage the user asked for.
-    print_help_or_examples(parser, options, prog_name)
 
     if options[:show_main]
       puts LaTeXUtils.find_main_latex_file(directory_argument_or_abort(argv[0], prog_name), options[:exclude_main_tex], options[:main_file])

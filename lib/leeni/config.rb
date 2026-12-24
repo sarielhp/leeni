@@ -455,40 +455,56 @@ module LaTeXConfig
     [target, :updated]
   end
 
+  def self.json_scalar(val)
+    return val.to_json if val.is_a?(String)
+
+    val.nil? ? 'null' : val.to_s
+  end
+
   def self.update_jsonc_key(content, key, val)
-    json_val = if val.is_a?(String)
-                 val.to_json
-               else
-                 (val.nil? ? 'null' : val.to_s)
-               end
-    key_pattern = /^[ \t]*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)/
+    json_val = json_scalar(val)
+    key_pat = /^[ \t]*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)/
+    return content.sub(key_pat) { "  \"#{key}\": #{json_val}" } if content =~ key_pat
 
-    return content.sub(key_pattern, "  \"#{key}\": #{json_val}") if content =~ key_pattern
+    cmt_pat = %r{^[ \t]*//\s*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?),?}
+    return content.sub(cmt_pat) { "  \"#{key}\": #{json_val}," } if content =~ cmt_pat
 
-    comment_pattern = %r{^[ \t]*//\s*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?),?}
-    return content.sub(comment_pattern, "  \"#{key}\": #{json_val},") if content =~ comment_pattern
+    close_idx = content.rindex('}')
+    return content unless close_idx
 
-    content.sub(/(?<=\S)(\s*\}\s*\z)/) do |match|
-      prev_char = content[0...content.rindex(match)].strip[-1]
-      prefix = ['{', ','].include?(prev_char) ? '' : ",\n"
-      "#{prefix}  \"#{key}\": #{json_val}\n}"
+    head = content[0...close_idx]
+    pos = last_jsonc_code_index(head)
+    head = "#{head[0...pos]},#{head[pos..]}" if pos && !['{', ','].include?(head[pos - 1])
+    "#{head.rstrip}\n  \"#{key}\": #{json_val}\n#{content[close_idx..]}"
+  end
+
+  def self.update_nested_jsonc_key(content, section, key, val)
+    sec_pat = /("(?:#{Regexp.escape(section)})"\s*:\s*\{)([^{}]*?)(\})/m
+    if content =~ sec_pat
+      content.sub(sec_pat) do
+        "#{Regexp.last_match(1)}#{update_jsonc_key("#{Regexp.last_match(2)}}", key, val)}"
+      end
+    else
+      json_val = json_scalar(val)
+      update_jsonc_key(content, section, "{ \"#{key}\": #{json_val} }").sub(/"(\{\s*\\"#{Regexp.escape(key)}\\".*\})"/,
+                                                                            "{ \"#{key}\": #{json_val} }")
     end
   end
 
   def self.save_settings!(settings, target_file)
+    raise Errno::ELOOP, "Refusing to write config through symlink: #{target_file}" if File.symlink?(target_file)
+
     FileUtils.mkdir_p(File.dirname(target_file))
-    # Read raw (not text mode), so a CRLF file stays CRLF on Windows when written back.
     content = File.exist?(target_file) ? File.read(target_file, mode: 'rb:UTF-8') : DEFAULT_CONFIG_TEMPLATE.dup
-
     settings.each do |k, v|
-      if k == 'zip' && v.is_a?(Hash)
-        v.each { |zk, zv| content = update_jsonc_key(content, zk, zv) }
-      else
-        content = update_jsonc_key(content, k, v)
-      end
+      content = if k == 'zip' && v.is_a?(Hash)
+                  v.reduce(content) { |acc, (zk, zv)| update_nested_jsonc_key(acc, 'zip', zk, zv) }
+                else
+                  update_jsonc_key(content, k, v)
+                end
     end
-
-    File.binwrite(target_file, content)
+    JSON.parse(strip_comments(content))
+    LeeniPlatform.atomic_write(target_file, content)
     true
   rescue StandardError => e
     warn " -- Warning: Could not persist settings to #{target_file}: #{e.message}"
@@ -498,6 +514,7 @@ module LaTeXConfig
   # [set when the option was given, config key, option holding the value]
   SAVABLE_CLI_MAPPINGS = [
     %i[explicit_index index index], %i[engine_explicit engine engine], %i[explicit_passes passes passes],
+    %i[explicit_bib bib bib], %i[explicit_timeout timeout timeout], %i[explicit_context_lines context_lines context_lines],
     %i[explicit_update_on_diff update_on_diff update_on_diff],
     %i[explicit_relatex_synctex relatex_synctex relatex_synctex],
     %i[explicit_xelatex_preview xelatex_preview xelatex_preview], %i[explicit_tagging tagging tagging],
@@ -514,9 +531,15 @@ module LaTeXConfig
 
   UNSETTABLE_KEYS = SAVABLE_CLI_MAPPINGS.map { |mapping| mapping[1] }.reject { |key| key == 'styles_inject' }.freeze
 
-  def self.set_main_file!(file, scope: :local, dir: '.')
+  def self.resolve_config_target(scope, dir)
+    return GLOBAL_CONFIG_FILE if scope == :global
+
     local_name = LOCAL_CONFIG_CANDIDATES.find { |name| File.file?(File.join(dir, name)) } || '.l.jsonc'
-    target_file = scope == :global ? GLOBAL_CONFIG_FILE : File.join(dir, local_name)
+    File.join(dir, local_name)
+  end
+
+  def self.set_main_file!(file, scope: :local, dir: '.')
+    target_file = resolve_config_target(scope, dir)
     success = save_settings!({ 'main_file' => file }, target_file)
     puts Rainbow(" -- Saved main_file = '#{file}' to #{scope} configuration: #{target_file}").green if success
     success
@@ -528,14 +551,14 @@ module LaTeXConfig
       return false
     end
 
-    local_name = LOCAL_CONFIG_CANDIDATES.find { |name| File.file?(File.join(dir, name)) } || '.l.jsonc'
-    file = scope == :global ? GLOBAL_CONFIG_FILE : File.join(dir, local_name)
+    file = resolve_config_target(scope, dir)
     unless File.file?(file)
       warn "leeni: configuration file does not exist: #{file}"
       return false
     end
+    raise Errno::ELOOP, "Refusing to modify symlinked config: #{file}" if File.symlink?(file)
 
-    content = File.read(file, mode: 'rb:UTF-8') # raw, as save_settings! reads it
+    content = File.read(file, mode: 'rb:UTF-8')
     unless JSON.parse(strip_comments(content)).key?(key)
       puts "#{key} is already unset in #{file}"
       return true
@@ -548,11 +571,11 @@ module LaTeXConfig
     end
 
     JSON.parse(strip_comments(changed))
-    File.binwrite(file, changed)
+    LeeniPlatform.atomic_write(file, changed)
     puts "Unset #{key} in #{file}"
     true
-  rescue JSON::ParserError => e
-    warn "leeni: refusing to write invalid JSONC after unsetting #{key}: #{e.message}"
+  rescue JSON::ParserError, Errno::ELOOP => e
+    warn "leeni: refusing to write configuration after unsetting #{key}: #{e.message}"
     false
   end
 
@@ -597,7 +620,7 @@ module LaTeXConfig
     return false unless options[:config_save]
 
     scope = options[:config_scope] || :local
-    target_file = scope == :global ? GLOBAL_CONFIG_FILE : File.join(dir, '.l.jsonc')
+    target_file = resolve_config_target(scope, dir)
     settings = extract_savable_settings(options)
 
     if settings.empty?
@@ -627,37 +650,32 @@ module LaTeXConfig
     end
   end
 
-  # Removes comments and trailing commas in a single pass that tracks string
-  # boundaries. Two defects lived here before:
-  #
-  #   * `escaped` was recomputed for the current character before the
-  #     close-quote test, so when c == '"' the expression `!escaped && c ==
-  #     '\\'` was always false and the `!escaped` guard was always true. An
-  #     escaped \" therefore ended the string, and a following // or /* ate the
-  #     rest of the file. Since a parse failure returns {}, a single \" in one
-  #     value discarded the user's entire configuration. An even number of \"
-  #     re-synchronised by accident, which made the failure look random.
-  #
-  #   * Trailing commas were removed afterwards with a gsub over the whole
-  #     document, so a comma inside a string value that preceded } or ] was
-  #     deleted too. arxiv.comments is free text that reaches the metadata file
-  #     the user pastes into the arXiv form.
+  # Removes comments and trailing commas in a single string-aware pass so
+  # escaped quotes, URLs, and commas inside strings stay intact.
   def self.strip_comments(content)
-    state = { in_string: false, escaped: false, pending_comma: nil }
+    state = { in_string: false, escaped: false, pending_comma: nil, last_code_end: nil }
     out = []
     i = 0
     len = content.length
-
     i = scan_jsonc_char(content, i, len, out, state) while i < len
     out << ',' if state[:pending_comma]
     out.join
   end
 
-  # Returns the index to continue scanning from.
+  def self.last_jsonc_code_index(content)
+    state = { in_string: false, escaped: false, pending_comma: nil, last_code_end: nil }
+    out = []
+    i = 0
+    len = content.length
+    i = scan_jsonc_char(content, i, len, out, state) while i < len
+    state[:last_code_end]
+  end
+
   def self.scan_jsonc_char(content, i, len, out, state)
     c = content[i]
     if state[:in_string]
       scan_inside_string(c, out, state)
+      state[:last_code_end] = i + 1
       return i + 1
     end
 
@@ -666,6 +684,7 @@ module LaTeXConfig
 
     flush_pending_comma(c, out, state)
     scan_outside_string(c, out, state)
+    state[:last_code_end] = i + 1 unless c.match?(/\s/)
     i + 1
   end
 
@@ -758,36 +777,21 @@ module LaTeXConfig
 
   def self.format_active_config(dir = '.', scope: nil)
     info = active_config_info(dir)
+    bar = '# ========================================================================='
     if scope == :global
-      return [
-        '# =========================================================================',
-        '# Global leeni Configuration',
-        '# =========================================================================',
-        "# Global file: #{info[:global_file]} (#{info[:global_exists] ? 'loaded' : 'not found'})",
-        '',
-        info[:global_exists] ? File.read(info[:global_file]) : JSON.pretty_generate(parse_jsonc(DEFAULT_CONFIG_TEMPLATE))
-      ].join("\n")
+      body = info[:global_exists] ? File.read(info[:global_file]) : JSON.pretty_generate(parse_jsonc(DEFAULT_CONFIG_TEMPLATE))
+      return [bar, '# Global leeni Configuration', bar,
+              "# Global file: #{info[:global_file]} (#{info[:global_exists] ? 'loaded' : 'not found'})", '', body].join("\n")
     elsif scope == :local
-      return [
-        '# =========================================================================',
-        '# Local leeni Configuration',
-        '# =========================================================================',
-        "# Local file: #{info[:local_file] ? "#{info[:local_file]} (loaded)" : 'none (no .l.jsonc found)'}",
-        '',
-        info[:local_file] ? File.read(info[:local_file]) : "{}\n"
-      ].join("\n")
+      loc = info[:local_file] ? "#{info[:local_file]} (loaded)" : 'none (no .l.jsonc found)'
+      return [bar, '# Local leeni Configuration', bar, "# Local file: #{loc}", '',
+              info[:local_file] ? File.read(info[:local_file]) : "{}\n"].join("\n")
     end
 
-    lines = [
-      '# =========================================================================',
-      '# Active leeni Configuration',
-      '# =========================================================================',
-      "# Global file: #{info[:global_file]} (#{info[:global_exists] ? 'loaded' : 'not found'})",
-      "#  Local file: #{info[:local_file] ? "#{info[:local_file]} (loaded)" : 'none'}",
-      "# Build directory: #{LeeniBuildWorkspace.resolve(dir, info[:merged_config]['junk_dir'])}",
-      '',
-      JSON.pretty_generate(info[:merged_config])
-    ]
-    lines.join("\n")
+    [bar, '# Active leeni Configuration', bar,
+     "# Global file: #{info[:global_file]} (#{info[:global_exists] ? 'loaded' : 'not found'})",
+     "#  Local file: #{info[:local_file] ? "#{info[:local_file]} (loaded)" : 'none'}",
+     "# Build directory: #{LeeniBuildWorkspace.resolve(dir, info[:merged_config]['junk_dir'])}",
+     '', JSON.pretty_generate(info[:merged_config])].join("\n")
   end
 end

@@ -75,20 +75,16 @@ module LatexCLI
   def self.reclaim_report_target!(options, argv)
     value = options[:report]
     return unless value.is_a?(String) && !LeeniReport::LEVELS.include?(value)
-    return unless value.end_with?('.tex') || File.exist?(value)
+    return unless value.end_with?('.tex') || File.exist?(value) || File.file?("#{value}.tex")
 
-    argv.unshift(value)
+    argv.unshift(File.exist?(value) || value.end_with?('.tex') ? value : "#{value}.tex")
     options[:report] = 'basic'
   end
 
   def self.run(argv = ARGV, prog_name = File.basename($PROGRAM_NAME))
     $stdout.sync = true
     $stderr.sync = true
-    at_exit do
-      puts '' unless @interrupted || $stdout.closed? || @suppress_at_exit_newline
-    rescue StandardError
-      nil
-    end
+    register_at_exit_hook!
     LaTeXUtils.initial_pwd = Dir.pwd
 
     begin
@@ -103,7 +99,7 @@ module LatexCLI
       parse_options!(parser, argv, prog_name)
       reclaim_report_target!(options, argv)
       validate_output_mode!(options, prog_name)
-      @suppress_at_exit_newline = true if options[:compile] || options[:bib_missing]
+      @suppress_at_exit_newline = suppress_trailing_newline?(options)
       handle_help_and_examples(parser, options, prog_name, argv)
       dispatch_config_actions(options, argv)
       configure_environment(options)
@@ -111,6 +107,26 @@ module LatexCLI
     rescue SignalException => e
       handle_interrupt(options, e)
     end
+  end
+
+  def self.register_at_exit_hook!
+    return if @at_exit_registered
+
+    @at_exit_registered = true
+    at_exit do
+      puts '' unless @interrupted || $stdout.closed? || @suppress_at_exit_newline
+    rescue StandardError
+      nil
+    end
+  end
+
+  NO_TRAILING_NEWLINE_KEYS = %i[
+    compile bib_missing json llm score show_main deps show_version show_help show_help_all
+    show_examples show_config list_themes doctor synctex_status config_init vscode_init
+  ].freeze
+
+  def self.suppress_trailing_newline?(options)
+    NO_TRAILING_NEWLINE_KEYS.any? { |k| options[k] }
   end
 
   def self.dispatch_config_actions(options, argv)
@@ -122,8 +138,18 @@ module LatexCLI
     end
     return unless options[:config_save]
 
+    resolve_cycled_theme!(options)
     LaTeXConfig.save_cli_options!(options)
     exit 0 if argv.empty? && LaTeXUtils.candidate_tex_files('.', options[:exclude_main_tex]).empty?
+  end
+
+  def self.resolve_cycled_theme!(options)
+    return unless options[:theme_arg] =~ /^[+-]\d+$/
+
+    base_theme = ENV['LEENI_THEME'] || ENV['LATEX_IT_THEME'] || ENV['L_THEME'] || ENV['COLOR_THEME'] ||
+                 ENV['BASE16_THEME'] || options[:theme] || LatexColor.default_theme
+    options[:theme_arg] = LatexColor.cycle_theme(base_theme, options[:theme_arg].to_i)
+    options[:theme_cycled] = true
   end
 
   def self.handle_interrupt(options = nil, exception = nil)
@@ -143,6 +169,11 @@ module LatexCLI
   end
 
   def self.validate_output_mode!(options, prog_name)
+    validate_theme_arg!(options, prog_name)
+    if options[:json] && options[:llm]
+      warn "#{prog_name}: error: --json and --llm cannot be used together"
+      exit 2
+    end
     if options[:compile] && options[:emacs_explicit]
       warn "#{prog_name}: error: --compile and --emacs cannot be used together"
       warn '  Use --compile for GNU standard compiler diagnostics (file:line:col: severity: msg)'
@@ -155,9 +186,37 @@ module LatexCLI
       options[:link] = false
     end
     options[:emacs] = false if options[:compile]
+    validate_pass_and_config_clashes!(options, prog_name)
     validate_make_indep!(options, prog_name)
     LatexBibMissing.validate_options!(options, prog_name)
     LatexBibFix.validate_options!(options, prog_name)
+  end
+
+  def self.validate_theme_arg!(options, prog_name)
+    theme = options[:theme_arg]
+    return if theme.nil? || theme.match?(/\A[+-]\d+\z/)
+    return if LatexColor::THEMES.key?(theme.to_s.strip.downcase) || LatexColor.custom_hex?(theme.to_s.strip)
+
+    warn "#{prog_name}: error: unknown theme #{theme.inspect} (valid themes: #{LatexColor::ORDERED_THEMES.join(', ')}, or #RRGGBB)"
+    exit 2
+  end
+
+  def self.validate_pass_and_config_clashes!(options, prog_name)
+    if options[:single_pass] && ((options[:explicit_bib] && options[:bib] == true) ||
+                                 (options[:explicit_passes] && options[:passes].to_i > 1))
+      warn "#{prog_name}: error: -u/--single-pass cannot be combined with -b/--bib or -n/--passes > 1"
+      exit 2
+    end
+    return unless options[:config_save]
+
+    action_clashes = { clean_only: '-C/--clean-only', doctor: '--doctor', report: '--report',
+                       config_init: '--config-init', vscode_init: '--vscode-init',
+                       config_unset: '--config-unset', set_main_file: '--set-main-file' }
+                     .select { |key, _| options[key] }.values
+    return if action_clashes.empty?
+
+    warn "#{prog_name}: error: --config-save cannot be combined with #{action_clashes.join(', ')}"
+    exit 2
   end
 
   def self.validate_make_indep!(options, prog_name)
@@ -169,14 +228,33 @@ module LatexCLI
       warn "#{prog_name}: error: --dry-run only applies to -I/--make-indep, --bib-fix and --figs-archive-unused"
       exit 2
     end
-    return unless options[:make_indep]
+    validate_exclusive_workflows!(options, prog_name)
+  end
 
-    clashing = { zip: '--zip', arxiv: '--arxiv', bib_extract: '--bib-extract', meta_only: '--meta', no_env: '--no-env',
-                 sandbox: '--sandbox' }
-               .select { |key, _| options[key] }.values
+  def self.validate_exclusive_workflows!(options, prog_name)
+    if options[:make_indep]
+      clashing = { zip: '--zip', zip_alone: '--zip-alone', arxiv: '--arxiv', bib_extract: '--bib-extract',
+                   meta_only: '--meta', no_env: '--no-env', sandbox: '--sandbox',
+                   figs_archive_unused: '--figs-archive-unused' }.select { |k, _| options[k] }.values
+      abort_clash!(prog_name, '--make-indep', clashing)
+    elsif options[:zip_alone]
+      clashing = { arxiv: '--arxiv', bib_extract: '--bib-extract', meta_only: '--meta',
+                   no_env: '--no-env', sandbox: '--sandbox',
+                   figs_archive_unused: '--figs-archive-unused' }.select { |k, _| options[k] }.values
+      abort_clash!(prog_name, '--zip-alone', clashing)
+    elsif options[:arxiv]
+      clashing = { zip: '--zip', bib_extract: '--bib-extract', figs_archive_unused: '--figs-archive-unused' }
+                 .select { |k, _| options[k] }.values
+      abort_clash!(prog_name, '--arxiv', clashing)
+    elsif options[:figs_archive_unused] && options[:zip]
+      abort_clash!(prog_name, '--figs-archive-unused', ['--zip'])
+    end
+  end
+
+  def self.abort_clash!(prog_name, flag, clashing)
     return if clashing.empty?
 
-    warn "#{prog_name}: error: --make-indep cannot be combined with #{clashing.join(', ')}"
+    warn "#{prog_name}: error: #{flag} cannot be combined with #{clashing.join(', ')}"
     exit 2
   end
 
@@ -194,6 +272,11 @@ module LatexCLI
 
   def self.early_personality_dispatch(argv, prog_name)
     if prog_name == 'latex_file_in_dir'
+      if argv.include?('-h') || argv.include?('--help')
+        puts "Usage: #{prog_name} [directory]\n" \
+             'Print the detected main LaTeX root file in the specified directory (default: current directory).'
+        exit 0
+      end
       dir = argv[0] || '.'
       puts LaTeXUtils.find_main_latex_file(dir)
       exit 0
@@ -256,19 +339,24 @@ module LatexCLI
         next
       end
       return false if arg == '--'
-      return true if packaging_flag?(arg)
+      return true if packaging_flag?(arg, parser)
 
       skip_value = option_requires_next_value?(arg, parser)
     end
     false
   end
 
-  def self.packaging_flag?(arg)
+  def self.packaging_flag?(arg, parser = nil)
     flag = arg.split('=', 2).first
     return true if PACKAGING_LONG_FLAGS.include?(flag)
     return false unless flag.start_with?('-') && !flag.start_with?('--')
 
-    flag[1..].chars.any? { |c| %w[z Z t].include?(c) }
+    parser ||= build_option_parser({})
+    flag[1..].each_char do |ch|
+      return true if %w[z Z t].include?(ch)
+      break if parser.top.short[ch].is_a?(OptionParser::Switch::RequiredArgument)
+    end
+    false
   end
 
   # Claims the files after `--` as bundle payload, but only when a packaging
@@ -410,12 +498,19 @@ module LatexCLI
   # alias (--xelatex) or a typo would silently select another option (--xelatex-preview). Runs on
   # the normalized argv; operands after -- are not options.
   def self.reject_abbreviations!(argv, parser)
+    skip_value = false
     argv.each do |arg|
+      if skip_value
+        skip_value = false
+        next
+      end
       break if arg == '--'
-      next unless arg.start_with?('--') && arg.length > 2
 
-      flag = arg.split('=', 2).first
-      raise OptionParser::InvalidOption, flag unless parser.top.long.key?(flag.delete_prefix('--'))
+      if arg.start_with?('--') && arg.length > 2
+        flag = arg.split('=', 2).first
+        raise OptionParser::InvalidOption, flag unless parser.top.long.key?(flag.delete_prefix('--'))
+      end
+      skip_value = option_requires_next_value?(arg, parser)
     end
   end
 
@@ -465,6 +560,13 @@ module LatexCLI
         argv[i + 1] = '--bib-name'
         argv.insert(i + 2, val)
         i += 3
+      elsif arg =~ /\A-([a-zA-Z]+)B\z/ && i + 1 < argv.size && argv[i + 1].end_with?('.bib')
+        prefix = Regexp.last_match(1)
+        val = argv[i + 1]
+        argv[i] = "-#{prefix}"
+        argv[i + 1] = '--bib-extract'
+        argv.insert(i + 2, '--bib-name', val)
+        i += 4
       else
         i += 1
       end
@@ -494,7 +596,6 @@ module LatexCLI
     options[:link] = determine_links_enabled(options) if options[:link].nil?
 
     apply_theme_configuration(options)
-    LaTeXUtils.reset_latex_environment! if options[:no_env]
   end
 
   def self.determine_color_enabled(options)

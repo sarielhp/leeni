@@ -27,21 +27,26 @@ module LatexCLI
       options[:passes] = v.clamp(1, LaTeXUtils::MAX_PASSES)
       options[:explicit_passes] = true
     end
-    opts.on('-b', '--[no-]bib', 'Explicitly enable or skip bibliography pass (default: auto-detect)') { |v| options[:bib] = v }
+    opts.on('-b', '--[no-]bib', 'Explicitly enable or skip bibliography pass (default: auto-detect)') do |v|
+      options[:bib] = v
+      options[:explicit_bib] = true
+    end
     opts.on('--[no-]index', 'Run makeindex pass when .idx changes (default: false or config)') do |v|
       options[:index] = v
       options[:explicit_index] = true
     end
-    opts.on('--[no-]draft-passes', 'Skip PDF output on passes certain to be followed by another (default: on)') do |v|
+    opts.on('--[no-]draft-passes', 'Skip PDF output on passes certain to be followed by another (default: off)') do |v|
       options[:draft_passes] = v
       options[:explicit_draft_passes] = true
     end
-    opts.on('-i') { raise OptionParser::InvalidOption }
     opts.on('-e', '--engine ENGINE', 'Compiler engine: x (xelatex), l (lualatex), or p (pdflatex)') do |v|
-      options[:engine] = LaTeXUtils.normalize_engine(v)
+      options[:engine] = LaTeXUtils.normalize_engine(v, strict: true)
       options[:engine_explicit] = true
     end
-    opts.on('--timeout SECONDS', Integer, 'Maximum execution timeout allowed per pass in seconds') { |v| options[:timeout] = v }
+    opts.on('--timeout SECONDS', Integer, 'Maximum execution timeout allowed per pass in seconds') do |v|
+      options[:timeout] = v
+      options[:explicit_timeout] = true
+    end
     opts.on('-T', '--time', 'Show execution wall-clock time breakdown per compilation pass') do
       options[:time] = true
       options[:explicit_time] = true
@@ -84,10 +89,6 @@ module LatexCLI
       options[:synctex_status] = true
     end
     opts.on('--[no-]mirror-subdirs', 'Mirror project subdirectories into build directory (default: false)') do |v|
-      options[:auto_mirror_subdirs] = v
-      options[:explicit_mirror_subdirs] = true
-    end
-    opts.on('--[no-]copy-subdirs', 'Alias for --[no-]mirror-subdirs') do |v|
       options[:auto_mirror_subdirs] = v
       options[:explicit_mirror_subdirs] = true
     end
@@ -210,7 +211,7 @@ module LatexCLI
       ['Format diagnostics in GNU standard compiler format (file:line:col: severity: message)']
     )
     opts.top.append(sw, [], ['compile'])
-    opts.on('--llm', '--agent', 'Format diagnostics for LLMs and AI agents (plaintext, folded warnings, silent success)') do
+    opts.on('--llm', 'Format diagnostics for LLMs and AI agents (plaintext, folded warnings, silent success)') do
       options[:llm] = true
       options[:compile] = true
       options[:color] = false
@@ -223,8 +224,7 @@ module LatexCLI
       options[:link] = false
     end
     opts.on('--config-init', 'Create a local .l.jsonc configuration template in the current directory and exit') do
-      LaTeXConfig.create_local_template!('.')
-      exit 0
+      options[:config_init] = true
     end
     opts.on('--set-main-file FILE', 'Set main LaTeX document in local .l.jsonc configuration and exit') do |file|
       options[:set_main_file] = file
@@ -249,8 +249,7 @@ module LatexCLI
       options[:config_scope] = :local
     end
     opts.on('--vscode-init', 'Create VS Code tasks.json and settings.json in .vscode/ and exit') do
-      LaTeXConfig.create_vscode_template!('.')
-      exit 0
+      options[:vscode_init] = true
     end
     opts.on('--vscode-lw', 'Format diagnostics for VS Code LaTeX Workshop extension') do
       options[:compile] = true
@@ -279,13 +278,13 @@ module LatexCLI
     opts.separator 'General Options:'
     opts.on('-m', '--main', 'Print the detected main LaTeX root file and exit without compiling') { options[:show_main] = true }
     opts.on('-M', '--deps', 'Print Makefile dependency rule for the document and exit') { options[:deps] = true }
-    opts.on('-V', '--version', 'Show version and exit') do
-      puts "leeni #{Leeni::VERSION}"
-      exit 0
-    end
+    opts.on('-V', '--version', 'Show version and exit') { options[:show_version] = true }
     opts.on('-E', '--examples', 'Show detailed usage examples and common workflows') { options[:show_examples] = true }
     opts.on('-h', '--help', 'Show condensed help summary (see -H for all options)') { options[:show_help] = true }
     opts.on('-H', '--help-all', 'Show comprehensive manual of all options with detailed descriptions and examples') { options[:show_help_all] = true }
-    opts.on('--help-style STYLE', %w[plain lines], 'Help display style: plain (default) or lines (subdued dividers)') { |v| options[:help_style] = v }
+    opts.on('--help-style STYLE', %w[plain lines], 'Help display style: plain (default) or lines (subdued dividers)') do |v|
+      options[:help_style] = v
+      options[:explicit_help_style] = true
+    end
   end
 end

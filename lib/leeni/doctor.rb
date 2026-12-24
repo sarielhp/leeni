@@ -17,7 +17,7 @@ require_relative 'version'
 
 module LeeniDoctor
   ENGINES = %w[xelatex lualatex pdflatex].freeze
-  HELPERS = %w[biber bibtex makeindex pdftotext pdfinfo pdffonts mutool gh].freeze
+  HELPERS = %w[biber bibtex makeindex kpsewhich pdftotext pdfinfo pdffonts pdftoppm mutool zip unzip relatex gh].freeze
 
   module_function
 

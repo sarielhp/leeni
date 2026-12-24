@@ -115,8 +115,10 @@ module LeeniCachePruner
   # LeeniTmp.dir('locks')/<hash>_<main>_build.lock, and <hash> is the suffix
   # of the cache entry's name.
   def held_locks
-    Dir.glob(File.join(LeeniTmp.dir('locks'), '*_build.lock'))
-       .select { |f| LeeniTmp.locked?(f) }.to_set { |f| File.basename(f)[0, 16] }
+    locks_dir = LeeniTmp.dir('locks')
+    Dir.glob('*_build.lock', base: locks_dir)
+       .select { |rel| LeeniTmp.locked?(File.join(locks_dir, rel)) }
+       .to_set { |rel| rel[0, 16] }
   end
 
   # Removes orphans first, then the longest-idle projects, at most `limit`.

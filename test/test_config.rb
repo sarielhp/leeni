@@ -504,4 +504,54 @@ class TestLaTeXConfigAndConventions < Minitest::Test
       assert_equal '.junk', parsed['junk_dir']
     end
   end
+
+  def test_local_config_strips_host_only_and_escaping_paths
+    Dir.mktmpdir('leeni_local_trust') do |dir|
+      File.write(File.join(dir, '.l.jsonc'), JSON.pretty_generate(
+                                               'junk_dir' => '../sibling',
+                                               'junk_subdirs' => ['figs', '../../escape'],
+                                               'main_file' => '../other.tex',
+                                               'bib_dirs' => ['refs', '../../etc'],
+                                               'bib_fix_sources' => ['/etc//'],
+                                               'cache_days' => 1,
+                                               'revtex4' => { 'enabled' => true, 'texmf_dirs' => ['/etc'] },
+                                               'zip' => { 'include' => ['extra/*.txt', '/**/*'] }
+                                             ))
+      cfg = nil
+      capture_io { cfg = LaTeXConfig.load_merged_config(dir) }
+      assert_nil cfg['junk_dir']
+      assert_equal ['figs'], cfg['junk_subdirs']
+      assert_nil cfg['main_file']
+      assert_equal ['refs'], cfg['bib_dirs']
+      assert_equal [], cfg['bib_fix_sources']
+      assert_equal 10, cfg['cache_days']
+      assert_equal [], cfg.dig('revtex4', 'texmf_dirs')
+      assert_equal ['extra/*.txt'], cfg.dig('zip', 'include')
+    end
+  end
+
+  def test_parse_jsonc_handles_non_object_and_directory_config
+    Dir.mktmpdir('leeni_bad_cfg') do |dir|
+      capture_io do
+        assert_equal({}, LaTeXConfig.parse_jsonc('[]'))
+        assert_equal({}, LaTeXConfig.parse_jsonc('null'))
+      end
+      Dir.mkdir(File.join(dir, '.l.jsonc'))
+      cfg = LaTeXConfig.load_merged_config(dir)
+      assert_kind_of Hash, cfg
+    end
+  end
+
+  def test_build_workspace_resolve_rejects_symlink_and_ancestor
+    skip 'symlinks' if Gem.win_platform?
+    Dir.mktmpdir('leeni_ws_sym') do |dir|
+      real_proj = File.join(dir, 'real_proj')
+      link_proj = File.join(dir, 'link_proj')
+      FileUtils.mkdir_p(real_proj)
+      File.symlink(real_proj, link_proj)
+      assert_raises(SystemExit) { capture_io { LeeniBuildWorkspace.resolve(link_proj, '.') } }
+      File.symlink(real_proj, File.join(real_proj, 'junk'))
+      assert_raises(SystemExit) { capture_io { LeeniBuildWorkspace.resolve(real_proj, 'junk') } }
+    end
+  end
 end

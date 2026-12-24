@@ -543,7 +543,9 @@ class LatexArxivPackager
       return nil
     end
 
-    pages = Dir.glob("#{prefix}-*.ppm").select { |path| File.file?(path) }
+    pages = Dir.glob("#{File.basename(prefix)}-*.ppm", base: File.dirname(prefix))
+               .map { |rel| File.join(File.dirname(prefix), rel) }
+               .select { |path| File.file?(path) }
     pages.sort_by! { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
     if pages.empty? || pages.any? { |path| File.empty?(path) }
       warn Rainbow("[FAIL] arXiv visual verification rendered no pages for #{File.basename(pdf)}.").red.bright

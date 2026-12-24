@@ -177,7 +177,7 @@ class LatexPackager
         end
       end
 
-      Dir.glob(File.join(dir, '*.isy')).each do |isy|
+      LaTeXUtils.glob_under(dir, '*.isy').each do |isy|
         discovered << isy if File.file?(isy)
       end
     end
@@ -196,7 +196,7 @@ class LatexPackager
       blg_content.scan(/Database file #\d+:\s*([^\s]+)/) { |m| candidates << m[0] }
     end
 
-    Dir.glob(File.join(junk_dir, '**', '*.aux')).each do |f|
+    LaTeXUtils.glob_under(junk_dir, '**/*.aux').each do |f|
       LaTeXUtils.safe_read(f).scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.each do |stem|
         cand = "#{stem.strip}.bib"
         candidates << cand if File.file?(cand)
@@ -247,14 +247,21 @@ class LatexPackager
     local_bib_styles.each { |f| copy_preserving_path(f, stage_dir) }
     (deps[:figures] + fig_sources).uniq.each { |f| copy_preserving_path(f, stage_dir) if File.file?(f) }
 
-    extra_files = Array(@options[:extra_files]).flat_map { |g| Dir.glob(g).empty? ? [g] : Dir.glob(g) }
+    extra_files = Array(@options[:extra_files]).flat_map do |g|
+      if File.exist?(g)
+        [g]
+      else
+        matches = Dir.glob(g)
+        matches.empty? ? [g] : matches
+      end
+    end
     extra_files.uniq.each { |f| copy_preserving_path(f, stage_dir) if File.exist?(f) }
     true
   end
 
   # BibTeX reruns in the sandbox, so a .bst kept next to the paper must travel.
   def local_bib_styles
-    styles = Dir.glob(File.join(junk_dir, '**', '*.aux')).flat_map do |aux|
+    styles = LaTeXUtils.glob_under(junk_dir, '**/*.aux').flat_map do |aux|
       LaTeXUtils.safe_read(aux).scan(/\\bibstyle\{([^}]+)\}/).flatten
     end
     styles.uniq.map { |style| "#{style.strip}.bst" }.select { |bst| File.file?(bst) }
@@ -466,7 +473,9 @@ class LatexPackager
           warn Rainbow("[FAIL] Could not render PDF for verification: #{output}").red.bright
           return false
         end
-        Dir.glob("#{prefix}-*.ppm").sort_by { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
+        Dir.glob("#{File.basename(prefix)}-*.ppm", base: File.dirname(prefix))
+           .map { |rel| File.join(File.dirname(prefix), rel) }
+           .sort_by { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
       end
       matching = !pages[0].empty? && pages[0].size == pages[1].size &&
                  pages[0].zip(pages[1]).all? { |left, right| File.size(left).positive? && FileUtils.compare_file(left, right) }

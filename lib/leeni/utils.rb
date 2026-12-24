@@ -435,8 +435,7 @@ module LaTeXUtils
 
   def self.candidate_tex_files(dir, exclude_patterns = nil)
     patterns = exclude_patterns || DEFAULT_EXCLUDE_MAIN_PATTERNS
-    search_path = (dir == '.' ? '*.tex' : File.join(dir, '*.tex'))
-    Dir[search_path].map { |f| File.basename(f) }.reject do |f|
+    glob_under(dir, '*.tex').map { |f| File.basename(f) }.reject do |f|
       f.start_with?('flycheck_', '.') || f.end_with?('~', '.bak') ||
         file_matches_patterns?(f, patterns)
     end

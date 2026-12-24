@@ -58,7 +58,7 @@ module LaTeXMacroHarvester
   def self.root_indicator?(dir)
     return true if File.file?(File.join(dir, '.l.jsonc')) || File.file?(File.join(dir, '.leeni.jsonc'))
 
-    Dir.glob(File.join(dir, '*.tex')).any? do |f|
+    LaTeXUtils.glob_under(dir, '*.tex').any? do |f|
       File.file?(f) && File.size(f) <= 1_000_000 && File.read(f, 2048)&.include?('\\documentclass')
     rescue StandardError
       false
@@ -97,7 +97,7 @@ module LaTeXMacroHarvester
 
   def self.collect_source_files(root, file_path = nil, junk_dir: nil)
     files = collect_fls_files(root, file_path, junk_dir: junk_dir)
-    candidates = Dir.glob(File.join(root, '**', '*.{tex,sty,cls}'))
+    candidates = LaTeXUtils.glob_under(root, '**/*.{tex,sty,cls}')
     collect_symlink_dir_files(root, candidates)
     excluded = EXCLUDED_DIRS + [File.basename(junk_dir.to_s)].reject(&:empty?)
 
@@ -111,7 +111,7 @@ module LaTeXMacroHarvester
     Dir.children(root).each do |child|
       full = File.join(root, child)
       if File.symlink?(full) && File.directory?(full) && !excluded_dir?(full)
-        candidates.concat(Dir.glob(File.join(full, '**', '*.{tex,sty,cls}')))
+        candidates.concat(LaTeXUtils.glob_under(full, '**/*.{tex,sty,cls}'))
       end
     end
   rescue StandardError
@@ -126,7 +126,7 @@ module LaTeXMacroHarvester
       artifact_dirs.each { |dir| fls_candidates << File.expand_path(File.join(dir, "#{stem}.fls"), root) }
       fls_candidates << File.join(root, "#{stem}.fls")
     end
-    fls_candidates.concat(Dir.glob(File.join(root, '{junk,.junk}', '*.fls'))) unless junk_dir
+    fls_candidates.concat(LaTeXUtils.glob_under(root, '{junk,.junk}/*.fls')) unless junk_dir
 
     files = []
     fls_candidates.uniq.each do |fls|

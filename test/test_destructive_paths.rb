@@ -386,4 +386,35 @@ class TestDestructivePaths < Minitest::Test
     refute_match(/system\(["']convert .*#\{/, gallery_src, 'generate_gallery interpolates paths into convert shell string')
     refute_match(/system\(["']convert .*#\{/, error_src, 'generate_error_comparison interpolates paths into convert shell string')
   end
+
+  def test_junk_dir_with_glob_metacharacters_does_not_delete_root_files
+    Dir.mktmpdir('leeni_glob_junk') do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p('styles')
+        File.write('refs.bib', 'keep bib')
+        File.write('styles/my.sty', 'keep sty')
+        File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
+        builder = LatexBuilder.new('paper.tex', build_options.merge(junk_dir: '{.junk,.}'))
+        builder.send(:junk_dir_create)
+        assert_path_exists 'refs.bib'
+        assert_path_exists 'styles/my.sty'
+      end
+    end
+  end
+
+  def test_junk_dir_create_refuses_non_empty_foreign_external_dir
+    Dir.mktmpdir('leeni_foreign_junk') do |dir|
+      sibling = File.join(dir, 'sibling')
+      repo = File.join(dir, 'repo')
+      FileUtils.mkdir_p([sibling, repo])
+      File.write(File.join(sibling, 'important.txt'), 'keep')
+      File.write(File.join(repo, 'paper.tex'), 'x')
+      Dir.chdir(repo) do
+        builder = LatexBuilder.new('paper.tex', build_options.merge(junk_dir: '../sibling'))
+        assert_raises(SystemExit) { capture_io { builder.send(:junk_dir_create) } }
+        assert_path_exists File.join(sibling, 'important.txt')
+        refute_path_exists File.join(sibling, '.leeni_workspace')
+      end
+    end
+  end
 end

@@ -1,14 +1,41 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'pathname'
 require_relative 'tmp_space'
 require_relative 'platform'
 
 module LeeniBuildWorkspace
+  GLOB_META = /[*?\[\]{}]/
+  HOST_ONLY_LOCAL_DEFAULTS = { 'bib_fix_sources' => [], 'cache_days' => 10 }.freeze
+
   module_function
 
   def project_root(dir = '.')
     File.realpath(File.expand_path(dir || '.'))
+  end
+
+  # Resolves the deepest existing ancestor of `path` with File.realpath and
+  # rejoins any not-yet-created trailing segments, so symlinks cannot mask root
+  # or ancestor paths.
+  def canonical_path(path)
+    expanded = File.expand_path(path)
+    tail = []
+    cur = expanded
+    until File.exist?(cur) || cur == File.dirname(cur)
+      tail.unshift(File.basename(cur))
+      cur = File.dirname(cur)
+    end
+    base = File.exist?(cur) ? File.realpath(cur) : cur
+    tail.empty? ? base : File.join(base, *tail)
+  rescue SystemCallError
+    File.expand_path(path)
+  end
+
+  def filesystem_root?(path)
+    Pathname.new(path).root?
+  rescue ArgumentError
+    path == File::SEPARATOR
   end
 
   def cache_home
@@ -43,6 +70,14 @@ module LeeniBuildWorkspace
     File.join(cache_home, 'leeni', 'sandboxes', File.basename(cache_dir(dir)))
   end
 
+  def ancestor_or_root?(candidate, root)
+    return true if filesystem_root?(candidate)
+
+    ckey = LeeniPlatform.path_key(candidate)
+    rkey = LeeniPlatform.path_key(root)
+    ckey == rkey || LeeniPlatform.inside?(root, candidate)
+  end
+
   def resolve(dir = '.', configured = nil)
     dir ||= '.'
     value = configured.to_s.strip
@@ -51,11 +86,88 @@ module LeeniBuildWorkspace
     return cache_dir(dir) if value.empty?
 
     expanded = File.expand_path(value, dir)
+    real_expanded = canonical_path(expanded)
     root = project_root(dir)
-    if expanded == File::SEPARATOR || expanded == root || root.start_with?(expanded + File::SEPARATOR)
-      abort 'leeni: build directory cannot be the project directory or an ancestor'
+    symlinked = LeeniPlatform.absolute_path?(value) ? File.symlink?(expanded) : LeeniPlatform.symlink_in_path?(value, base: dir)
+    if symlinked || ancestor_or_root?(expanded, root) || ancestor_or_root?(real_expanded, root)
+      abort 'leeni: build directory cannot be the project directory, a symlink, or an ancestor'
     end
 
     value
+  end
+
+  # True if `value` is a safe project-local relative path (no ~, no .., no
+  # absolute prefix, optional glob-meta rejection, no symlink escape) lying
+  # strictly inside `dir`.
+  def safe_local_path?(value, dir = '.', allow_glob: false, strict_inside: true)
+    str = value.to_s.strip
+    return false if str.empty? || str.start_with?('~') || LeeniPlatform.absolute_path?(str)
+    return false if !allow_glob && str.match?(GLOB_META)
+    return false if str.split(%r{[/\\]}).include?('..')
+    return false if !allow_glob && LeeniPlatform.symlink_in_path?(str, base: dir)
+
+    root = project_root(dir)
+    target = allow_glob ? File.expand_path(str, root) : canonical_path(File.expand_path(str, root))
+    inside = LeeniPlatform.inside?(target, root)
+    strict_inside ? inside : (inside || LeeniPlatform.path_key(target) == LeeniPlatform.path_key(root))
+  end
+
+  # True if `dir` is an existing non-empty external directory not already owned
+  # by this project (refuses stamping .leeni_workspace onto foreign directories).
+  def external_non_empty_foreign?(dir, project_dir = '.')
+    expanded = canonical_path(dir)
+    root = project_root(project_dir)
+    return false if LeeniPlatform.inside?(expanded, root)
+    return false if LeeniPlatform.inside?(expanded, File.join(cache_home, 'leeni')) || temporary_project?(expanded)
+    return false unless File.directory?(dir) && !Dir.empty?(dir)
+
+    marker = File.join(dir, '.leeni_workspace')
+    !(File.file?(marker) && !File.symlink?(marker) && File.read(marker).strip == root)
+  end
+
+  def sanitize_local_config(cfg, dir)
+    return {} unless cfg.is_a?(Hash) && !cfg.empty?
+
+    clean = cfg.dup
+    strip_host_only_local_keys!(clean)
+    sanitize_local_paths!(clean, dir)
+    clean
+  end
+
+  def strip_host_only_local_keys!(clean)
+    HOST_ONLY_LOCAL_DEFAULTS.each do |key, default_val|
+      next unless clean.key?(key)
+
+      val = clean.delete(key)
+      warn " -- Warning: ignoring host-only key '#{key}' in project-local config." unless val == default_val
+    end
+    return unless clean['revtex4'].is_a?(Hash) && clean['revtex4'].key?('texmf_dirs')
+
+    dirs = clean['revtex4']['texmf_dirs']
+    warn " -- Warning: ignoring host-only key 'revtex4.texmf_dirs' in project-local config." unless Array(dirs).empty?
+    clean['revtex4'] = clean['revtex4'].except('texmf_dirs')
+  end
+
+  def sanitize_local_paths!(clean, dir)
+    %w[junk_dir main_file].each do |key|
+      next unless clean.key?(key) && !clean[key].nil?
+      next if safe_local_path?(clean[key], dir)
+
+      warn " -- Warning: ignoring unsafe project-local '#{key}': #{clean[key].inspect}"
+      clean.delete(key)
+    end
+    filter_local_path_array!(clean, 'junk_subdirs', dir)
+    filter_local_path_array!(clean, 'bib_dirs', dir)
+    return unless clean['zip'].is_a?(Hash) && clean['zip']['include'].is_a?(Array)
+
+    clean['zip'] = clean['zip'].merge('include' => clean['zip']['include'].select do |pat|
+      safe_local_path?(pat, dir, allow_glob: true)
+    end)
+  end
+
+  def filter_local_path_array!(clean, key, dir)
+    return unless clean[key].is_a?(Array)
+
+    clean[key] = clean[key].select { |entry| safe_local_path?(entry, dir) }
   end
 end

@@ -63,7 +63,7 @@ module LaTeXPackagingShared
   # Archives never carry other archives: old_ver_*.zip backups, earlier
   # bundles or report zips picked up through a directory or a glob.
   def drop_nested_archives!(stage_dir)
-    Dir.glob(File.join(stage_dir, '**', '*.zip'), File::FNM_CASEFOLD).each do |path|
+    LaTeXUtils.glob_under(stage_dir, '**/*.zip', flags: File::FNM_CASEFOLD).each do |path|
       File.delete(path)
       puts " -- Left out archive #{path.delete_prefix(stage_dir + File::SEPARATOR)}"
     end
@@ -98,7 +98,7 @@ module LaTeXPackagingShared
   # the project tree (copy_preserving_path ships only those).
   def bibliography_sources(bfilename, junk_dir)
     names = recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
-    aux = Dir.glob(File.join(junk_dir, '**', '*.aux')).map { |f| LaTeXUtils.safe_read(f) }.join("\n")
+    aux = LaTeXUtils.glob_under(junk_dir, '**/*.aux').map { |f| LaTeXUtils.safe_read(f) }.join("\n")
     names += aux.scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.map { |s| with_ext(s, '.bib') }
     names += aux.scan(/\\bibstyle\{([^}]+)\}/).flatten.map { |s| with_ext(s, '.bst') }
     names += LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.blg"))

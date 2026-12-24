@@ -709,7 +709,11 @@ module LaTeXConfig
   def self.parse_jsonc(content)
     return {} if content.nil? || content.strip.empty?
 
-    JSON.parse(strip_comments(content))
+    parsed = JSON.parse(strip_comments(content))
+    return parsed if parsed.is_a?(Hash)
+
+    warn ' -- Warning: JSONC config root must be a JSON object; using defaults.'
+    {}
   rescue JSON::ParserError => e
     warn " -- Warning: Could not parse JSONC config (#{e.message}); using defaults."
     {}
@@ -724,16 +728,13 @@ module LaTeXConfig
     global_cfg = File.file?(global_config_file) ? parse_jsonc(File.read(global_config_file)) : {}
     merged_global = deep_merge(base_cfg, global_cfg)
 
-    local_cfg = {}
-    LOCAL_CONFIG_CANDIDATES.each do |candidate|
-      path = File.join(dir, candidate)
-      if File.exist?(path)
-        local_cfg = parse_jsonc(File.read(path))
-        break
-      end
-    end
+    local_cfg = load_local_config(dir)
+    deep_merge(merged_global, LeeniBuildWorkspace.sanitize_local_config(local_cfg, dir))
+  end
 
-    deep_merge(merged_global, local_cfg)
+  def self.load_local_config(dir)
+    found = LOCAL_CONFIG_CANDIDATES.map { |c| File.join(dir, c) }.find { |p| File.file?(p) }
+    found ? parse_jsonc(File.read(found)) : {}
   end
 
   def self.deep_merge(hash1, hash2)

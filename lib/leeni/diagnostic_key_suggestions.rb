@@ -51,7 +51,7 @@ module LaTeXDiagnostics
     end
 
     def defined_labels
-      labels = Dir[File.join(diagnostics_junk_dir, '**', '*.aux')].flat_map do |aux|
+      labels = LaTeXUtils.glob_under(diagnostics_junk_dir, '**/*.aux').flat_map do |aux|
         LaTeXUtils.safe_read(aux).scan(NEW_LABEL).flatten
       end
       labels.reject { |key| internal_label_key?(key) }.uniq

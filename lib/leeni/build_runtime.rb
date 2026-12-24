@@ -142,20 +142,33 @@ module LatexBuildRuntime
 
   def junk_dir_create
     dir = junk_dir
+    if File.symlink?(dir) || LeeniBuildWorkspace.external_non_empty_foreign?(dir, '.')
+      abort "leeni: refusing to use #{dir} as build directory (symlink or non-empty foreign directory)"
+    end
     FileUtils.mkdir_p(dir, mode: 0o700)
     FileUtils.mkdir_p(File.join(dir, File.basename(dir)), mode: 0o700) unless LeeniPlatform.absolute_path?(dir)
-    File.binwrite(File.join(dir, '.leeni_workspace'), LeeniBuildWorkspace.project_root)
-    target_subdirs = (@options && @options[:junk_subdirs]) || LaTeXUtils::DEFAULT_JUNK_SUBDIRS
-    target_subdirs.each { |subdir| FileUtils.mkdir_p(File.join(dir, subdir), mode: 0o700) }
+    LeeniPlatform.atomic_write(File.join(dir, '.leeni_workspace'), LeeniBuildWorkspace.project_root)
+    create_junk_subdirs(dir)
     mirror_project_subdirs_to_junk if @options && @options[:auto_mirror_subdirs] == true
     remove_stale_style_copies(dir)
+  end
+
+  def create_junk_subdirs(dir)
+    target_subdirs = (@options && @options[:junk_subdirs]) || LaTeXUtils::DEFAULT_JUNK_SUBDIRS
+    dir_abs = File.expand_path(dir)
+    target_subdirs.each do |subdir|
+      next if LeeniPlatform.absolute_path?(subdir) || subdir.to_s.split(%r{[/\\]}).include?('..')
+
+      dest = File.expand_path(subdir, dir_abs)
+      FileUtils.mkdir_p(dest, mode: 0o700) if LeeniPlatform.inside?(dest, dir_abs)
+    end
   end
 
   # Older builds copied styles/, .bst and .bib files here for BibTeX. TeX
   # reads its output directory first, so those copies would shadow the
   # project's files; TeX never writes such files itself.
   def remove_stale_style_copies(dir)
-    copies = Dir.glob(File.join(dir, 'styles', '**', '*')) + Dir.glob(File.join(dir, '*.{bst,bib}'))
+    copies = LaTeXUtils.glob_under(File.join(dir, 'styles'), '**/*') + LaTeXUtils.glob_under(dir, '*.{bst,bib}')
     copies.each { |path| FileUtils.rm_f(path) if STYLE_COPY_EXTS.include?(File.extname(path).downcase) }
   end
 
@@ -419,7 +432,7 @@ module LatexBuildRuntime
   end
 
   def discard_truncated_outputs(since)
-    Dir.glob(File.join(@junk_dir, '**', '*')).each do |path|
+    LaTeXUtils.glob_under(@junk_dir, '**/*').each do |path|
       next unless File.file?(path) && LeeniQuarantine.generated_file?(path)
 
       FileUtils.rm_f(path) if File.mtime(path) >= since

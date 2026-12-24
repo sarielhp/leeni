@@ -106,7 +106,7 @@ module Bibkit
         next [path] if File.file?(path)
         next [] unless File.directory?(path)
 
-        Dir.glob(File.join(path, recursive ? '**/*.bib' : '*.bib'))
+        Dir.glob(recursive ? '**/*.bib' : '*.bib', base: path).sort.map { |rel| File.join(path, rel) }
       end
     end
 

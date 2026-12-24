@@ -34,13 +34,11 @@ class LaTeXBibManager
   def bfilename = @builder.bfilename
   def biberr = @builder.biberr
 
-  def bib_globs
-    dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    ['*.bib'] + dirs.map { |d| "#{d.to_s.chomp('/')}/*.bib" }
-  end
-
   def bib_files_on_disk
-    Dir[*bib_globs].select { |f| File.file?(f) }
+    dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
+    found = Dir.glob('*.bib')
+    dirs.each { |d| found.concat(LaTeXUtils.glob_under(d.to_s.chomp('/'), '*.bib')) }
+    found.select { |f| File.file?(f) }.uniq
   end
 
   # Whether a failing pass read a .bbl its inputs have since outdated. The

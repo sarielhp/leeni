@@ -156,7 +156,7 @@ module LeeniRelatexSynctex
       engine = @relatex_document_engine || @engine_name
       return unless LeeniRelatexSynctex.wanted?(@options, engine)
 
-      preview = LeeniRelatexSynctex.preview?(@options, engine)
+      preview = !@preview_abandoned && LeeniRelatexSynctex.preview?(@options, engine)
       @relatex_env = preview ? {} : LeeniRelatexSynctex.date_environment
       tag_off = @options[:tagging] != true
       @relatex_pid = LeeniRelatexSynctex.spawn(pass_environment, @junk_dir, @filename, replace_pdf: preview, tag_off:)
@@ -166,7 +166,7 @@ module LeeniRelatexSynctex
     # whose PDF relatex replaces; the document's engine otherwise.
     def preview_engine(engine)
       @relatex_document_engine = engine
-      LeeniRelatexSynctex.preview?(@options, engine) ? PREVIEW_ENGINE : engine
+      !@preview_abandoned && LeeniRelatexSynctex.preview?(@options, engine) ? PREVIEW_ENGINE : engine
     end
 
     def previewing? = !@relatex_document_engine.nil? && @engine_name != @relatex_document_engine
@@ -180,7 +180,7 @@ module LeeniRelatexSynctex
       FileUtils.cp(pass_log, @preview_failure_log)
       LeeniRelatexSynctex.stop(@junk_dir, @relatex_pid)
       @relatex_pid = nil
-      @options[:xelatex_preview] = false
+      @preview_abandoned = true
       @engine_name = @relatex_document_engine
       LaTeXUtils.check_program(@engine_name)
       @pdferr = "#{@junk_dir}/err_#{@engine_name}"

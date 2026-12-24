@@ -270,7 +270,7 @@ rescue LoadError
     end
 
     def self.enabled
-      false
+      @enabled == true
     end
   end
 

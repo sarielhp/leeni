@@ -36,8 +36,9 @@ class LatexBuilder
 
   CACHE_ENV_KEYS = %w[
     LATEXOPTS LATEXOPTIONS TEXINPUTS PDFTEXINPUTS XETEXINPUTS LUATEXINPUTS
-    LUAINPUTS BIBINPUTS BSTINPUTS TEXMFHOME TEXMFCONFIG TEXMFVAR TEXMFCNF
-    TEXMF TEXMFDBS TEXMFCACHE
+    LUAINPUTS BIBINPUTS BSTINPUTS BBLINPUTS TEXMFHOME TEXMFCONFIG TEXMFVAR
+    TEXMFCNF TEXMF TEXMFDBS TEXMFCACHE TEXMFLOCAL INDEXSTYLE
+    SOURCE_DATE_EPOCH FORCE_SOURCE_DATE LEENI_DISABLE_BUNDLED_REVTeX
   ].freeze
 
   DEFAULT_PASS_TIMEOUT = 180
@@ -106,7 +107,7 @@ class LatexBuilder
   RUNTIME_HOOK = "\\makeatletter#{LABEL_HOOK}#{BIBLATEX_HOOK}#{LOST_CHARS_HOOK}#{FLOAT_BOX_HOOK}\\makeatother".freeze
 
   def initialize(target, options)
-    @options = options
+    @options = options.dup
     @bdir = File.expand_path(File.dirname(target))
     @target_base = File.basename(target)
     @bfilename = File.basename(@target_base, '.*')
@@ -301,14 +302,11 @@ class LatexBuilder
     state_file = File.join(@junk_dir, '.build_state.json')
     return false unless File.exist?(state_file)
 
-    state = begin
-      JSON.parse(File.read(state_file))
-    rescue StandardError
-      nil
-    end
+    state = read_target_build_state(state_file)
     return false unless state.is_a?(Hash) && state['target'] == "#{@bfilename}.pdf"
     return false unless state['signature'] == build_signature
     return false if @options[:index] == true && index_stale?(state)
+    return false if bibliography_inputs_stale?
 
     sources = state['sources']
     return false unless sources.is_a?(Hash) && !sources.empty?
@@ -543,7 +541,13 @@ class LatexBuilder
     idx_file = File.join(@junk_dir, "#{@bfilename}.idx")
     state['idx_sha'] = Digest::SHA256.file(idx_file).hexdigest if File.file?(idx_file)
 
-    LeeniPlatform.atomic_write(File.join(@junk_dir, '.build_state.json'), JSON.generate(state))
+    state_file = File.join(@junk_dir, '.build_state.json')
+    existing = read_raw_build_state(state_file)
+    targets = existing.is_a?(Hash) && existing['targets'].is_a?(Hash) ? existing['targets'].dup : {}
+    targets["#{@bfilename}.pdf"] = state
+    combined = state.merge('targets' => targets)
+
+    LeeniPlatform.atomic_write(state_file, JSON.generate(combined))
   rescue StandardError => e
     warn "Warning: Could not save build state: #{e.message}" if @options[:verbose]
   end
@@ -578,14 +582,19 @@ class LatexBuilder
   end
 
   def build_signature
-    values = CACHE_ENV_KEYS.to_h { |key| [key, ENV[key].to_s] }
+    env_source = @options[:no_env] ? LaTeXUtils.sanitized_latex_env(ENV.to_h) : ENV
+    values = CACHE_ENV_KEYS.to_h { |key| [key, env_source[key].to_s] }
     payload = {
       engine: @engine_name,
       bib: @options[:bib],
+      bib_dirs: Array(@options[:bib_dirs]),
       index: @options[:index] == true,
       passes: @options[:passes],
       single_pass: @options[:single_pass] == true,
       no_env: @options[:no_env] == true,
+      no_export: @options[:no_export] == true,
+      relatex_synctex: @options[:relatex_synctex] == true,
+      revtex4: @options[:revtex4],
       tagging: @options[:tagging] == true,
       environment: values
     }

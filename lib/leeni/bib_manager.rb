@@ -124,7 +124,9 @@ class LaTeXBibManager
     return true if targets.empty?
 
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    bib_dirs = (['.'] + configured_dirs + ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR)).reject(&:empty?)
+    bib_dirs = ['.'] + configured_dirs
+    bib_dirs += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR) unless options[:no_env]
+    bib_dirs.reject!(&:empty?)
     targets.any? do |target|
       bib_dirs.any? do |d|
         File.file?(File.join(d, "#{target}.bib")) || File.file?(File.join(d, target))
@@ -193,7 +195,7 @@ class LaTeXBibManager
     return verdict unless verdict == false
 
     declared = extract_aux_bib_files(aux_contents) + extract_bcf_bib_files
-    LeeniBblProvenance.covers?(junk_dir, declared) ? false : nil
+    LeeniBblProvenance.covers?(junk_dir, declared, bbl: fnbbl) ? false : nil
   end
 
   def record_bbl_inputs(tool, fnbbl)
@@ -306,7 +308,7 @@ class LaTeXBibManager
   def collect_bib_candidates(bibdata_str, files)
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
     prefixes = [''] + configured_dirs.map { |d| "#{d.chomp('/')}/" }
-    prefixes += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR).reject(&:empty?).map { |d| "#{d.chomp('/')}/" }
+    prefixes += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR).reject(&:empty?).map { |d| "#{d.chomp('/')}/" } unless options[:no_env]
     bibdata_str.split(',').map(&:strip).each do |name|
       stem = name.delete_suffix('.bib')
       match = prefixes.map { |pfx| "#{pfx}#{stem}.bib" }.find { |cand| File.file?(cand) }
@@ -333,7 +335,7 @@ class LaTeXBibManager
   # convergence hash never sees the rewrite.
   def with_absolute_bibdata
     aux = File.join(junk_dir, "#{bfilename}.aux")
-    original = File.file?(aux) ? File.read(aux) : nil
+    original = File.file?(aux) ? File.binread(aux) : nil
     rewritten = original && absolute_bibdata(original)
     return yield if rewritten.nil? || rewritten == original
 
@@ -347,11 +349,11 @@ class LaTeXBibManager
 
   def absolute_bibdata(content)
     root = File.expand_path('.')
-    content.gsub(/\\bibdata\{([^}]*)\}/) do
+    content.b.gsub(/\\bibdata\{([^}]*)\}/n) do
       names = Regexp.last_match(1).split(',').map do |name|
-        name.strip.match?(%r{\A\.\.?/}) ? File.expand_path(name.strip, root) : name
+        name.strip.match?(%r{\A\.\.?/}n) ? File.expand_path(name.strip, root).b : name
       end
-      "\\bibdata{#{names.join(',')}}"
+      "\\bibdata{#{names.join(',')}}".b
     end
   end
 
@@ -380,8 +382,10 @@ class LaTeXBibManager
     dirs = [root, File.join(root, 'styles')] +
            Array(options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS).map { |dir| File.expand_path(dir.to_s, root) }
     dirs = dirs.uniq.select { |dir| File.directory?(dir) }
-    { 'BSTINPUTS' => search_path(dirs, ENV.fetch('BSTINPUTS', nil)),
-      'BIBINPUTS' => search_path(dirs, ENV.fetch('BIBINPUTS', nil)) }
+    bst_cur = options[:no_env] ? '' : ENV.fetch('BSTINPUTS', nil)
+    bib_cur = options[:no_env] ? '' : ENV.fetch('BIBINPUTS', nil)
+    { 'BSTINPUTS' => search_path(dirs, bst_cur),
+      'BIBINPUTS' => search_path(dirs, bib_cur) }
   end
 
   # An unset variable keeps the default search after the project

@@ -85,7 +85,6 @@ module LatexBuildRuntime
 
   def setup_environment
     junk_dir_create
-    LaTeXUtils.reset_latex_environment! if @options[:no_env]
 
     @engine_name = preview_engine(resolve_engine)
     check_engine_available!(@engine_name)
@@ -236,7 +235,7 @@ module LatexBuildRuntime
   # bibliography run fails) until a successful run replaces it. A .bbl with no
   # database on disk (arXiv-style) still seeds the build.
   def clean_build_regenerates_bbl?(root_bbl)
-    @options[:clean] && File.file?(root_bbl) && !bib_files_on_disk.empty?
+    @options[:clean] && File.file?(root_bbl) && regenerable_bibliography?
   end
 
   # An empty .bbl, not a missing one: the engine would read the working-tree copy.
@@ -269,7 +268,8 @@ module LatexBuildRuntime
   end
 
   def pass_environment
-    env = LaTeXCompatibility.compiler_environment(@options, ENV.to_h, @filename).dup
+    base = @options[:no_env] ? LaTeXUtils.sanitized_latex_env(ENV.to_h) : ENV.to_h
+    env = LaTeXCompatibility.compiler_environment(@options, base, @filename).dup
     env['max_print_line'] ||= '2048'
     env.merge(relatex_date_environment)
   end
@@ -559,7 +559,7 @@ module LatexBuildRuntime
   # no .bib on disk (supplied, arXiv-style) cannot be regenerated and stays.
   def foreign_format_bbl?(first)
     loaded = recorded_biblatex_load
-    return false if loaded.nil? || bib_files_on_disk.empty?
+    return false if loaded.nil? || !regenerable_bibliography?
 
     biblatex_bbl?(File.expand_path(first[:file].to_s)) != loaded
   end
@@ -568,7 +568,7 @@ module LatexBuildRuntime
   # rebuilding will not help, and the source line TeX names is not at fault.
   def flag_unregenerable_bbl(item)
     return unless item && !item[:bib_entry] && File.extname(item[:file].to_s) == '.bbl'
-    return unless bib_files_on_disk.empty?
+    return if regenerable_bibliography?
 
     # The build directory holds a copy of the working-tree .bbl: name the one to fix.
     tree_bbl = File.basename(item[:file].to_s)
@@ -589,7 +589,7 @@ module LatexBuildRuntime
     # error in it comes from the frame's source, never from a stale cache.
     return nil if File.extname(first[:file].to_s) == '.vrb'
     # A .bbl no .bib can regenerate is input, not cache: a rebuild reads it again.
-    return nil if File.extname(first[:file].to_s) == '.bbl' && bib_files_on_disk.empty?
+    return nil if File.extname(first[:file].to_s) == '.bbl' && !regenerable_bibliography?
 
     LeeniQuarantine::CacheFailure.new(
       "error inside generated file #{File.basename(first[:file].to_s)}",
@@ -625,8 +625,11 @@ module LatexBuildRuntime
     repeat = LeeniQuarantine.recent_case_for?('.')
     @recovery_case = quarantine_build(e)
     announce_recovery(e, repeat)
+    saved_preview = @preview_failure_log && File.file?(@preview_failure_log) ? File.binread(@preview_failure_log) : nil
     LaTeXUtils.clean_directory('.', false, workspace_dir: @junk_dir)
     junk_dir_create
+    LeeniPlatform.atomic_write(@preview_failure_log, saved_preview) if saved_preview
+    sync_bbl_before_compile
     run_convergence_loop_with_recovery
   end
 
@@ -680,5 +683,41 @@ module LatexBuildRuntime
                 Rainbow('Latex engine terminated by signal').red.bright
               end
     "#{message} #{signal} (fatal crash)"
+  end
+
+  def read_raw_build_state(state_file)
+    return nil unless File.file?(state_file)
+
+    JSON.parse(File.read(state_file))
+  rescue StandardError
+    nil
+  end
+
+  def read_target_build_state(state_file)
+    raw = read_raw_build_state(state_file)
+    return nil unless raw.is_a?(Hash)
+
+    target_key = "#{@bfilename}.pdf"
+    return raw if raw['target'] == target_key
+    return raw['targets'][target_key] if raw['targets'].is_a?(Hash) && raw['targets'][target_key].is_a?(Hash)
+
+    raw
+  end
+
+  def bibliography_inputs_stale?
+    junk_bbl = File.join(@junk_dir, "#{@bfilename}.bbl")
+    return true if LeeniBblProvenance.stale_verdict(@junk_dir, junk_bbl) == true
+
+    root_bbl = "#{@bfilename}.bbl"
+    return false if @options[:no_export] || !File.file?(root_bbl) || !LaTeXUtils.bbl_has_entries?(root_bbl)
+    return true unless File.file?(junk_bbl)
+
+    File.mtime(root_bbl) > File.mtime(junk_bbl) && !FileUtils.identical?(root_bbl, junk_bbl)
+  rescue SystemCallError
+    false
+  end
+
+  def regenerable_bibliography?
+    !bib_files_on_disk.empty? || !discover_bib_files.empty?
   end
 end

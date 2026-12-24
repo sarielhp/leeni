@@ -67,12 +67,14 @@ module LaTeXErrorCatalog
   end
 
   @closest_commands = {}
+  MAX_CLOSEST_CACHE = 1000
 
   # Remembered per command: a broken preamble reports the same few undefined
   # commands hundreds of times, and the log of a failed pass is read repeatedly.
   def self.find_closest_command(cmd, project_macros = [])
     return nil if cmd.length < 3
 
+    @closest_commands.clear if @closest_commands.size >= MAX_CLOSEST_CACHE
     key = [cmd, project_macros]
     @closest_commands.fetch(key) { @closest_commands[key] = search_closest_command(cmd, project_macros) }
   end

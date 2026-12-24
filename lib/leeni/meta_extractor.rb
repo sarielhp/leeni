@@ -428,10 +428,10 @@ module LaTeXMetaExtractor
     cwd = File.expand_path(base_dir)
     count = 0
     fls_content.each_line do |line|
-      next unless line =~ /^INPUT\s+(\S+)/
+      next unless line.start_with?('INPUT ')
 
-      path = Regexp.last_match(1)
-      next if path.include?('/usr/share/texlive') || path.include?('texmf-dist')
+      path = line.delete_prefix('INPUT ').strip
+      next if path.empty? || LaTeXUtils.system_tex_file?(path)
       next unless path =~ /\.(pdf|png|jpg|jpeg|mps)$/i
 
       expanded = File.expand_path(path, cwd)

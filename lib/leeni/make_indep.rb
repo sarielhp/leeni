@@ -338,7 +338,7 @@ class LatexIndependizer
     return false unless content
 
     target = "#{@bfilename}.bib"
-    plan.edits[target] = content unless File.file?(target) && File.read(target) == content
+    plan.edits[target] = content unless File.file?(target) && File.binread(target) == content.b
     rewrite_bib_references(plan, inputs, biblatex)
   end
 

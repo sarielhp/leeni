@@ -126,7 +126,7 @@ module Bibkit
     # entries appended.
     def render(text, plan, header: '% Added by leeni --bib-fix')
       head = plan.preambles.map { |hit| hit.item.text.b } + ordered(plan.strings).flat_map { |a| blocks_for(a) }
-      tail = plan.entries.flat_map { |a| blocks_for(a) }
+      tail = ordered_entries(plan.entries).flat_map { |a| blocks_for(a) }
       out = +''.b
       out << "#{header}\n".b << head.join("\n") << "\n\n" unless head.empty?
       out << text.b
@@ -173,10 +173,41 @@ module Bibkit
     def choose(hits)
       return Addition.new(hits.first, []) if hits.first.preferred
 
-      variants = hits.uniq { |h| Compare.signature(h.item) }
-      variants = variants.map { |v| variants.find { |r| !r.equal?(v) && Compare.covers?(r.item, v.item) } || v }.uniq
-      variants = variants.each_with_index.sort_by { |h, i| [h.item.problems.empty? ? 0 : 1, i] }.map(&:first)
+      unique = hits.uniq { |h| Compare.signature(h.item) }
+      maximal = unique.each_with_index.reject do |v, v_idx|
+        unique.each_with_index.any? do |r, r_idx|
+          next false if r.equal?(v)
+
+          Compare.covers?(r.item, v.item) && (!Compare.covers?(v.item, r.item) || r_idx < v_idx)
+        end
+      end.map(&:first)
+      variants = maximal.sort_by do |h|
+        first_seen = unique.index { |u| u.equal?(h) || Compare.covers?(h.item, u.item) }
+        [h.item.problems.empty? ? 0 : 1, first_seen]
+      end
       Addition.new(variants.first, variants.drop(1))
+    end
+
+    # BibTeX requires crossref/xdata targets to appear AFTER entries that cite them.
+    def ordered_entries(additions)
+      pending = additions.dup
+      placed = []
+      while pending.any?
+        ready = pending.reject { |a| referenced_by_pending?(a, pending) }
+        batch = ready.empty? ? [pending.first] : ready
+        placed.concat(batch)
+        pending -= batch
+      end
+      placed
+    end
+
+    def referenced_by_pending?(addition, pending)
+      key = Bibkit.fold(addition.key)
+      pending.any? do |other|
+        next false if other.equal?(addition)
+
+        other.hits.any? { |h| parent_keys(h.item).any? { |k| Bibkit.fold(k) == key } }
+      end
     end
 
     def parent_keys(item)

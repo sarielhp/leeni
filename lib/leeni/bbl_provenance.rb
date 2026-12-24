@@ -52,16 +52,19 @@ module LeeniBblProvenance
     file = File.join(dir, RECORD)
     return FileUtils.rm_f(file) if inputs.empty?
 
-    data = { 'bbl' => sha(bbl), 'inputs' => inputs.uniq.to_h { |path| [path, sha(path)] } }
-    LeeniPlatform.atomic_write(file, JSON.generate(data))
+    entry = { 'bbl' => sha(bbl), 'inputs' => inputs.uniq.to_h { |path| [path, sha(path)] } }
+    existing = read_raw(file)
+    targets = existing.is_a?(Hash) && existing['targets'].is_a?(Hash) ? existing['targets'].dup : {}
+    targets[File.basename(bbl.to_s)] = entry
+    LeeniPlatform.atomic_write(file, JSON.generate(entry.merge('targets' => targets)))
   end
 
   # nil when there is no record for this exact .bbl (none written, or the
   # .bbl came from elsewhere); otherwise whether a recorded input changed or
   # disappeared.
   def stale_verdict(dir, bbl)
-    data = JSON.parse(File.read(File.join(dir, RECORD)))
-    inputs = data['inputs']
+    data = target_entry(dir, bbl)
+    inputs = data && data['inputs']
     return nil unless inputs.is_a?(Hash) && !inputs.empty? && data['bbl'] && data['bbl'] == sha(bbl)
 
     inputs.any? { |path, digest| sha(path) != digest }
@@ -70,11 +73,30 @@ module LeeniBblProvenance
   end
 
   # True when every given file is one the recorded run read.
-  def covers?(dir, paths)
-    recorded = JSON.parse(File.read(File.join(dir, RECORD))).fetch('inputs').keys.filter_map { |p| real(p) }
+  def covers?(dir, paths, bbl: nil)
+    data = bbl ? target_entry(dir, bbl) : read_raw(File.join(dir, RECORD))
+    recorded = data.fetch('inputs').keys.filter_map { |p| real(p) }
     paths.all? { |p| recorded.include?(real(p)) }
   rescue StandardError
     false
+  end
+
+  def read_raw(file)
+    return nil unless File.file?(file)
+
+    JSON.parse(File.read(file))
+  rescue StandardError
+    nil
+  end
+
+  def target_entry(dir, bbl)
+    raw = read_raw(File.join(dir, RECORD))
+    return nil unless raw.is_a?(Hash)
+
+    key = File.basename(bbl.to_s)
+    return raw['targets'][key] if raw['targets'].is_a?(Hash) && raw['targets'][key].is_a?(Hash)
+
+    raw
   end
 
   def real(path)

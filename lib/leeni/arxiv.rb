@@ -79,8 +79,13 @@ class LatexArxivPackager
 
   def ensure_compiled!
     puts Rainbow("==> Pre-flight compilation of #{@filename} for arXiv submission...").cyan.bright
+    prev_no_env = @builder.options[:no_env]
     @builder.options[:no_env] = true
-    return false unless @builder.run_in_current_directory!
+    begin
+      return false unless @builder.run_in_current_directory!
+    ensure
+      @builder.options[:no_env] = prev_no_env
+    end
 
     fls_path = build_artifact('fls')
     pdf_path = arxiv_reference_pdf
@@ -175,13 +180,12 @@ class LatexArxivPackager
     fls_path = build_artifact('fls')
     return unless File.file?(fls_path)
 
-    fls_content = LaTeXUtils.safe_read(fls_path)
     figures = []
-    fls_content.each_line do |line|
-      next unless line =~ /^INPUT\s+(\S+)/
+    LaTeXUtils.safe_read(fls_path).each_line do |line|
+      next unless line.start_with?('INPUT ')
 
-      p = Regexp.last_match(1)
-      next if p.include?('/usr/share/texlive') || p.include?('texmf-dist')
+      p = line.delete_prefix('INPUT ').strip
+      next if p.empty? || LaTeXUtils.system_tex_file?(p)
       next unless p =~ /\.(pdf|png|jpg|jpeg|mps|eps)$/i
 
       figures << p
@@ -196,13 +200,15 @@ class LatexArxivPackager
     fls_path = build_artifact('fls')
     return unless File.file?(fls_path)
 
-    fls_content = LaTeXUtils.safe_read(fls_path)
     real_cwd = File.realpath(Dir.pwd)
-    fls_content.each_line do |line|
-      next unless line =~ /^INPUT\s+(\S+)/
+    LaTeXUtils.safe_read(fls_path).each_line do |line|
+      next unless line.start_with?('INPUT ')
 
-      p = LaTeXPackagingShared.project_twin(Regexp.last_match(1), junk_dir, %w[.sty .cls .def])
-      next if p.include?('/usr/share/texlive') || p.include?('texmf-dist')
+      raw = line.delete_prefix('INPUT ').strip
+      next if raw.empty?
+
+      p = LaTeXPackagingShared.project_twin(raw, junk_dir, %w[.sty .cls .def])
+      next if LaTeXUtils.system_tex_file?(p)
       next unless p =~ /\.(sty|cls|def)$/i
       next unless File.file?(p)
 

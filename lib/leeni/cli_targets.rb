@@ -9,7 +9,7 @@
 module LatexCLITargets
   def execute_targets(argv, options)
     targets = resolve_cli_targets(argv, options)
-    targets.each { |target| process_target(target, options) }
+    targets.each { |target| process_target(target, options.dup) }
   end
 
   def resolve_cli_targets(argv, options)
@@ -150,7 +150,7 @@ module LatexCLITargets
   # Submission staging consumes compiler recorder data and the reference PDF,
   # so it must always build fresh artifacts in the resolved junk directory.
   def arxiv_build_options(options)
-    options.merge(force: true, final: true)
+    options.merge(force: true, final: true, no_env: true)
   end
 
   def process_arxiv_target(target, options)

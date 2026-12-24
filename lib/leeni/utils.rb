@@ -588,15 +588,20 @@ module LaTeXUtils
     system_tex_trees.any? { |tree| LeeniPlatform.inside?(expanded, tree) }
   end
 
+  def self.sanitized_latex_env(base = ENV.to_h)
+    env = base.dup
+    TEX_ENV_VARS.each { |var| env[var] = nil }
+    env.each_key do |key|
+      env[key] = nil if key =~ /\A(?:TEX|BIB|BST|LUA|MF|MP)INPUTS/i
+    end
+    env
+  end
+
   def self.reset_latex_environment!
     TEX_ENV_VARS.each { |var| ENV.delete(var) }
     ENV.each_key do |key|
       ENV.delete(key) if key =~ /\A(?:TEX|BIB|BST|LUA|MF|MP)INPUTS/i
     end
-  end
-
-  def self.detailed_examples(banner = nil)
-    LatexCLI.detailed_examples(banner)
   end
 
   def self.strip_ansi(str)

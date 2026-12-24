@@ -28,8 +28,10 @@ module LatexBibChecks
     bcf = LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.bcf"))
     names = bcf.scan(%r{<bcf:datasource[^>]*>([^<]+)</bcf:datasource>}).flatten
     if names.empty?
-      aux = LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.aux"))
-      names = aux.scan(/\\bibdata\{([^}]*)\}/).flatten.flat_map { |list| list.split(',') }
+      aux_files = ([File.join(junk_dir, "#{bfilename}.aux")] + LaTeXUtils.glob_under(junk_dir, '**/*.aux')).uniq
+      names = aux_files.select { |f| File.file?(f) }.flat_map do |aux_path|
+        LaTeXUtils.safe_read(aux_path).scan(/\\bibdata\{([^}]*)\}/).flatten.flat_map { |list| list.split(',') }
+      end
     end
     names.map(&:strip).reject(&:empty?).uniq
   end

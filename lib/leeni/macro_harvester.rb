@@ -27,8 +27,21 @@ module LaTeXMacroHarvester
     root = determine_project_root(file_path)
     return [] unless root
 
+    stamp = source_stamp(root)
     cache_key = [root, junk_dir]
-    @cache[cache_key] ||= scan_project(root, file_path, junk_dir: junk_dir)
+    cached = @cache[cache_key]
+    return cached[:macros] if cached && cached[:stamp] == stamp
+
+    macros = scan_project(root, file_path, junk_dir: junk_dir)
+    @cache[cache_key] = { stamp: stamp, macros: macros }
+    macros
+  end
+
+  def self.source_stamp(root)
+    files = LaTeXUtils.glob_under(root, '*.{tex,sty,cls}')
+    [files.size, files.filter_map { |f| File.mtime(f).to_f if File.file?(f) }.max]
+  rescue SystemCallError
+    nil
   end
 
   def self.clear_cache!

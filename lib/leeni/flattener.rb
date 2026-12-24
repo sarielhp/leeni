@@ -87,12 +87,13 @@ module LaTeXFlattener
     has_newline = code_part.end_with?("\n")
     had_only_directives = code_part.gsub(/\\(?:input|include)\{[^}]+\}/, '').strip.empty?
 
-    inlined_code = code_part.gsub(/\\(?:input|include)\{([^}]+)\}/) do |match|
-      target = Regexp.last_match(1).strip
-      target += '.tex' unless target.end_with?('.tex')
-      candidate = File.expand_path(target, file_dir)
-      if File.file?(candidate) && within_tree?(candidate, base_expanded, real_base)
-        inline_file(candidate, base_expanded, stack)
+    inlined_code = code_part.gsub(/\\(input|include)\{([^}]+)\}/) do |match|
+      directive = Regexp.last_match(1)
+      target = Regexp.last_match(2).strip
+      candidate = resolve_input_target(target, base_expanded, real_base, file_dir)
+      if candidate
+        body = inline_file(candidate, base_expanded, stack)
+        directive == 'include' ? "\\clearpage\n#{body}\n\\clearpage\n" : body
       else
         match
       end
@@ -104,6 +105,18 @@ module LaTeXFlattener
     end
 
     inlined_code + comment_part
+  end
+
+  # TeX resolves relative \input/\include paths from the document root first,
+  # then falls back to the including file's directory; exact names precede .tex.
+  def self.resolve_input_target(target, base_expanded, real_base, file_dir)
+    names = target.end_with?('.tex') ? [target] : [target, "#{target}.tex"]
+    roots = [base_expanded, file_dir].uniq
+    roots.product(names).each do |root, name|
+      candidate = File.expand_path(name, root)
+      return candidate if File.file?(candidate) && within_tree?(candidate, base_expanded, real_base)
+    end
+    nil
   end
 
   CONDITIONAL_MACRO = '\IfFileExists'

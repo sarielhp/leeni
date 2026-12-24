@@ -48,5 +48,26 @@ class TestCLIHelp < LeeniTestBase
     refute_includes stdout, '--test'
     refute_includes stdout, '--env-free'
     refute_includes stdout, '--envfree'
+    refute_includes stdout, '--agent'
+    refute_includes stdout, '--copy-subdirs'
+  end
+
+  def test_help_all_covers_every_declared_long_option
+    parser = LatexCLI.build_option_parser({})
+    manual = LaTeXHelpManual.render
+    missing = parser.top.long.keys.reject do |key|
+      base = key.delete_prefix('no-')
+      manual.include?("--#{key}") || manual.include?("--[no-]#{base}")
+    end
+    assert_empty missing, "Options missing from -H manual: #{missing.sort.join(', ')}"
+  end
+
+  def test_readme_relative_doc_links_exist
+    root = File.expand_path('..', __dir__)
+    readme = File.read(File.join(root, 'README.md'))
+    broken = readme.scan(/\]\(([^)#]+)(?:#[^)]*)?\)/).flatten.reject do |target|
+      target.start_with?('http://', 'https://', 'mailto:', '/') || File.exist?(File.expand_path(target, root))
+    end
+    assert_empty broken, "Broken relative links in README.md: #{broken.join(', ')}"
   end
 end

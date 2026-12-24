@@ -45,7 +45,7 @@ module LaTeXConfig
       // regular (--[no-]draft-passes).
       "draft_passes": false,
 
-      // Run makeindex on target when .idx changes (-I / --[no-]index)
+      // Run makeindex on target when .idx changes (--[no-]index)
       "index": false,
 
       // Only update target PDF if extracted text content changed (requires pdftotext)

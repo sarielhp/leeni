@@ -28,7 +28,7 @@ All long options accept either `-` or `--` and allow internal dashes to be omitt
 | `-u`, `--single-pass` | Build | Execute a single LaTeX pass only (no BibTeX or rerun loops). |
 | `-n`, `--passes NUM` | Build | Maximum compilation passes allowed (1-10, default: 5). |
 | `-b`, `--[no-]bib` | Build | Explicitly enable or skip bibliography pass. |
-| `--[no-]draft-passes` | Build | Skip PDF output on passes certain to be followed by another (default: on). |
+| `--[no-]draft-passes` | Build | Skip PDF output on passes certain to be followed by another (default: off). |
 | `--[no-]index` | Build | Run makeindex when `.idx` changes. |
 | `-e`, `--engine ENG` | Build | Compiler engine: `x` (`xelatex`), `l` (`lualatex`), `p` (`pdflatex`). |
 | `--timeout SEC` | Build | Maximum timeout allowed per compiler pass (default: 180s). |
@@ -51,7 +51,7 @@ All long options accept either `-` or `--` and allow internal dashes to be omitt
 | `--trace` | Diagnostics | Print exact external subprocess commands and environment. |
 | `-s`, `--score` | Diagnostics | Quiet mode: print only numeric error/alert/warning counts. |
 | `-cc`, `--compile` | Diagnostics | Strict GNU standard compiler format (`file:line:col: severity: msg`). |
-| `-llm`, `--agent` | Diagnostics | Token-optimized mode for AI agents (zero ANSI, folded warnings, silent on success). |
+| `-llm`, `--llm` | Diagnostics | Token-optimized mode for AI agents (zero ANSI, folded warnings, silent on success). |
 | `--json` | Diagnostics | Output structured compilation and diagnostic results as JSON. |
 | `-z`, `--zip` | Packaging | Create self-contained portable zip archive of paper. |
 | `--sandbox` | Packaging | Rebuild from an isolated copy kept in the cache with `--no-env` and compare the PDFs. |
@@ -254,7 +254,7 @@ Formats diagnostics according to the strict GNU compiler standard (`file:line:co
 l -cc paper.tex
 ```
 
-### `-llm`, `--agent`
+### `-llm`, `--llm`
 Optimized mode for AI coding agents (Claude Code, Cursor, Aider, OpenCode):
 - Guaranteed plaintext (zero ANSI escapes, zero terminal hyperlinks).
 - Completely silent (`exit 0` with 0 bytes stdout/stderr) on clean builds or cached targets.

@@ -117,7 +117,7 @@ Any modifications to compilation logic must honor the following invariants:
    - Stages the bundle into the persistent cache sandbox (`$XDG_CACHE_HOME/leeni/sandboxes/<project>/paper`, shared with `--sandbox` and `--zip-alone`).
    - Compiles with `leeni --no-env` (wiping ambient `TEXINPUTS`, `BIBINPUTS`, `TEXMFHOME`).
    - Compares PDF text layout against the paper's PDF with `pdftotext -layout`, then zips the sandbox.
-6. **Agent & LLM Compilation Profile (`-llm` / `--agent`)**:
+6. **Agent & LLM Compilation Profile (`-llm` / `--llm`)**:
    - Autonomous coding agents must invoke `l -llm [file.tex]`.
    - Guaranteed plaintext: zero ANSI escape codes (`\e[...]`), zero OSC 8 terminal hyperlinks (`\e]8;;`).
    - 100% silent `exit 0` on clean builds and cached up-to-date targets.
@@ -236,7 +236,7 @@ The following developer tools are pre-configured in the environment:
 | **`rubocop`** | `rubocop` (Ruby gem) | **Static analysis & formatting.** Lint and auto-correct Ruby code. |
 | **`ruby-lsp`** | `ruby-lsp` (Ruby gem) | **Shopify Language Server.** Fast symbol navigation, definitions, and code intelligence. |
 | **`repomix`** | `repomix` (in `PATH`) | **Repository context packer.** Generates token-optimized codebase snapshots for LLM prompts. |
-| **`pdftotext`** | `pdftotext` (in `PATH`) | **Poppler PDF text extractor.** Enables text diff verification in `leeni -d`. |
+| **`pdftotext`** | `pdftotext` (in `PATH`) | **Poppler PDF text extractor.** Enables text diff verification in `leeni --update-if-changed`. |
 | **`minitest`** | Ruby gem | **Unit test runner.** Powers `tools/gate` and `test/test_*.rb`. |
 | **`rainbow`** | Ruby gem | **Colorized diagnostics.** ANSI color rendering in terminal output. |
 

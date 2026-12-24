@@ -189,11 +189,11 @@ l --emacs paper.tex
 
 ---
 
-## 6. AI Agent & LLM Mode (`-llm` / `--agent`) and Structured JSON (`--json`)
+## 6. AI Agent & LLM Mode (`-llm` / `--llm`) and Structured JSON (`--json`)
 
 Autonomous AI coding agents (Claude Code, Antigravity, OpenCode, Cursor, Aider) interact with build systems through terminal execution. Standard TeX output wastes tokens, floods context windows with secondary warnings, and breaks regex log parsers with ANSI escapes.
 
-`leeni` provides the dedicated `-llm` (or `--agent`) profile tailored for agent interaction:
+`leeni` provides the dedicated `-llm` (`--llm`) profile tailored for agent interaction:
 
 ```bash
 # Run in token-optimized agent mode

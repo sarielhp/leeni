@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/sarielhp/leeni/actions/workflows/ci.yml"><img src="https://github.com/sarielhp/leeni/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/sarielhp/leeni/releases/latest"><img src="https://img.shields.io/github/v/release/sarielhp/leeni?color=blue&label=release" alt="Release"></a>
-  <a href="https://www.ruby-lang.org"><img src="https://img.shields.io/badge/ruby-%3E%3D%203.0-red.svg" alt="Ruby >= 3.0"></a>
+  <a href="https://www.ruby-lang.org"><img src="https://img.shields.io/badge/ruby-%3E%3D%203.1-red.svg" alt="Ruby >= 3.1"></a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Platform">
   <img src="https://img.shields.io/badge/engines-XeLaTeX%20%7C%20LuaLaTeX%20%7C%20pdfLaTeX-blueviolet.svg" alt="Engines">
   <a href="docs/llm_reference.md"><img src="https://img.shields.io/badge/AI%20Agents-Claude%20%7C%20Cursor%20%7C%20Aider-success.svg" alt="AI Agents"></a>
@@ -90,9 +90,9 @@ with `tools/install`.
 ### Requirements
 
 - **Operating System**: **Linux** (primary target; macOS is supported/functional via Homebrew/MacTeX; Windows is supported natively with TeX Live, see above).
-- **Ruby**: 3.0 or newer.
+- **Ruby**: 3.1 or newer.
 - **TeX Distribution**: TeX Live, MacTeX, or compatible (`xelatex`, `lualatex`, or `pdflatex`).
-- **Optional**: `poppler-utils` (provides `pdftotext` for `-d` / `--update-if-changed` text diffing; `brew install poppler` on macOS).
+- **Optional**: `poppler-utils` (provides `pdftotext` for `--update-if-changed` text diffing; `brew install poppler` on macOS).
 
 ---
 
@@ -172,8 +172,8 @@ When compiling or checking LaTeX documents, always use `l -llm <file>.tex` inste
 For technical guides, configuration options, and advanced features, see:
 
 - **[docs/cli_options.md](docs/cli_options.md)**: Complete command-line options catalog, usage examples, and flag reference.
-- **[docs/diagnostics.md](docs/diagnostics.html)**: The 4-tier diagnostic hierarchy (**Alerts** & **Whatevers** explained), error explanations (`-x`), and threshold tuning.
-- **[docs/errors/README.md](docs/errors/README.md)**: Master catalog of 55 TeX/LaTeX errors with causes, solutions, and reproducers.
+- **[docs/diagnostics.md](docs/diagnostics.md)**: The 4-tier diagnostic hierarchy (**Alerts** & **Whatevers** explained), error explanations (`-x`), and threshold tuning.
+- **[docs/errors/README.md](docs/errors/README.md)**: Master catalog of 80 TeX/LaTeX errors with causes, solutions, and reproducers.
 - **[docs/gallery.md](docs/gallery.md)**: Side-by-side diagnostic gallery comparing standard LaTeX/latexmk against leeni on real errors.
 - **[docs/configuration.md](docs/configuration.md)**: Project configuration (`.l.jsonc`), global settings, and theme customization.
 - **Editor Integrations**: [Visual Studio Code](docs/vscode.md) • [GNU Emacs / AUCTeX](docs/emacs.md) • [Vi / Vim / Neovim](docs/vim.md).

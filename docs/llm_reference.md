@@ -42,7 +42,7 @@ l --json paper.tex
 
 | Flag | Long Form | Value Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `-llm` | `--agent` | flag | `false` | **Primary agent profile**: Pure plaintext, folded warnings, silent on clean success. |
+| `-llm` | `--llm` | flag | `false` | **Primary agent profile**: Pure plaintext, folded warnings, silent on clean success. |
 | `--json` | *(none)* | flag | `false` | Emit structured JSON result payload on stdout. |
 | `-f` | `--force` | flag | `false` | Force initial LaTeX run unconditionally (bypasses build cache). |
 | *(none)* | `--force-file` | flag | `false` | Force using specified file even if it matches `exclude_main_tex`. |

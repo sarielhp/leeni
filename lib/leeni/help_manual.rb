@@ -17,6 +17,7 @@ module LaTeXHelpManual
       packaging_options_section,
       arxiv_options_section,
       environment_options_section,
+      config_options_section,
       general_options_section
     ]
     sections.join("\n\n")
@@ -131,6 +132,17 @@ module LaTeXHelpManual
       '      Example:',
       '        l --junk-dir junk',
       '',
+      '  --no-export',
+      '      Leave the working tree untouched: outputs (.pdf, .bbl, .synctex.gz) stay in the',
+      '      build directory rather than being copied into the paper directory.',
+      '      Example:',
+      '        l --no-export paper.tex',
+      '',
+      '  --[no-]mirror-subdirs',
+      '      Mirror project subdirectories into the build directory (default: false).',
+      '      Example:',
+      '        l --mirror-subdirs paper.tex',
+      '',
       '  --update-if-changed',
       '      Only replace target PDF if extracted text content changed, preventing external',
       '      PDF viewers from reloading on visually identical rebuilds.',
@@ -189,6 +201,11 @@ module LaTeXHelpManual
       '      Example:',
       '        l -a paper.tex',
       '',
+      '  --[no-]badges',
+      '      Display visual severity badges/emojis for diagnostics (default: on).',
+      '      Example:',
+      '        l --no-badges paper.tex',
+      '',
       '  -W, --werror',
       '      Treat compilation warnings as fatal errors; exits with status 1 if any warning occurs.',
       '      Example:',
@@ -233,7 +250,12 @@ module LaTeXHelpManual
       '  --whatever-pt PT',
       '      Overfull \\hbox threshold in points to demote a warning to a Whatever (default: 2.5 pt).',
       '      Example:',
-      '        l --whatever-pt 1.0 paper.tex'
+      '        l --whatever-pt 1.0 paper.tex',
+      '',
+      '  --context NUM',
+      '      Show NUM lines of surrounding source context for each diagnostic (default: 0).',
+      '      Example:',
+      '        l --context 3 paper.tex'
     ].join("\n")
   end
 
@@ -442,6 +464,26 @@ module LaTeXHelpManual
       '        l -cc paper.tex',
       '        l --compile paper.tex',
       '',
+      '  -llm, --llm',
+      '      Format diagnostics for LLMs and AI coding agents: plaintext, folded warnings,',
+      '      and silent exit 0 on clean builds or up-to-date targets.',
+      '      Example:',
+      '        l -llm paper.tex',
+      '',
+      '  --json',
+      '      Output structured compilation and diagnostic results as JSON on stdout.',
+      '      Example:',
+      '        l --json paper.tex',
+      '',
+      '  --vscode-lw',
+      '      Format diagnostics and output lines for the VS Code LaTeX Workshop extension.',
+      '      Example:',
+      '        l --vscode-lw paper.tex'
+    ].join("\n")
+  end
+
+  def self.config_options_section
+    [
       '  --set-main-file FILE',
       '      Set the main LaTeX document in the local .l.jsonc configuration file and exit.',
       '      Example:',
@@ -463,11 +505,12 @@ module LaTeXHelpManual
       '  --config-save',
       '      Save specified CLI option choices directly into the configuration file',
       '      (default: local .l.jsonc, or global config with --global). Saves the options given:',
-      '      -e, -n, -I, -T, -r, -W, --trace, --emacs, --final, --tag-on/--tag-off,',
-      '      --[no-]relatex-synctex, --[no-]xelatex-preview, --[no-]draft-passes,',
-      '      --update-if-changed, --[no-]color, --[no-]link, --[no-]lock, --alert-hbox,',
-      '      --whatever-pt, --[no-]mirror-subdirs, --junk-dir, --[no-]styles-inject, --theme,',
-      '      --help-style, --set-main-file. --config-unset KEY removes one again.',
+      '      -e, -n, -b, --[no-]index, --timeout, --context, -T, -r, -W, --trace, --emacs,',
+      '      --final, --tag-on/--tag-off, --[no-]relatex-synctex, --[no-]xelatex-preview,',
+      '      --[no-]draft-passes, --update-if-changed, --[no-]color, --[no-]link, --[no-]lock,',
+      '      --alert-hbox, --whatever-pt, --[no-]mirror-subdirs, --junk-dir,',
+      '      --[no-]styles-inject, --theme, --help-style, --set-main-file. --config-unset KEY',
+      '      removes one again.',
       '      Example:',
       '        l --tag-on --config-save',
       '        l --index --config-save',

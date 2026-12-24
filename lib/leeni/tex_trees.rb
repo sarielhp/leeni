@@ -61,11 +61,8 @@ module LeeniTexTrees
   end
 
   def write_cache(kpsewhich, cnf_files, found)
-    FileUtils.mkdir_p(File.dirname(cache_file))
     data = { 'kpsewhich' => kpsewhich, 'stamps' => stamps([kpsewhich, *cnf_files]), 'trees' => found }
-    tmp = "#{cache_file}.#{Process.pid}.tmp"
-    File.binwrite(tmp, JSON.generate(data))
-    File.rename(tmp, cache_file)
+    LeeniPlatform.atomic_write(cache_file, JSON.generate(data))
   rescue SystemCallError
     nil
   end

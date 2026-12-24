@@ -46,7 +46,7 @@ module LatexBibChecks
   end
 
   def self.kpsewhich(file)
-    out, status = Open3.capture2('kpsewhich', '-format=bib', file)
+    out, status = Open3.capture2('kpsewhich', '-format=bib', '--', file)
     path = out.strip
     status.success? && File.file?(path) ? path : nil
   rescue SystemCallError
@@ -143,7 +143,7 @@ module LatexBibChecks
   end
 
   def self.write_cache(path, files)
-    File.binwrite(path, JSON.generate({ 'format' => CACHE_FORMAT, 'files' => files }))
+    LeeniPlatform.atomic_write(path, JSON.generate({ 'format' => CACHE_FORMAT, 'files' => files }))
   rescue SystemCallError
     nil
   end

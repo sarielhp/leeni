@@ -40,13 +40,9 @@ module LeeniProjectRecord
 
   # Write-then-rename, so a reader never sees a half-written record.
   def write(build_dir, record)
-    FileUtils.mkdir_p(build_dir)
-    tmp = "#{path(build_dir)}.#{Process.pid}.tmp"
-    File.binwrite(tmp, JSON.pretty_generate(record))
-    File.rename(tmp, path(build_dir))
+    LeeniPlatform.atomic_write(path(build_dir), JSON.pretty_generate(record))
     record
   rescue SystemCallError
-    FileUtils.rm_f(tmp) if tmp
     nil
   end
 

@@ -534,7 +534,7 @@ class LatexBuilder
     idx_file = File.join(@junk_dir, "#{@bfilename}.idx")
     state['idx_sha'] = Digest::SHA256.file(idx_file).hexdigest if File.file?(idx_file)
 
-    File.binwrite(File.join(@junk_dir, '.build_state.json'), JSON.generate(state))
+    LeeniPlatform.atomic_write(File.join(@junk_dir, '.build_state.json'), JSON.generate(state))
   rescue StandardError => e
     warn "Warning: Could not save build state: #{e.message}" if @options[:verbose]
   end
@@ -738,7 +738,7 @@ class LatexBuilder
   end
 
   def trace_or_capture_pdftotext(path)
-    cmd = ['pdftotext', '-layout', path, '-']
+    cmd = ['pdftotext', '-layout', LeeniPlatform.safe_arg_path(path), '-']
     trace_command(ENV.to_h, cmd) if @options[:trace]
     out, status = Open3.capture2e(*cmd)
     trace_status(status) if @options[:trace]
@@ -746,11 +746,7 @@ class LatexBuilder
   end
 
   def atomic_copy(src, dst)
-    tmp = "#{dst}.tmp.#{Process.pid}"
-    FileUtils.cp(src, tmp, preserve: true)
-    File.rename(tmp, dst)
-  ensure
-    FileUtils.rm_f(tmp) if tmp && File.exist?(tmp)
+    LeeniPlatform.atomic_copy(src, dst)
   end
 
   public :capture_pass_output, :update_target_file, :compute_aux_hash,

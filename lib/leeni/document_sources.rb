@@ -62,9 +62,13 @@ class LeeniDocumentSources
   # The project's own inputs, relative to the project root; files in the build
   # directory are generated, not sources.
   def project_files
+    real_root = real(@root)
     @inputs.filter_map do |abs|
       next if abs == @junk_abs || abs.start_with?("#{@junk_abs}/")
       next unless abs.start_with?("#{@root}/") && File.file?(abs)
+
+      real_abs = real(abs)
+      next unless real_abs.start_with?("#{real_root}/")
 
       rel = abs.delete_prefix("#{@root}/")
       rel unless rel.empty? || rel.start_with?('junk/', '.junk/')

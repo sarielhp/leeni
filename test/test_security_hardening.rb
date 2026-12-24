@@ -1,0 +1,151 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative 'test_env'
+require_relative 'leeni_test_support'
+require 'fileutils'
+require 'tmpdir'
+
+# Regression tests for Commit 4 security hardening: TeX filename injection,
+# aux seeding bounds, terminal escape sanitization, revtex4 confinement,
+# and symlink confinement in packaging/sources/report/metadata/relatex.
+class TestSecurityHardening < LeeniTestBase
+  def setup
+    super
+    @dir = Dir.mktmpdir('leeni-sec-')
+    @outside = Dir.mktmpdir('leeni-sec-out-')
+    @secret = File.join(@outside, 'secret.txt')
+    File.write(@secret, "TOP-SECRET\n")
+  end
+
+  def teardown
+    FileUtils.rm_rf(@dir) if @dir
+    FileUtils.rm_rf(@outside) if @outside
+    super
+  end
+
+  def test_build_latex_pass_cmd_uses_detokenize_and_rejects_unsafe_filenames
+    Dir.chdir(@dir) do
+      File.write('paper.tex', "\\documentclass{article}\\begin{document}ok\\end{document}\n")
+      builder = legacy_builder('paper.tex', { engine: 'pdflatex' })
+      builder.send(:setup_environment)
+      cmd = builder.send(:build_latex_pass_cmd)
+      assert_includes cmd, '-jobname=paper'
+      assert_match(/\\detokenize\{paper\.tex\}/, cmd.last)
+
+      bad_name = 'evil"}\immediate\write18{id}.tex'
+      File.write(bad_name, "\\documentclass{article}\\begin{document}x\\end{document}\n")
+      bad_builder = legacy_builder(bad_name, { engine: 'pdflatex' })
+      bad_builder.send(:setup_environment)
+      assert_raises(ArgumentError) { bad_builder.send(:build_latex_pass_cmd) }
+    end
+  end
+
+  def test_seed_missing_aux_caps_count_and_rejects_backslashes_and_symlinks
+    Dir.chdir(@dir) do
+      File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
+      builder = legacy_builder('paper.tex', { engine: 'pdflatex' })
+      junk = builder.instance_variable_get(:@junk_dir)
+      FileUtils.mkdir_p(junk)
+      File.symlink(@secret, File.join(junk, 'sym.aux'))
+
+      refute builder.send(:seed_missing_aux, "! LaTeX Error: File `sym.aux' not found.\n")
+      refute builder.send(:seed_missing_aux, "! LaTeX Error: File `a\\b.aux' not found.\n")
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+
+      seeded_count = 0
+      (1..25).each do |i|
+        seeded_count += 1 if builder.send(:seed_missing_aux, "! LaTeX Error: File `ch#{i}.aux' not found.\n")
+      end
+      assert_equal LatexBuildRuntime::MAX_SEEDED_AUX, seeded_count
+    end
+  end
+
+  def test_terminal_sanitization_strips_osc8_and_csi_injections
+    evil = "hello \e]8;;https://evil.example/\e\\click\e]8;;\e\\ \e[31mred\e[0m\r\n"
+    cleaned = LaTeXUtils.sanitize_terminal_text(evil)
+    refute_includes cleaned, "\e]8;;"
+    refute_includes cleaned, "\e["
+    assert_includes cleaned, 'hello'
+    assert_includes cleaned, 'click'
+
+    Dir.chdir(@dir) do
+      File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
+      diag = legacy_builder('paper.tex', { color: true, link: true })
+      safe_link = diag.send(:format_terminal_link, 'paper.tex', '1', "bad\e]8;;https://evil.example/\e\\")
+      refute_includes safe_link, 'https://evil.example/'
+
+      highlighted = diag.send(:highlight_line_numbers, "line 1 \e]8;;https://evil.example/\e\\x\e]8;;\e\\", :red)
+      refute_includes highlighted, 'https://evil.example/'
+    end
+  end
+
+  def test_revtex4_files_used_by_fls_rejects_non_revtex_files
+    tree = File.join(@dir, 'texmf')
+    revtex_dir = File.join(tree, 'tex', 'latex', 'revtex4')
+    other_dir = File.join(tree, 'tex', 'latex', 'other')
+    FileUtils.mkdir_p([revtex_dir, other_dir])
+    ok_cls = File.join(revtex_dir, 'revtex4-2.cls')
+    bad_txt = File.join(revtex_dir, 'notes.txt')
+    bad_other = File.join(other_dir, 'evil.sty')
+    File.write(ok_cls, '')
+    File.write(bad_txt, '')
+    File.write(bad_other, '')
+
+    fls = File.join(@dir, 'paper.fls')
+    File.write(fls, "INPUT #{ok_cls}\nINPUT #{bad_txt}\nINPUT #{bad_other}\n")
+
+    found = LaTeXCompatibility.files_used_by_fls(fls, { revtex4: { 'texmf_dirs' => [tree] } })
+    assert_equal [File.realpath(ok_cls)], found
+  end
+
+  def test_packaging_and_source_helpers_refuse_escaping_symlinks
+    Dir.chdir(@dir) do
+      FileUtils.mkdir_p('figs')
+      File.write('figs/ok.pdf', '%PDF-1.4')
+      File.symlink(@secret, 'figs/leak.pdf')
+      File.symlink(@secret, 'leak.sty')
+
+      stage = File.join(@dir, 'stage')
+      FileUtils.mkdir_p(stage)
+      LaTeXPackagingShared.copy_preserving_path('figs', stage, recursive: true)
+      assert File.file?(File.join(stage, 'figs', 'ok.pdf'))
+      refute File.exist?(File.join(stage, 'figs', 'leak.pdf'))
+
+      junk = File.join(@dir, 'junk')
+      FileUtils.mkdir_p(junk)
+      fls = File.join(junk, 'paper.fls')
+      File.write(fls, "INPUT ./paper.tex\nINPUT ./leak.sty\nINPUT ../../etc/passwd.sty\n")
+      File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
+
+      files = LeeniDocumentSources.load(fls, junk_dir: junk).project_files
+      assert_includes files, 'paper.tex'
+      refute_includes files, 'leak.sty'
+
+      builder = legacy_builder('paper.tex', { engine: 'pdflatex' })
+      builder.instance_variable_set(:@junk_dir, junk)
+      arxiv = LatexArxivPackager.new(builder, {})
+      style_stage = File.join(@dir, 'style_stage')
+      FileUtils.mkdir_p(style_stage)
+      arxiv.send(:stage_local_styles, style_stage)
+      refute File.exist?(File.join(style_stage, 'leak.sty'))
+    end
+  end
+
+  def test_meta_extractor_and_relatex_refuse_symlink_outputs
+    Dir.chdir(@dir) do
+      meta_link = File.join(@dir, 'paper_meta.txt')
+      File.symlink(@secret, meta_link)
+      _, meta_err = capture_io { refute LaTeXMetaExtractor.write_meta_file(meta_link, 'overwritten') }
+      assert_includes meta_err, 'symlink'
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+
+      junk = File.join(@dir, 'junk')
+      FileUtils.mkdir_p(junk)
+      File.symlink(@secret, LeeniRelatexSynctex.log_path(junk))
+      _, err = capture_io { assert_nil LeeniRelatexSynctex.spawn({}, junk, 'paper.tex') }
+      assert_includes err, 'symlink'
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+    end
+  end
+end

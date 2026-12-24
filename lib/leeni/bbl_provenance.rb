@@ -39,7 +39,7 @@ module LeeniBblProvenance
     local = File.expand_path(name, dir)
     return local if File.file?(local)
 
-    out, status = Open3.capture2(env, 'kpsewhich', name, chdir: dir)
+    out, status = Open3.capture2(env, 'kpsewhich', '--', name, chdir: dir)
     path = out.lines.first.to_s.strip
     status.success? && !path.empty? ? File.expand_path(path, dir) : nil
   rescue SystemCallError
@@ -53,7 +53,7 @@ module LeeniBblProvenance
     return FileUtils.rm_f(file) if inputs.empty?
 
     data = { 'bbl' => sha(bbl), 'inputs' => inputs.uniq.to_h { |path| [path, sha(path)] } }
-    File.binwrite(file, JSON.generate(data))
+    LeeniPlatform.atomic_write(file, JSON.generate(data))
   end
 
   # nil when there is no record for this exact .bbl (none written, or the

@@ -332,10 +332,26 @@ module LaTeXUtils
   end
 
   def self.clean_log(text)
-    filtered = text.gsub(
+    sanitized = sanitize_terminal_text(text)
+    filtered = sanitized.gsub(
       /(?:kpathsea: Running mktex\S+|mktex\S+: Running mf).*?(?:failed to make \S+|Transcript written on mfput\.log\.)\n?/m, ''
     )
     LaTeXLogPromoter.promote(unwrap_log_lines(filtered))
+  end
+
+  # Strips terminal escape sequences (OSC, CSI, DCS, APC, single ESC) and C0/C1
+  # control characters so untrusted TeX logs, source lines, and filenames cannot
+  # inject clickable OSC 8 links, OSC 52 clipboard writes, or CSI overrides.
+  def self.sanitize_terminal_text(str, single_line: false)
+    s = str.to_s.dup
+    s.gsub!(/\e\][^\a\e]*(?:\a|\e\\)/, '')
+    s.gsub!(%r{\e\[[0-?]*[ -/]*[@-~]}, '')
+    s.gsub!(/\e[PX^_].*?(?:\e\\|\z)/m, '')
+    s.gsub!(/\e[@-Z\\-_]/, '')
+    s.gsub!(/[\u0080-\u009f]/, '')
+    pattern = single_line ? /[\x00-\x1f\x7f]/ : /[\x00-\x08\x0b-\x1f\x7f]/
+    s.gsub!(pattern, '')
+    s
   end
 
   def self.unwrap_log_lines(text, wrap_col = 79)

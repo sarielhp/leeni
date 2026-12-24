@@ -409,7 +409,7 @@ module LaTeXMetaExtractor
 
   def self.extract_page_count(pdf_path, log_path)
     if pdf_path && File.file?(pdf_path) && LaTeXUtils.command_available?('pdfinfo')
-      out, _err, status = Open3.capture3('pdfinfo', pdf_path)
+      out, _err, status = Open3.capture3('pdfinfo', LeeniPlatform.safe_arg_path(pdf_path))
       return Regexp.last_match(1).to_i if status.success? && out =~ /^Pages:\s*(\d+)/
     end
 
@@ -473,6 +473,11 @@ module LaTeXMetaExtractor
   end
 
   def self.write_meta_file(filename, meta_txt)
-    File.binwrite(filename, meta_txt)
+    if File.symlink?(filename)
+      warn "leeni: refusing to overwrite symlinked metadata file: #{filename}"
+      return false
+    end
+    LeeniPlatform.atomic_write(filename, meta_txt)
+    true
   end
 end

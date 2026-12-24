@@ -71,8 +71,8 @@ module LeeniReport
     base = [Leeni::EXECUTABLE, '-f', '--no-lock']
     base += ['--engine', options[:engine]] if options[:engine]
     base += ['--junk-dir', options[:junk_dir]] if options[:junk_dir]
-    text, text_status = Open3.capture2e(*base, '--no-color', target)
-    json, json_status = Open3.capture2e(*base, '--json', target)
+    text, text_status = Open3.capture2e(*base, '--no-color', '--', target)
+    json, json_status = Open3.capture2e(*base, '--json', '--', target)
     { text: text, text_status: text_status.exitstatus, json: json, json_status: json_status.exitstatus }
   end
 
@@ -99,21 +99,36 @@ module LeeniReport
 
   # Project-local inputs recorded by -recorder, relative to the project root.
   def project_inputs(build_dir, target)
-    root = File.expand_path('.')
+    root = File.realpath('.')
+    build_abs = File.expand_path(build_dir)
     fls = File.join(build_dir, "#{File.basename(target, '.tex')}.fls")
-    rels = [target]
+    rels = []
+    safe_target = confined_rel_path(target, root)
+    rels << safe_target if safe_target
     if File.file?(fls)
-      File.foreach(fls) do |line|
+      LaTeXUtils.safe_read(fls).each_line do |line|
         next unless line.start_with?('INPUT ')
 
-        abs = File.expand_path(line.sub(/\AINPUT\s+/, '').strip)
-        next unless abs.start_with?("#{root}/") && File.file?(abs)
-        next if abs.start_with?("#{File.expand_path(build_dir)}/")
+        raw = line.sub(/\AINPUT\s+/, '').strip
+        abs = File.expand_path(raw)
+        next if abs.start_with?("#{build_abs}/")
 
-        rels << abs.delete_prefix("#{root}/")
+        rel = confined_rel_path(abs, root)
+        rels << rel if rel
       end
     end
     rels.uniq
+  end
+
+  def confined_rel_path(path, real_root)
+    return nil unless File.file?(path)
+
+    real = File.realpath(path)
+    return nil unless LeeniPlatform.inside?(real, real_root)
+
+    real.delete_prefix("#{real_root}/")
+  rescue SystemCallError
+    nil
   end
 
   def copy_sources(build_dir, target, dest)

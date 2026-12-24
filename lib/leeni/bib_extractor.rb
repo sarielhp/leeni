@@ -112,7 +112,8 @@ class LaTeXBibExtractor
 
     env = build_bibinputs_env
     bcf_base = File.join(junk_dir, @bfilename)
-    cmd = ['biber', '--output-format=bibtex', '-O', stage_file, bcf_base]
+    cmd = ['biber', '--output-format=bibtex', '-O', LeeniPlatform.safe_arg_path(stage_file),
+           LeeniPlatform.safe_arg_path(bcf_base)]
     out, stat = Open3.capture2e(env, *cmd)
 
     unless stat.success? && File.file?(stage_file) && File.size(stage_file).positive?

@@ -69,11 +69,15 @@ module LeeniRelatexSynctex
   # The log's first line is the command, so --synctex-status can tell the mode.
   def spawn(env, junk_dir, main_file, replace_pdf: false, tag_off: true)
     pdf = "#{File.basename(main_file, '.*')}.pdf"
-    command = ['nice', '-n', '19', COMMAND, 'synctex', '.', '--main', main_file, '--for', pdf]
+    log = log_path(junk_dir)
+    raise Errno::ELOOP, "Refusing to write relatex log through symlink: #{log}" if File.symlink?(log)
+
+    command = ['nice', '-n', '19', COMMAND, 'synctex', '.', '--main', LeeniPlatform.safe_arg_path(main_file),
+               '--for', LeeniPlatform.safe_arg_path(pdf)]
     command << '--replace-pdf' if replace_pdf
     command << '--tag-off' if tag_off
-    File.binwrite(log_path(junk_dir), "#{LOG_HEADER}#{command.join(' ')}\n")
-    pid = Process.spawn(env, *command, in: File::NULL, out: [log_path(junk_dir), 'a'], err: %i[child out],
+    File.binwrite(log, "#{LOG_HEADER}#{command.join(' ')}\n")
+    pid = Process.spawn(env, *command, in: File::NULL, out: [log, 'a'], err: %i[child out],
                                        pgroup: true)
     Process.detach(pid)
     record(junk_dir, pid)
@@ -83,7 +87,7 @@ module LeeniRelatexSynctex
   end
 
   def record(junk_dir, pid)
-    File.binwrite(pid_path(junk_dir), "#{pid}\n")
+    LeeniPlatform.atomic_write(pid_path(junk_dir), "#{pid}\n")
     pid
   rescue SystemCallError
     pid

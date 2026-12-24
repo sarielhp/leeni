@@ -38,9 +38,9 @@ module LatexIndexPass
     return false unless File.file?(idx_file)
 
     idx_hash = Digest::SHA256.file(idx_file).hexdigest
-    cmd = ['makeindex', '-q', "#{@bfilename}.idx"]
+    cmd = ['makeindex', '-q', LeeniPlatform.safe_arg_path("#{@bfilename}.idx")]
     out, status = Dir.chdir(@junk_dir) { capture_pass_output(cmd) }
-    File.binwrite(File.join(@junk_dir, "#{@bfilename}.ilg"), out) unless out.empty?
+    LeeniPlatform.atomic_write(File.join(@junk_dir, "#{@bfilename}.ilg"), out) unless out.empty?
 
     if @options[:time]
       t1 = Process.clock_gettime(Process::CLOCK_MONOTONIC)

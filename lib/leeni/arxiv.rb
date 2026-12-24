@@ -197,19 +197,22 @@ class LatexArxivPackager
     return unless File.file?(fls_path)
 
     fls_content = LaTeXUtils.safe_read(fls_path)
-    cwd = Dir.pwd
+    real_cwd = File.realpath(Dir.pwd)
     fls_content.each_line do |line|
       next unless line =~ /^INPUT\s+(\S+)/
 
       p = LaTeXPackagingShared.project_twin(Regexp.last_match(1), junk_dir, %w[.sty .cls .def])
       next if p.include?('/usr/share/texlive') || p.include?('texmf-dist')
       next unless p =~ /\.(sty|cls|def)$/i
+      next unless File.file?(p)
 
-      exp = File.expand_path(p)
-      if (LeeniPlatform.inside?(exp, cwd) || exp == cwd || !LeeniPlatform.absolute_path?(p)) && File.file?(p)
-        FileUtils.cp(p, File.join(stage_dir, File.basename(p)))
-      end
+      real_p = File.realpath(p)
+      next unless real_p == real_cwd || LeeniPlatform.inside?(real_p, real_cwd)
+
+      FileUtils.cp(real_p, File.join(stage_dir, File.basename(p)))
     end
+  rescue SystemCallError
+    nil
   end
 
   def stage_biblatex_shield(stage_dir)
@@ -312,7 +315,7 @@ class LatexArxivPackager
     end
 
     LeeniTmp.mktmpdir('arxiv-verify') do |tmpdir|
-      unzip_out, unzip_stat = Open3.capture2e('unzip', '-q', zip_abs, '-d', tmpdir)
+      unzip_out, unzip_stat = Open3.capture2e('unzip', '-q', LeeniPlatform.safe_arg_path(zip_abs), '-d', tmpdir)
       unless unzip_stat.success?
         warn Rainbow("[FAIL] Failed to extract #{zip_filename}: #{unzip_out}").red.bright
         return false
@@ -327,7 +330,7 @@ class LatexArxivPackager
     script_bin = LEENI_EXECUTABLE
     cmd = [ruby_bin, script_bin, '--no-env', '--engine', @builder.engine_name]
     cmd += ['--timeout', @options[:timeout].to_s] if @options[:timeout]
-    cmd << @filename
+    cmd << '--' << @filename
     compile_out, compile_stat = Open3.capture2e(sandbox_environment(tmpdir), *cmd, chdir: tmpdir)
     new_pdf = File.join(tmpdir, "#{@bfilename}.pdf")
 
@@ -375,8 +378,8 @@ class LatexArxivPackager
       return false
     end
 
-    original_text, original_err, original_status = Open3.capture3('pdftotext', '-layout', reference_pdf, '-')
-    rebuilt_text, rebuilt_err, rebuilt_status = Open3.capture3('pdftotext', '-layout', rebuilt_pdf, '-')
+    original_text, original_err, original_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(reference_pdf), '-')
+    rebuilt_text, rebuilt_err, rebuilt_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(rebuilt_pdf), '-')
     unless original_status.success? && rebuilt_status.success?
       warn Rainbow('[FAIL] arXiv verification could not extract PDF text with pdftotext.').red.bright
       warn original_err unless original_status.success? || original_err.empty?
@@ -425,7 +428,8 @@ class LatexArxivPackager
       return false
     end
 
-    first_page, error, status = Open3.capture3('pdftotext', '-f', '1', '-l', '1', '-layout', rebuilt_pdf, '-')
+    first_page, error, status = Open3.capture3('pdftotext', '-f', '1', '-l', '1', '-layout',
+                                               LeeniPlatform.safe_arg_path(rebuilt_pdf), '-')
     unless status.success?
       warn Rainbow('[FAIL] arXiv verification could not extract the rebuilt PDF first page for author verification.').red.bright
       warn error unless error.to_s.empty?
@@ -535,7 +539,7 @@ class LatexArxivPackager
   def render_arxiv_pdf_pages(pdf, directory)
     FileUtils.mkdir_p(directory)
     prefix = File.join(directory, 'page')
-    output, status = Open3.capture2e('pdftoppm', '-r', '150', pdf, prefix)
+    output, status = Open3.capture2e('pdftoppm', '-r', '150', LeeniPlatform.safe_arg_path(pdf), prefix)
     unless status.success?
       detail = output.to_s.strip
       detail = ": #{detail}" unless detail.empty?
@@ -560,7 +564,7 @@ class LatexArxivPackager
   def count_zip_entries(zip_filename)
     return 0 unless LaTeXUtils.command_available?('unzip')
 
-    out, stat = Open3.capture2('unzip', '-l', zip_filename)
+    out, stat = Open3.capture2('unzip', '-l', LeeniPlatform.safe_arg_path(zip_filename))
     return 0 unless stat.success?
 
     lines = out.lines[3..-3] || []

@@ -45,7 +45,23 @@ module LaTeXPackagingShared
 
     dest = File.join(dest_root, rel_path)
     FileUtils.mkdir_p(File.dirname(dest))
-    recursive ? FileUtils.cp_r(src, dest) : FileUtils.cp(src, dest)
+    recursive ? copy_tree_confined(src, dest, real_cwd) : FileUtils.cp(src, dest)
+  end
+
+  # Recursively copies `src` to `dest`, verifying every nested entry's realpath
+  # stays inside `real_cwd` so symlinks inside a bundled directory cannot leak
+  # host files into a zip archive.
+  def copy_tree_confined(src, dest, real_cwd)
+    return FileUtils.cp(src, dest) unless File.directory?(src)
+
+    FileUtils.mkdir_p(dest)
+    Dir.children(src).sort.each do |entry|
+      child = File.join(src, entry)
+      real_child = realpath_or(child, nil)
+      next unless real_child && (real_child == real_cwd || LeeniPlatform.inside?(real_child, real_cwd))
+
+      copy_tree_confined(child, File.join(dest, entry), real_cwd)
+    end
   end
 
   # The bibliography pass copies styles/ into the build directory, and TeX

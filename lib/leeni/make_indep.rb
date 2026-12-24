@@ -387,7 +387,7 @@ class LatexIndependizer
     style = aux_text[/\\bibstyle\{([^}]+)\}/, 1]&.strip
     return if style.nil? || style.include?('/') || File.file?("#{style}.bst")
 
-    out, status = Open3.capture2e('kpsewhich', "#{style}.bst")
+    out, status = Open3.capture2e('kpsewhich', '--', "#{style}.bst")
     path = out.strip
     return unless status.success? && File.file?(path) && !system_file?(path)
 
@@ -510,7 +510,7 @@ class LatexIndependizer
     LeeniTmp.mktmpdir('indep-diff') do |dir|
       updated = File.join(dir, File.basename(rel))
       File.binwrite(updated, content)
-      Open3.capture2e('diff', '-u', '--label', "#{rel} (now)", '--label', "#{rel} (after -I)", rel, updated).first
+      Open3.capture2e('diff', '-u', '--label', "#{rel} (now)", '--label', "#{rel} (after -I)", '--', rel, updated).first
     end
   end
 

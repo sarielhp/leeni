@@ -21,7 +21,7 @@ module LaTeXPdfChecks
   def self.page_sizes(pdf_path)
     return nil unless pdf_path && File.file?(pdf_path) && LaTeXUtils.command_available?('pdfinfo')
 
-    out, status = Open3.capture2e('pdfinfo', '-f', '1', '-l', '100000', pdf_path)
+    out, status = Open3.capture2e('pdfinfo', '-f', '1', '-l', '100000', LeeniPlatform.safe_arg_path(pdf_path))
     return nil unless status.success?
 
     mixed_page_sizes(out)
@@ -69,7 +69,7 @@ module LaTeXPdfChecks
   def self.pdf_page_count(pdf_path)
     return 1 unless LaTeXUtils.command_available?('pdfinfo') && File.file?(pdf_path)
 
-    out, status = Open3.capture2e('pdfinfo', pdf_path)
+    out, status = Open3.capture2e('pdfinfo', LeeniPlatform.safe_arg_path(pdf_path))
     return 1 unless status.success?
 
     out =~ /Pages:\s+(\d+)/ ? Regexp.last_match(1).to_i : 1
@@ -80,7 +80,7 @@ module LaTeXPdfChecks
   def self.check_type3_fonts(pdf_path)
     return nil unless LaTeXUtils.command_available?('pdffonts') && File.file?(pdf_path) && File.size(pdf_path).positive?
 
-    stdout, status = Open3.capture2e('pdffonts', pdf_path)
+    stdout, status = Open3.capture2e('pdffonts', LeeniPlatform.safe_arg_path(pdf_path))
     return nil unless status.success? && stdout.include?('Type 3')
 
     names = extract_type3_font_names(stdout)
@@ -145,7 +145,7 @@ module LaTeXPdfChecks
   end
 
   def self.decoded_pdf_object(pdf_path, path)
-    output, error, status = Open3.capture3('mutool', 'show', pdf_path, path)
+    output, error, status = Open3.capture3('mutool', 'show', LeeniPlatform.safe_arg_path(pdf_path), path)
     return output.b if status.success? && error.empty?
 
     nil # Repair warnings or failed decoding cannot establish vector glyphs.
@@ -183,7 +183,7 @@ module LaTeXPdfChecks
 
     pages = []
     (1..total_pages).each do |p|
-      out, status = Open3.capture2e('pdffonts', '-f', p.to_s, '-l', p.to_s, pdf_path)
+      out, status = Open3.capture2e('pdffonts', '-f', p.to_s, '-l', p.to_s, LeeniPlatform.safe_arg_path(pdf_path))
       pages << p if status.success? && out.include?('Type 3')
     end
     pages

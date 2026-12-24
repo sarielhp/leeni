@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require 'uri'
+require_relative 'utils'
 
 module LaTeXCompileFormat
   module_function
@@ -27,8 +28,9 @@ module LaTeXCompileFormat
     active_line = line&.to_i&.positive? ? line.to_i : 1
     active_col = col&.to_i&.positive? ? col.to_i : nil
 
+    safe_file = LaTeXUtils.sanitize_terminal_text(file.to_s, single_line: true)
     loc_str = active_col ? "#{active_line}:#{active_col}" : active_line.to_s
-    raw_loc = "#{file}:#{loc_str}:"
+    raw_loc = "#{safe_file}:#{loc_str}:"
 
     if link
       loc_text = color ? Rainbow(raw_loc).cyan.bold.to_s : raw_loc
@@ -36,7 +38,7 @@ module LaTeXCompileFormat
       uri = "file://#{abs_path}##{loc_str}"
       "\e]8;;#{uri}\e\\#{loc_text}\e]8;;\e\\"
     elsif color
-      file_str = Rainbow(file.to_s).bold.to_s
+      file_str = Rainbow(safe_file).bold.to_s
       coords_str = Rainbow(loc_str).cyan.bright.to_s
       "#{file_str}:#{coords_str}:"
     else

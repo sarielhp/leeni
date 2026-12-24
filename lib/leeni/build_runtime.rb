@@ -30,6 +30,9 @@ module LatexBuildRuntime
 
   # biblatex refusing a BibTeX .bbl.
   # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
+  MAX_SEEDED_AUX = 16
+  UNSAFE_TEX_FILENAME = /[{}\\%"\x00-\x1f]/
+  # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
   BROKEN_PIPE_EXIT = /^\S+: fwrite: Broken pipe\s*$/
   BBL_NOT_FROM_BIBLATEX = /File '[^']+\.bbl' not created by biblatex/
 
@@ -98,7 +101,7 @@ module LatexBuildRuntime
     @engine_name = preview_engine(resolve_engine)
     LaTeXUtils.check_program(@engine_name)
     @latex_flags = %w[-interaction=nonstopmode -synctex=1 -no-mktex=tfm -recorder] +
-                   ["-output-directory=#{@junk_dir}", '-file-line-error']
+                   ["-jobname=#{@bfilename}", "-output-directory=#{@junk_dir}", '-file-line-error']
     @pdferr = "#{@junk_dir}/err_#{@engine_name}"
     @biberr = "#{@junk_dir}/err_bib"
     @log = "#{@junk_dir}/log.txt"
@@ -402,14 +405,18 @@ module LatexBuildRuntime
   # writes an empty .aux before the first run; leeni writes the one the pass
   # asked for and runs the pass again. Each file is written once, so this ends.
   def seed_missing_aux(output)
-    name = output[/^! LaTeX Error: File `([^`']+\.aux)' not found\./, 1]
-    return false if name.nil? || LeeniPlatform.absolute_path?(name) || name.split('/').include?('..')
+    return false if (@seeded_aux_count ||= 0) >= MAX_SEEDED_AUX
 
-    aux = File.join(@junk_dir, name)
+    name = output[/^! LaTeX Error: File `([^`']+\.aux)' not found\./, 1]
+    return false if name.nil? || LeeniPlatform.absolute_path?(name) || name.include?('\\') || name.split('/').include?('..')
+    return false if LeeniPlatform.symlink_in_path?(name, base: @junk_dir)
+
+    aux = File.expand_path(name, File.expand_path(@junk_dir))
+    return false unless LeeniPlatform.inside?(aux, File.expand_path(@junk_dir))
     return false if File.exist?(aux)
 
-    FileUtils.mkdir_p(File.dirname(aux))
-    File.binwrite(aux, "\\relax \n")
+    LeeniPlatform.atomic_write(aux, "\\relax \n")
+    @seeded_aux_count += 1
     true
   end
 
@@ -467,11 +474,16 @@ module LatexBuildRuntime
   end
 
   def build_latex_pass_cmd
+    if @filename.to_s.match?(UNSAFE_TEX_FILENAME)
+      raise ArgumentError, "Refusing unsafe TeX filename containing control or TeX syntax characters: #{@filename.inspect}"
+    end
+
     latexopts = ENV['LATEXOPTS'] || ''
     latexoptions = ENV['LATEXOPTIONS'] || ''
     prefix = latexoptions.empty? ? latexopts : "#{latexoptions} "
     tag_off = @options[:tagging] == true ? '' : self.class::TAG_OFF_HOOK
-    input = "#{prefix}#{tag_off}#{self.class::RUNTIME_HOOK}\\input{#{@filename}}"
+    safe_input = "\\expandafter\\input\\expandafter{\"\\detokenize{#{@filename}}\"}"
+    input = "#{prefix}#{tag_off}#{self.class::RUNTIME_HOOK}#{safe_input}"
     [@engine_name] + @latex_flags + draft_pass_flags + [input]
   end
 
@@ -511,7 +523,7 @@ module LatexBuildRuntime
   # rewritten it, and the rerun reads the new one. Each kind is dropped once.
   def drop_stale_bbl
     (@stale_dropped ||= []) << @stale_bibliography
-    File.binwrite(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
+    LeeniPlatform.atomic_write(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
   end
 
   def stale_bbl_failure?(pass_log)

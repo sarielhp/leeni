@@ -246,10 +246,10 @@ class LaTeXBibManager
 
   def invoke_bibliography_command(tool, fnbbl, previous)
     bib_out, status = execute_bibliography(tool)
-    File.binwrite(biberr, bib_out)
+    LeeniPlatform.atomic_write(biberr, bib_out)
     [bib_out, status]
   rescue Errno::ENOENT => e
-    File.binwrite(biberr, e.message)
+    LeeniPlatform.atomic_write(biberr, e.message)
     restore_bibliography(fnbbl, previous)
     warn "\nBibliography tool unavailable: #{e.message}"
     @bib_fatal = true
@@ -320,7 +320,7 @@ class LaTeXBibManager
     end
 
     with_absolute_bibdata do
-      Dir.chdir(junk_dir) { @builder.capture_pass_output(['bibtex', bfilename], search_env) }
+      Dir.chdir(junk_dir) { @builder.capture_pass_output(['bibtex', LeeniPlatform.safe_arg_path(bfilename)], search_env) }
     end
   end
 

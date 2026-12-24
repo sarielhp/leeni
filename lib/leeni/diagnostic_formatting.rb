@@ -29,15 +29,16 @@ module LaTeXDiagnostics
     end
 
     def format_terminal_link(file, line_str, display_str, underline: false, color: nil)
-      return display_str unless link_enabled? && file && !file.to_s.empty?
+      safe_display = LaTeXUtils.sanitize_terminal_text(display_str, single_line: true)
+      return safe_display unless link_enabled? && file && !file.to_s.empty?
 
       target_line = line_str.to_s[/^\d+/] || '1'
       real_file = LaTeXErrorCatalog.find_source_file(file) || file
-      return display_str unless File.exist?(real_file)
+      return safe_display unless File.exist?(real_file)
 
       abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
       uri = "file://#{abs_path}##{target_line}"
-      styled = display_str
+      styled = safe_display
       if @options[:color] != false
         styled = Rainbow(styled).send(color).bright.to_s if color && defined?(Rainbow)
         styled = "\e[4m#{styled}\e[24m" if underline
@@ -66,10 +67,11 @@ module LaTeXDiagnostics
 
       if text.include?("\e]8;;")
         return text.split(OSC8_LINK_PATTERN).map do |segment|
-          if segment.start_with?("\e]8;;")
+          if segment.start_with?("\e]8;;file://") || segment.start_with?("\e]8;;https://sarielhp.github.io/leeni/")
             segment
           else
-            highlight_line_numbers_segment(segment, base_color, bright: bright, file: file)
+            clean_seg = LaTeXUtils.sanitize_terminal_text(segment)
+            highlight_line_numbers_segment(clean_seg, base_color, bright: bright, file: file)
           end
         end.join
       end
@@ -297,7 +299,7 @@ module LaTeXDiagnostics
       idx = line_no - 1
       return nil if idx.negative? || idx >= lines.size
 
-      lines[idx].to_s.chomp
+      LaTeXUtils.sanitize_terminal_text(lines[idx].to_s.chomp, single_line: true)
     rescue StandardError
       nil
     end
@@ -407,18 +409,24 @@ module LaTeXDiagnostics
     end
 
     def fetch_snippet_code_lines(real_file, start_line, end_line, all_raw_lines, color_enabled)
-      bat_lines = fetch_bat_snippet_lines(real_file, start_line, end_line) if color_enabled && @options && @options[:bat]
-      return bat_lines if bat_lines
-
       raw_slice = all_raw_lines[(start_line - 1)..(end_line - 1)] || []
-      raw_slice.map { |ln| LatexColor.highlight_latex(ln, color_enabled: color_enabled) }
+      has_control = raw_slice.any? { |ln| ln.match?(/[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f]/) }
+      if color_enabled && @options && @options[:bat] && !has_control
+        bat_lines = fetch_bat_snippet_lines(real_file, start_line, end_line)
+        return bat_lines if bat_lines
+      end
+
+      raw_slice.map do |ln|
+        clean = LaTeXUtils.sanitize_terminal_text(ln, single_line: true)
+        LatexColor.highlight_latex(clean, color_enabled: color_enabled)
+      end
     end
 
     def fetch_bat_snippet_lines(real_file, start_line, end_line)
       bat_cmd = resolve_bat_command
       return nil unless bat_cmd
 
-      cmd = [bat_cmd, '--color=always', '--paging=never', '--style=plain', '-l', 'tex', "-r=#{start_line}:#{end_line}", real_file]
+      cmd = [bat_cmd, '--color=always', '--paging=never', '--style=plain', '-l', 'tex', "-r=#{start_line}:#{end_line}", '--', real_file]
       out, _, st = begin
         Open3.capture3(*cmd)
       rescue StandardError
@@ -468,7 +476,7 @@ module LaTeXDiagnostics
                             catalog:, root_col:)
       abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
       g_len = [end_line.to_s.length, 3].max
-      links_active = color_enabled && (@options.nil? || @options[:link] != false)
+      links_active = color_enabled && link_enabled?
       lines = []
 
       code_lines.each_with_index do |cline, idx|

@@ -392,7 +392,7 @@ class LatexPackager
     cmd << '--errors-only' if @options[:errors_only]
     cmd << '--werror' if @options[:errors_only] && @options[:werror]
     cmd += ['--timeout', @options[:timeout].to_s] if @options[:timeout]
-    cmd << @filename
+    cmd << '--' << @filename
   end
 
   # --zip-alone requires the page comparison; --make-indep runs it whenever
@@ -468,7 +468,7 @@ class LatexPackager
     LeeniTmp.mktmpdir('zip-visual') do |directory|
       pages = [original, rebuilt].each_with_index.map do |pdf, index|
         prefix = File.join(directory, "pdf#{index}")
-        output, status = Open3.capture2e('pdftoppm', '-r', '150', pdf, prefix)
+        output, status = Open3.capture2e('pdftoppm', '-r', '150', LeeniPlatform.safe_arg_path(pdf), prefix)
         unless status.success?
           warn Rainbow("[FAIL] Could not render PDF for verification: #{output}").red.bright
           return false
@@ -506,8 +506,8 @@ class LatexPackager
       return false
     end
 
-    t1, s1 = Open3.capture2e('pdftotext', '-layout', orig_pdf, '-')
-    t2, s2 = Open3.capture2e('pdftotext', '-layout', new_pdf, '-')
+    t1, s1 = Open3.capture2e('pdftotext', '-layout', LeeniPlatform.safe_arg_path(orig_pdf), '-')
+    t2, s2 = Open3.capture2e('pdftotext', '-layout', LeeniPlatform.safe_arg_path(new_pdf), '-')
     return false unless s1.success? && s2.success?
 
     if t1 == t2

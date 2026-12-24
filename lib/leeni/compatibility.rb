@@ -57,16 +57,26 @@ module LaTeXCompatibility
     env
   end
 
+  REVTEX_EXTS = %w[.cls .clo .sty .rtx .bst].freeze
+
   def self.files_used_by_fls(fls_path, options)
     dirs = candidate_texmf_dirs(options)
     return [] unless File.file?(fls_path) && !dirs.empty?
 
-    roots = dirs.map { |dir| File.expand_path(dir) }
-    File.read(fls_path).each_line.filter_map do |line|
+    roots = dirs.filter_map do |dir|
+      revtex = File.join(dir, 'tex', 'latex', 'revtex4')
+      File.directory?(revtex) ? File.realpath(revtex) : nil
+    end
+    return [] if roots.empty?
+
+    LaTeXUtils.safe_read(fls_path).each_line.filter_map do |line|
       next unless line.start_with?('INPUT ')
 
-      path = File.expand_path(line.delete_prefix('INPUT ').strip)
-      roots.any? { |root| path.start_with?(root + File::SEPARATOR) } ? path : nil
+      raw = File.expand_path(line.delete_prefix('INPUT ').strip)
+      next unless File.file?(raw) && REVTEX_EXTS.include?(File.extname(raw).downcase)
+
+      real = File.realpath(raw)
+      roots.any? { |root| LeeniPlatform.inside?(real, root) } ? real : nil
     end.uniq
   rescue StandardError
     []

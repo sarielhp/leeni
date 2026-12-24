@@ -115,4 +115,18 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
       assert_equal(%w[p1 p2], kept.map { |e| e[:text] })
     end
   end
+
+  def test_log_file_pattern_and_track_log_file_hardening
+    refute_match LaTeXDiagnostics::LOG_FILE_PATTERN, '("utf8")'
+    assert_match LaTeXDiagnostics::LOG_FILE_PATTERN, '("./dir/my paper.tex"'
+    assert_match LaTeXDiagnostics::LOG_FILE_PATTERN, '(./frame.vrb'
+    assert_match LaTeXDiagnostics::LOG_FILE_PATTERN, '(./helper.lua'
+
+    b = LatexBuilder.new('main.tex', {})
+    stack = ['main.tex']
+    b.send(:track_log_file, '))))', stack)
+    assert_equal ['main.tex'], stack, 'bottom @filename must never be popped'
+    b.send(:track_log_file, 'l.12 (./not_a_real_open.tex', stack)
+    assert_equal ['main.tex'], stack, 'l.N context lines must not alter file stack'
+  end
 end

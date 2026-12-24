@@ -9,6 +9,7 @@
 # a diagnostic taken from the TeX log may only point into a file it lists.
 # ==============================================================================
 
+require 'set'
 require_relative 'platform'
 
 class LeeniDocumentSources

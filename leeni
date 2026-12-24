@@ -22,6 +22,7 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'pathname'
+require 'set'
 require 'shellwords'
 require 'tmpdir'
 require 'uri'
@@ -267,7 +268,7 @@ module LatexCLI
     return true if PACKAGING_LONG_FLAGS.include?(flag)
     return false unless flag.start_with?('-') && !flag.start_with?('--')
 
-    flag[1..].chars.intersect?(%w[z Z t])
+    flag[1..].chars.any? { |c| %w[z Z t].include?(c) }
   end
 
   # Claims the files after `--` as bundle payload, but only when a packaging

@@ -10,6 +10,7 @@
 require 'fileutils'
 require 'open3'
 require 'digest'
+require 'set'
 
 require_relative 'color'
 require_relative 'utils'

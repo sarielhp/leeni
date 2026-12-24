@@ -42,13 +42,18 @@ module LaTeXDiagnostics
   DIAGNOSTIC_EXPLANATIONS = LaTeXErrorCatalog::WARNING_EXPLANATIONS
 
   LOG_FILE_EXTENSIONS = %w[
-    tex sty cls aux bbl bib dtx def ldf cfg clo toc lof lot png pdf jpg eps fd fontspec out idx code\.tex
+    tex sty cls aux bbl bib dtx def ldf cfg clo toc lof lot png pdf jpg eps fd fontspec out idx
+    vrb nav snm bbx cbx lua code\.tex
   ].join('|').freeze
 
   # An optional drive letter: TeX on Windows logs absolute paths as c:/Users/....
   LOG_FILE_DRIVE = '(?:[A-Za-z]:)?'
 
-  LOG_FILE_PATTERN = %r{\A\((?:"([^"]+)"|((?:\.{1,2}[\\/][^\s()]+|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:#{LOG_FILE_EXTENSIONS}))\b))}
+  # Quoted filenames must look like file paths (path separator or file extension)
+  # so prose or Lua snippets such as `("utf8")` are never pushed as files.
+  LOG_QUOTED_FILE = %r{"([^"]*(?:[\\/][^"]+|\.(?:#{LOG_FILE_EXTENSIONS})))"}.source
+  LOG_BARE_FILE = %r{((?:\.{1,2}[\\/][^\s()]+|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./\\]+?\.(?:#{LOG_FILE_EXTENSIONS}))\b)}.source
+  LOG_FILE_PATTERN = /\A\((?:#{LOG_QUOTED_FILE}|#{LOG_BARE_FILE})/
 
   # One canonical recogniser for a LaTeX/package/class warning header. Five
   # near-but-not-equal variants of this used to be spelled out inline, and the

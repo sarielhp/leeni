@@ -15,6 +15,7 @@
 # which BibTeX would take as the start of an entry.
 # ==============================================================================
 
+require 'set'
 require_relative 'bibkit_collection'
 
 module Bibkit

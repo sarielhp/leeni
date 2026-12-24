@@ -8,6 +8,7 @@
 # bibliography entry, one per line; a failed build replays the held output.
 # ==============================================================================
 
+require 'set'
 require 'stringio'
 
 module LatexBibMissing

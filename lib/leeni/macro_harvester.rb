@@ -154,7 +154,7 @@ module LaTeXMacroHarvester
 
   def self.excluded_dir?(path, excluded = EXCLUDED_DIRS)
     parts = path.split(File::SEPARATOR)
-    parts.intersect?(excluded)
+    parts.any? { |p| excluded.include?(p) }
   end
 
   def self.scan_file_for_macros(file_path, macros)

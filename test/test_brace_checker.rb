@@ -7,6 +7,7 @@ require 'tmpdir'
 
 require_relative '../lib/leeni/utils'
 require_relative '../lib/leeni/brace_checker'
+require_relative '../lib/leeni/final_checks'
 
 # The brace checker runs on every failed build and its findings are stamped
 # index: -1000, which sorts them ahead of every real TeX error. A false positive
@@ -206,6 +207,35 @@ class TestBraceChecker < Minitest::Test
       capped = LaTeXBraceChecker.check_invisible_characters(path)
       assert_equal 6, capped.size
       assert_includes capped.last[:text], '4 more invisible characters'
+    end
+  end
+
+  def test_same_line_verbatim_display_math_triple_backslash_and_inline_code
+    source = <<~'TEX'
+      \begin{verbatim} { unmatched \end{verbatim}
+      \begin{Verbatim} { also unmatched \end{Verbatim}
+      \begin{luacode*} local t = { \end{luacode*}
+      \mintinline{c++}|{a| and \lstinline{x}
+      \\\begin{quote} ok \\\end{quote}
+      \[ \frac{a}{b \]
+    TEX
+    errors = LaTeXBraceChecker.new('doc.tex', source).scan
+    assert_equal 1, errors.size
+    assert_includes errors.first[:text], "inside environment '\\['"
+    assert_includes errors.first[:text], 'ended at line 6'
+  end
+
+  def test_empty_citations_and_final_checks_ignore_verbatim_blocks
+    Dir.mktmpdir('leeni_verb_skip') do |dir|
+      path = File.join(dir, 'doc.tex')
+      File.write(path, <<~'TEX')
+        \begin{verbatim}
+        \cite{}[note]
+        \usepackage{todonotes}
+        \end{verbatim}
+      TEX
+      assert_empty LaTeXBraceChecker.check_empty_citations(path)
+      assert_empty LaTeXFinalChecks.scan(path)
     end
   end
 end

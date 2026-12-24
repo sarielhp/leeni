@@ -14,6 +14,7 @@
 
 require 'json'
 require 'open3'
+require 'set'
 require_relative 'bibkit_fixer'
 
 module LatexBibChecks

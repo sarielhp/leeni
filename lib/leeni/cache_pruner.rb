@@ -13,6 +13,7 @@
 # ==============================================================================
 
 require 'fileutils'
+require 'set'
 require_relative 'tmp_space'
 require_relative 'build_workspace'
 require_relative 'project_record'

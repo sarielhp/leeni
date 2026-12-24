@@ -9,6 +9,7 @@
 # files or directories that come first.
 # ==============================================================================
 
+require 'set'
 require_relative 'bibkit_scanner'
 
 module Bibkit

@@ -12,6 +12,7 @@
 # ==============================================================================
 
 require 'fileutils'
+require 'set'
 require_relative 'platform'
 require_relative 'archive_dir'
 

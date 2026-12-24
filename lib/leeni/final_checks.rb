@@ -9,6 +9,7 @@
 # ==============================================================================
 
 require_relative 'utils'
+require_relative 'brace_checker'
 
 module LaTeXFinalChecks
   LINE_CHECKS = [
@@ -29,8 +30,7 @@ module LaTeXFinalChecks
 
   def self.scan(path)
     alerts = []
-    LaTeXUtils.safe_read(path).each_line.with_index(1) do |raw, line_no|
-      line = LaTeXUtils.strip_latex_comments(raw)
+    LaTeXBraceChecker.each_non_verbatim_line(LaTeXUtils.safe_read(path)) do |line, line_no|
       LINE_CHECKS.each { |pattern, what| alerts << item(path, line_no, what) if line.match?(pattern) }
       alerts.concat(package_alerts(path, line_no, line))
     end

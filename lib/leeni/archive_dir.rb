@@ -39,7 +39,7 @@ module LeeniArchiveDir
 
   def self.ignored?
     lines = LaTeXUtils.safe_read('.gitignore').lines.map { |line| line.strip.delete_prefix('/').delete_suffix('/') }
-    return true if lines.intersect?(IGNORE_COVERS)
+    return true if lines.any? { |l| IGNORE_COVERS.include?(l) }
 
     _, status = Open3.capture2e('git', 'check-ignore', '-q', IGNORE_LINE)
     status.success?

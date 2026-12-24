@@ -16,14 +16,12 @@ module LaTeXDiagnostics
       /LaTeX Warning: (?:Hyper reference|Reference)\s+[`'"](.+?)[`'"](?:\s+on page (\d+))?\s+undefined(?:\s+on input line \d+)?\.?/i
 
     def track_log_file(line, file_stack)
-      return if line =~ WARNING_LINE_PATTERN ||
-                line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ ||
-                line =~ /^Missing character:/ || line =~ /^(?:LIT_LBL|BIB_ENTRY|LEENI_FLOAT_IN_BOX):/
+      return if skip_log_file_tracking?(line)
 
       pos = -1
       while (pos = line.index(/[()]/, pos + 1))
         if line[pos] == ')'
-          file_stack.pop
+          file_stack.pop if file_stack.size > 1
         elsif (m = line[pos..].match(LOG_FILE_PATTERN))
           file_stack.push(m[1] || m[2])
           pos += m[0].length - 1
@@ -31,6 +29,14 @@ module LaTeXDiagnostics
           file_stack.push(nil)
         end
       end
+    end
+
+    def skip_log_file_tracking?(line)
+      line =~ WARNING_LINE_PATTERN ||
+        line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ ||
+        line =~ /^Missing character:/ || line =~ /^(?:LIT_LBL|BIB_ENTRY|LEENI_FLOAT_IN_BOX):/ ||
+        line =~ /^l\.\d+\b/ || line =~ /^<(?:argument|inserted text|to be read again|recently read|read \d+)>/ ||
+        line.match?(%r{^\s*(?:\[\])?\\[A-Z][A-Z0-9]*/\S+\s})
     end
 
     def current_log_file(file_stack)
@@ -523,14 +529,9 @@ module LaTeXDiagnostics
     end
 
     def innermost_open_package(text)
-      open = text.scan(/\((?=[^\s()]+\.\w+)|\)|(?<=\()[^\s()]+\.\w+/).each_with_object([]) do |token, stack|
-        case token
-        when '(' then stack.push(nil)
-        when ')' then stack.pop
-        else stack[-1] = token
-        end
-      end
-      open.reverse.find { |file| file.to_s.end_with?('.sty') }
+      stack = [@filename]
+      text.each_line { |line| track_log_file(line, stack) }
+      stack.reverse_each.find { |file| file.to_s.end_with?('.sty') }
     end
 
     # The .log says "*** (job aborted, no legal \end found)"; the terminal output

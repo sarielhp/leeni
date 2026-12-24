@@ -124,6 +124,13 @@ Lint/SuppressedException:
 Lint/ScriptPermission:
   Enabled: false # Permit drafting scripts prior to chmod +x or deployment to bin/
 
+# Ruby 3.0/3.1 runtime compatibility (dev .ruby-version is 3.3, but users run 3.1+)
+Lint/RedundantRequireStatement:
+  Enabled: false # Ruby < 3.2 requires explicit `require 'set'`.
+
+Style/ArrayIntersect:
+  Enabled: false # Keep compatibility with Ruby 3.0 where Array#intersect? is absent.
+
 # Process Execution Safety
 Security/Open:
   Enabled: true

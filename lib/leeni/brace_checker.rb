@@ -8,7 +8,11 @@
 # ==============================================================================
 
 class LaTeXBraceChecker
-  VERBATIM_ENVS = %w[verbatim verbatim* lstlisting minted filecontents filecontents* comment alltt].freeze
+  VERBATIM_ENVS = %w[
+    verbatim verbatim* Verbatim Verbatim* BVerbatim LVerbatim
+    lstlisting minted filecontents filecontents* comment alltt
+    luacode luacode*
+  ].freeze
   FLOAT_ENVS = %w[figure figure* table table* algorithm listing subfigure subtable].freeze
   UNNUMBERED_MATH_ENVS = %w[equation* align* gather* multline* flalign*].freeze
 
@@ -23,11 +27,11 @@ class LaTeXBraceChecker
   # The braces on such a line are balanced, so plain counting gives the right
   # answer once the environment tracking is skipped.
   # \verb takes the character straight after it as the delimiter -- any
-  # non-letter will do. The old pattern hardcoded a short list, so common
-  # choices such as = : - . ; ( < were not recognised and braces inside the
-  # verbatim text were counted. Listing '*' as a delimiter also broke the
-  # starred form \verb*|...|, which hunted for a second '*'.
-  INLINE_VERBATIM_PATTERN = /\A\\(?:verb|lstinline|mintinline)\*?(?:\[[^\]]*\])?(?:\{[a-zA-Z]+\})?([^a-zA-Z0-9\s])(.*?)\1/
+  # non-letter will do. \lstinline / \mintinline additionally accept a
+  # language name (including c++, c#, objective-c) and either brace-delimited
+  # or custom-delimited code.
+  INLINE_VERB_PATTERN = /\A\\verb\*?([^a-zA-Z0-9\s])(.*?)\1/
+  INLINE_CODE_PATTERN = /\A\\(?:lstinline|mintinline)\*?(?:\[[^\]]*\])?(?:\{[^}]+\})?(?:\{[^{}]*\}|([^a-zA-Z0-9\s{])(.*?)\1)/
 
   # A '%' inside a URL argument is a percent-escape, not a comment. Consuming
   # the whole argument here keeps scan_line's comment handling from truncating
@@ -101,17 +105,46 @@ class LaTeXBraceChecker
   # LaTeX only says "Citation `' undefined", with no line; this names the line.
   EMPTY_CITATION_PATTERN = /\\([a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\]){0,2}\{\s*\}(\[)?/
 
+  def self.each_non_verbatim_line(content)
+    return enum_for(:each_non_verbatim_line, content) unless block_given?
+
+    in_verbatim = false
+    verbatim_end = nil
+    content.each_line.with_index(1) do |raw_line, line_no|
+      if in_verbatim
+        if raw_line.include?("\\end{#{verbatim_end}}")
+          in_verbatim = false
+          verbatim_end = nil
+        end
+        next
+      end
+
+      line = LaTeXUtils.strip_latex_comments(raw_line)
+      if line =~ VERBATIM_START_PATTERN
+        name = Regexp.last_match(1)
+        unless line.include?("\\end{#{name}}")
+          in_verbatim = true
+          verbatim_end = name
+        end
+        next
+      end
+
+      yield line, line_no
+    end
+  end
+
   def self.check_empty_citations(path)
     return [] unless File.file?(path)
 
-    LaTeXUtils.safe_read(path).each_line.with_index(1).flat_map do |raw, line_no|
-      line = LaTeXUtils.strip_latex_comments(raw)
-      next [] if line.match?(MACRO_DEFINITION_PATTERN)
+    alerts = []
+    each_non_verbatim_line(LaTeXUtils.safe_read(path)) do |line, line_no|
+      next if line.match?(MACRO_DEFINITION_PATTERN)
 
-      line.enum_for(:scan, EMPTY_CITATION_PATTERN).map do
-        empty_citation_alert(path, line_no, Regexp.last_match(1), Regexp.last_match(2))
+      line.scan(EMPTY_CITATION_PATTERN) do
+        alerts << empty_citation_alert(path, line_no, Regexp.last_match(1), Regexp.last_match(2))
       end
     end
+    alerts
   end
 
   def self.empty_citation_alert(path, line_no, cmd, trailing_bracket)
@@ -261,38 +294,43 @@ class LaTeXBraceChecker
 
   def scan_line(raw_line, line_no)
     @in_macro_definition = raw_line.match?(MACRO_DEFINITION_PATTERN)
-    if @in_verbatim
-      if raw_line.include?("\\end{#{@verbatim_end}}")
-        @in_verbatim = false
-        @verbatim_end = nil
-      end
-      return
-    end
-
     col = 0
     len = raw_line.length
     while col < len
-      ch = raw_line[col]
-      case ch
-      when '\\'
-        col = process_backslash(raw_line, line_no, col, len)
-      when '%'
-        break
-      when '{'
-        @brace_stack << { line: line_no, col: col + 1, env: @env_stack.last, mismatch: nil }
-        col += 1
-      when '}'
-        process_closing_brace(raw_line, line_no, col)
-        col += 1
-      when '['
-        process_bracket_open
-        col += 1
-      when ']'
-        process_bracket_close(line_no, col)
-        col += 1
-      else
-        col += 1
+      if @in_verbatim
+        end_tag = "\\end{#{@verbatim_end}}"
+        end_idx = raw_line.index(end_tag, col)
+        break unless end_idx
+
+        @in_verbatim = false
+        @verbatim_end = nil
+        col = end_idx + end_tag.length
+        next
       end
+
+      col = scan_char(raw_line, line_no, col, len)
+      break if col.nil?
+    end
+  end
+
+  def scan_char(raw_line, line_no, col, len)
+    case raw_line[col]
+    when '\\' then process_backslash(raw_line, line_no, col, len)
+    when '%'  then nil
+    when '{'
+      @brace_stack << { line: line_no, col: col + 1, env: @env_stack.last, mismatch: nil }
+      col + 1
+    when '}'
+      process_closing_brace(raw_line, line_no, col)
+      col + 1
+    when '['
+      process_bracket_open
+      col + 1
+    when ']'
+      process_bracket_close(line_no, col)
+      col + 1
+    else
+      col + 1
     end
   end
 
@@ -302,10 +340,11 @@ class LaTeXBraceChecker
     bs_count = col - bs_start
 
     return col unless bs_count.odd?
-    return col + 1 if col < len && '{}[%]'.include?(raw_line[col])
+    return col + 1 if col < len && '{}%'.include?(raw_line[col])
 
-    rest = raw_line[bs_start..]
-    match_env_or_macro(rest, line_no, bs_start) || col
+    last_bs = col - 1
+    rest = raw_line[last_bs..]
+    match_env_or_macro(rest, line_no, last_bs) || col
   end
 
   def match_env_or_macro(rest, line_no, bs_start)
@@ -320,7 +359,7 @@ class LaTeXBraceChecker
     elsif rest =~ /\A\\\]/
       process_env_end('\\[', line_no)
       bs_start + 2
-    elsif (m = rest.match(INLINE_VERBATIM_PATTERN) || rest.match(URL_ARGUMENT_PATTERN))
+    elsif (m = rest.match(INLINE_VERB_PATTERN) || rest.match(INLINE_CODE_PATTERN) || rest.match(URL_ARGUMENT_PATTERN))
       bs_start + m[0].length
     end
   end

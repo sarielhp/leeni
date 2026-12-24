@@ -177,8 +177,9 @@ class TestBibIntegration < Minitest::Test
 
         # Verify companion error line formatting
         assert_equal "refs.bib:3: [leeni] Bibliography error in entry 'Key1:2020'", companion[:err_block].first
-        assert_includes companion[:formatted], '[leeni]'
-        refute_match(/^\s*3:\s*:/, companion[:formatted])
+        shown = diag.render_diagnostic_item(companion)
+        assert_includes shown, '[leeni]'
+        refute_match(/^\s*3:\s*:/, shown)
 
         # Verify sorting: primary file is first, companion is second
         all_sorted, = diag.sort_diagnostic_items([], prepared)

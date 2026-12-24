@@ -77,12 +77,13 @@ module Leeni
       @fold_threshold = options[:fold_threshold] || DEFAULT_FOLD_THRESHOLD
     end
 
-    def render_diagnostics(errors: [], alerts: [], warnings: [], whatevers: [], log_tail: nil, file: nil, io: $stderr)
+    def render_diagnostics(errors: [], alerts: [], warnings: [], whatevers: [], log_tail: nil, file: nil, error_count: errors.size,
+                           io: $stderr)
       # 1. When errors are present, suppress warnings to focus attention. Alerts
       #    stay: they are silent faults and often name the cause of the error
       #    ("command \L invalid in math mode" behind a missing glyph).
       if errors.any?
-        render_errors(errors, file: file, io: io)
+        render_errors(errors, count: error_count, file: file, io: io)
         render_folded_tiers(sort_by_location(alerts), [], io: io) unless @options[:suppress_alerts]
         return
       end
@@ -103,13 +104,14 @@ module Leeni
       render_folded_tiers(active_warnings, whatevers, show_all: @options[:all] == true, io: io)
     end
 
-    def render_errors(errors, file: nil, io: $stderr)
+    # `count` is the number of errors found, when `errors` holds only the first of them.
+    def render_errors(errors, count: errors.size, file: nil, io: $stderr)
       primary_errors = errors.first(MAX_ERRORS_SHOWN)
       primary_errors.each do |err|
         io.puts LaTeXCompileFormat.render(err, color: false, link: false)
       end
 
-      remaining = errors.size - primary_errors.size
+      remaining = count - primary_errors.size
       return unless remaining.positive?
 
       primary_file = primary_errors.first[:file] || file || 'document'

@@ -97,4 +97,53 @@ class TestKeySuggester < LeeniTestBase
       saved ? ENV['XDG_CACHE_HOME'] = saved : ENV.delete('XDG_CACHE_HOME')
     end
   end
+
+  def test_keyboard_edit_distance_limit_only_cuts_off_distances_beyond_it
+    names = %w[includegraphics inclduegraphics inculdegraphcis toprule topruel botrule section scetion alpha alhpa ab ba]
+    names.product(names, [0.85, 1.25, 2.7]) do |left, right, limit|
+      exact = LaTeXUtils.keyboard_edit_distance(left, right)
+      limited = LaTeXUtils.keyboard_edit_distance(left, right, limit: limit)
+      if exact <= limit
+        assert_equal exact, limited, "#{left} / #{right}"
+      else
+        assert_operator limited, :>, limit, "#{left} / #{right}"
+      end
+    end
+  end
+
+  # A broken preamble repeats the same undefined command in hundreds of errors:
+  # scoring it against every known command each time took most of a minute.
+  def test_repeated_undefined_command_is_scored_once
+    calls = 0
+    score = LaTeXErrorCatalog.method(:score_command_candidates).unbind.bind(LaTeXErrorCatalog)
+    counting = lambda do |*args|
+      calls += 1
+      score.call(*args)
+    end
+    LaTeXErrorCatalog.stub(:score_command_candidates, counting) do
+      hints = Array.new(50) { LaTeXErrorCatalog.find_closest_command('RepeatdMacro', ['RepeatedMacro']) }
+      assert_equal ['RepeatedMacro'], hints.uniq
+      assert_nil LaTeXErrorCatalog.find_closest_command('RepeatdMacro', [])
+    end
+    assert_equal 2, calls
+  end
+
+  def test_undefined_command_is_searched_only_when_its_hint_is_read
+    calls = 0
+    suggest = lambda do |*_args, **_opts|
+      calls += 1
+      'a hint'
+    end
+    block = ['./main.tex:4: Undefined control sequence.', 'l.4 \\sectoin']
+    LaTeXErrorCatalog.stub(:suggest_command, suggest) do
+      found = LaTeXErrorCatalog.classify(block.join("\n"), block)
+      annotated = found.merge(note: 'n')
+      assert_equal 0, calls
+      assert_equal 'a hint', found[:hint]
+      assert_equal 'a hint', found[:hint]
+      assert_equal 1, calls
+      assert_equal 'a hint', annotated[:hint]
+      assert_nil found[:no_such_field]
+    end
+  end
 end

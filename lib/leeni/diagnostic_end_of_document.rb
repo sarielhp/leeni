@@ -32,7 +32,6 @@ module LaTeXDiagnostics
 
         hint = [item.dig(:catalog, :hint), end_of_document_note].compact.join('; ')
         item[:catalog] = (item[:catalog] || {}).merge(hint: hint)
-        item[:formatted] = format_error_block(item[:err_block], item[:line], catalog: item[:catalog], item: item)
       end
       items
     end
@@ -46,7 +45,7 @@ module LaTeXDiagnostics
 
       path = LaTeXErrorCatalog.find_source_file(item[:file])
       # safe_read: a source with invalid UTF-8 must not crash the report.
-      text = path && LaTeXUtils.safe_read(path).lines[item[:line] - 1]
+      text = path && LaTeXUtils.source_lines(path)[item[:line] - 1]
       text ? LaTeXUtils.strip_latex_comments(text).match?(END_DOCUMENT_LINE) : false
     end
 
@@ -63,7 +62,7 @@ module LaTeXDiagnostics
     # Where the document registers end-of-document code, from its local sources.
     def end_hook_sites
       end_hook_files.each_with_object([]) do |file, sites|
-        LaTeXUtils.safe_read(file).each_line.with_index(1) do |line, no|
+        LaTeXUtils.source_lines(file).each.with_index(1) do |line, no|
           sites << "#{file}:#{no}" if LaTeXUtils.strip_latex_comments(line).match?(END_HOOK)
           return sites if sites.size >= MAX_HOOK_SITES
         end

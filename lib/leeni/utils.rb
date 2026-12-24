@@ -164,6 +164,7 @@ module LaTeXUtils
 
   def self.strip_latex_comments(content)
     return '' if content.nil? || content.empty?
+    return content.dup unless content.match?(/[%\r]/)
 
     content.gsub(/\r\n?/, "\n").lines.map do |line|
       comment_at = latex_comment_start(line)
@@ -175,17 +176,13 @@ module LaTeXUtils
     end.join
   end
 
+  # The first % after an even number of backslashes.
   def self.latex_comment_start(line)
-    line.each_char.with_index do |char, index|
-      next unless char == '%'
-
-      slashes = 0
-      cursor = index - 1
-      while cursor >= 0 && line[cursor] == '\\'
-        slashes += 1
-        cursor -= 1
-      end
-      return index if slashes.even?
+    index = -1
+    while (index = line.index('%', index + 1))
+      cursor = index
+      cursor -= 1 while cursor.positive? && line[cursor - 1] == '\\'
+      return index if (index - cursor).even?
     end
     nil
   end
@@ -239,24 +236,41 @@ module LaTeXUtils
     [0.35 + (dist * 0.15), 1.0].min
   end
 
-  def self.keyboard_edit_distance(left, right)
+  # Exact up to `limit`; Float::INFINITY for a distance known to exceed it. Row
+  # i is built from the two rows above it (a transposition skips one) and no
+  # step is negative, so two rows in a row over the limit settle the matter.
+  def self.keyboard_edit_distance(left, right, limit: Float::INFINITY)
     return 0.0 if left == right
     return right.length.to_f if left.empty?
     return left.length.to_f if right.empty?
 
+    # Only an insertion or a deletion, 0.8 each, changes the length.
+    return Float::INFINITY if (left.length - right.length).abs * 0.8 > limit
+
+    left = left.chars
+    right = right.chars
     d = Array.new(left.length + 1) { Array.new(right.length + 1, 0.0) }
     (0..left.length).each { |i| d[i][0] = i * 0.8 }
     (0..right.length).each { |j| d[0][j] = j * 0.8 }
 
+    previous_over = false
     (1..left.length).each do |i|
-      (1..right.length).each do |j|
-        cost = left[i - 1] == right[j - 1] ? 0.0 : key_distance(left[i - 1], right[j - 1])
-        d[i][j] = [d[i - 1][j] + 0.8, d[i][j - 1] + 0.8, d[i - 1][j - 1] + cost].min
-        d[i][j] = [d[i][j], d[i - 2][j - 2] + 0.5].min if transposition?(left, right, i, j)
-      end
+      fill_keyboard_row(d, left, right, i)
+      over = d[i].min > limit
+      return Float::INFINITY if over && previous_over
+
+      previous_over = over
     end
 
     d[left.length][right.length]
+  end
+
+  def self.fill_keyboard_row(rows, left, right, i)
+    (1..right.length).each do |j|
+      cost = left[i - 1] == right[j - 1] ? 0.0 : key_distance(left[i - 1], right[j - 1])
+      rows[i][j] = [rows[i - 1][j] + 0.8, rows[i][j - 1] + 0.8, rows[i - 1][j - 1] + cost].min
+      rows[i][j] = [rows[i][j], rows[i - 2][j - 2] + 0.5].min if transposition?(left, right, i, j)
+    end
   end
 
   # Glob with `dir` taken literally: interpolating it into the pattern would let
@@ -276,9 +290,40 @@ module LaTeXUtils
     ''
   end
 
+  # The lines of a file, kept until the file changes: placing one error reads
+  # its source several times, and a broken preamble has hundreds of errors.
+  def self.source_lines(path)
+    return [] unless path && File.file?(path)
+
+    stat = File.stat(path)
+    version = [stat.mtime, stat.size, stat.ino]
+    key = File.expand_path(path)
+    @source_lines ||= {}
+    known, lines = @source_lines[key]
+    return lines if known == version
+
+    lines = safe_read(path).lines.freeze
+    @source_lines[key] = [version, lines]
+    lines
+  rescue SystemCallError
+    []
+  end
+
+  CLEAN_LOGS_KEPT = 4
+
+  # The log as every reader of it expects it. The readers of one pass ask for
+  # the same text again and again, so the last few results are kept.
   def self.filter_subcommand_noise(text)
     return '' if text.nil? || text.empty?
 
+    @clean_logs ||= {}
+    @clean_logs.fetch(text) do
+      @clean_logs.shift if @clean_logs.size >= CLEAN_LOGS_KEPT
+      @clean_logs[text] = clean_log(text).freeze
+    end
+  end
+
+  def self.clean_log(text)
     filtered = text.gsub(
       /(?:kpathsea: Running mktex\S+|mktex\S+: Running mf).*?(?:failed to make \S+|Transcript written on mfput\.log\.)\n?/m, ''
     )

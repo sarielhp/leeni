@@ -40,9 +40,9 @@ module LaTeXDiagnostics
     def locate_frame_source(file, line)
       return nil unless file.to_s.end_with?('.vrb') && line.to_i.positive?
 
-      body = LaTeXUtils.safe_read(file).lines.map { |text| text.gsub('^^I', "\t").strip } # TeX writes a tab as ^^I
+      body = LaTeXUtils.source_lines(file).map { |text| text.gsub('^^I', "\t").strip } # TeX writes a tab as ^^I
       collect_source_candidates.each do |source|
-        offset = frame_offset(body, LaTeXUtils.safe_read(source).lines.map(&:strip))
+        offset = frame_offset(body, LaTeXUtils.source_lines(source).map(&:strip))
         return [source, line.to_i + offset] if offset
       end
       nil
@@ -133,7 +133,7 @@ module LaTeXDiagnostics
     # A runaway that reached the end of the file with nothing left open: TeX
     # was at the end of the main file, not at its first line (TeX.SE 151317).
     def end_of_main_file
-      lines = LaTeXUtils.safe_read(@filename).lines
+      lines = LaTeXUtils.source_lines(@filename)
       last = lines.rindex { |line| !line.strip.empty? }
       last && [@filename, last + 1]
     end
@@ -175,7 +175,7 @@ module LaTeXDiagnostics
     def lua_source_line(source, tex_line, chunk_line)
       return nil unless chunk_line.positive?
 
-      lines = LaTeXUtils.safe_read(source).lines
+      lines = LaTeXUtils.source_lines(source)
       start = (tex_line - 1).downto([tex_line - 200, 0].max).find do |idx|
         lines[idx] && LaTeXUtils.strip_latex_comments(lines[idx]).match?(LUA_CHUNK_START)
       end
@@ -201,15 +201,22 @@ module LaTeXDiagnostics
       nil
     end
 
+    # Remembered while one log is read (extract_errors starts afresh): the
+    # errors of a broken preamble ask for the same few packages every time.
     def locate_load_of(path)
       return nil unless path.match?(DISTRIBUTION_STYLE)
 
+      @load_locations ||= {}
+      @load_locations.fetch(path) { @load_locations[path] = search_load_of(path) }
+    end
+
+    def search_load_of(path)
       command = path.end_with?('.cls') ? 'documentclass|LoadClass' : 'usepackage|RequirePackage'
-      name = Regexp.escape(File.basename(path, '.*'))
-      pattern = /\\(?:#{command})\s*(?:\[[^\]]*\])?\s*\{(?:[^}]*[,\s])?#{name}\s*(?:,[^}]*)?\}/
+      name = File.basename(path, '.*')
+      pattern = /\\(?:#{command})\s*(?:\[[^\]]*\])?\s*\{(?:[^}]*[,\s])?#{Regexp.escape(name)}\s*(?:,[^}]*)?\}/
       collect_source_candidates.each do |src_file|
-        LaTeXUtils.safe_read(src_file).each_line.with_index(1) do |line, line_no|
-          return [src_file, line_no] if LaTeXUtils.strip_latex_comments(line).match?(pattern)
+        LaTeXUtils.source_lines(src_file).each.with_index(1) do |line, line_no|
+          return [src_file, line_no] if line.include?(name) && LaTeXUtils.strip_latex_comments(line).match?(pattern)
         end
       end
       nil
@@ -228,7 +235,7 @@ module LaTeXDiagnostics
 
       pattern = /\\(?:includegraphics\s*\*?\s*(?:\[[^\]]*\])?\s*\{|special\s*\{)[^}]*#{Regexp.escape(stem)}/
       collect_source_candidates.each do |src_file|
-        LaTeXUtils.safe_read(src_file).each_line.with_index(1) do |line, line_no|
+        LaTeXUtils.source_lines(src_file).each.with_index(1) do |line, line_no|
           return [src_file, line_no] if LaTeXUtils.strip_latex_comments(line).match?(pattern)
         end
       end
@@ -243,7 +250,7 @@ module LaTeXDiagnostics
 
       pattern = /\\includegraphics\s*\*?\s*(?:\[(?<opts>[^\]]*)\])?\s*\{[^}]*#{Regexp.escape(stem)}(?:\.[A-Za-z0-9]+)?\s*\}/
       hits = collect_source_candidates.flat_map do |file|
-        LaTeXUtils.safe_read(file).each_line.with_index(1).filter_map do |line, line_no|
+        LaTeXUtils.source_lines(file).each.with_index(1).filter_map do |line, line_no|
           m = LaTeXUtils.strip_latex_comments(line).match(pattern)
           [file, line_no, m[:opts].to_s] if m
         end
@@ -261,7 +268,7 @@ module LaTeXDiagnostics
       probe = frame_backward_probe(err_text)
       return nil unless probe && line.to_i.positive?
 
-      lines = LaTeXUtils.safe_read(file).lines
+      lines = LaTeXUtils.source_lines(file)
       return nil if probe == :param && !param_error_in_frame?(err_text, lines[line.to_i - 1])
 
       nearest_in_frame(lines, line.to_i - 1, probe == :param ? /(?<!#)#[1-9]/ : /(?<!\\)&/)&.then { |idx| [file, idx + 1] }
@@ -294,7 +301,7 @@ module LaTeXDiagnostics
     # error names is looked for in the frame's body instead: the \end{...}
     # that closed the wrong environment, or a _ or ^ outside math.
     def locate_frame_body(classification, err_text, file, line)
-      lines = LaTeXUtils.safe_read(file).lines
+      lines = LaTeXUtils.source_lines(file)
       return nil unless line.to_i.positive? && lines[line.to_i - 1].to_s.match?(/\A\s*\\end\{frame\}/)
 
       start = (line.to_i - 2).downto(0).find { |idx| lines[idx].match?(/\\begin\{frame\}/) }
@@ -352,7 +359,7 @@ module LaTeXDiagnostics
       return nil unless classification&.[](:id) == :keyval_unknown_key && line.to_i.positive?
 
       key = /(?<![\w@])#{Regexp.escape(classification[:token].to_s)}(?![\w@])/
-      lines = LaTeXUtils.safe_read(file).lines
+      lines = LaTeXUtils.source_lines(file)
       (line.to_i - 1).downto([line.to_i - 50, 0].max) do |idx|
         text = lines[idx] && LaTeXUtils.strip_latex_comments(lines[idx])
         next unless text&.match?(key)
@@ -402,7 +409,7 @@ module LaTeXDiagnostics
       pattern = /(?<![[:alnum:]])#{Regexp.escape(text)}(?![[:alnum:]])/
       punctuation = !text.match?(/[[:alnum:]]/)
       collect_source_candidates.each do |file|
-        found = short_text_lines(LaTeXUtils.safe_read(file).lines, pattern)
+        found = short_text_lines(LaTeXUtils.source_lines(file), pattern)
         next if found.empty?
         return nil if punctuation && found.size > 1
 
@@ -421,7 +428,7 @@ module LaTeXDiagnostics
 
     def joined_source(file)
       joined = +''
-      starts = LaTeXUtils.safe_read(file).each_line.map do |line|
+      starts = LaTeXUtils.source_lines(file).each.map do |line|
         offset = joined.size
         joined << LaTeXUtils.strip_latex_comments(line).gsub(/[\s{}]+/, '') # braces only group
         offset
@@ -435,7 +442,7 @@ module LaTeXDiagnostics
       # An invisible glyph is named by code point in the message; search for the character itself.
       glyph = [Regexp.last_match(1).hex].pack('U') if glyph =~ /\AU\+([0-9A-Fa-f]{4,6})\z/
       collect_source_candidates.each do |file|
-        LaTeXUtils.safe_read(file).each_line.with_index(1) do |line, line_no|
+        LaTeXUtils.source_lines(file).each.with_index(1) do |line, line_no|
           return [file, line_no] if LaTeXUtils.strip_latex_comments(line).include?(glyph)
         end
       end
@@ -454,7 +461,7 @@ module LaTeXDiagnostics
         (?:\[[^\]]*\])?\s*\{[^}]*#{Regexp.escape(stem)}[^}]*\}
       /x
       collect_source_candidates.each do |file|
-        LaTeXUtils.safe_read(file).each_line.with_index(1) do |line, line_no|
+        LaTeXUtils.source_lines(file).each.with_index(1) do |line, line_no|
           return [file, line_no] if LaTeXUtils.strip_latex_comments(line).match?(pattern)
         end
       end

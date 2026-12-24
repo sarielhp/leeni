@@ -344,7 +344,7 @@ module LaTeXDiagnostics
       ended = stop[:line].to_i
       return false unless opened.positive? && opened <= ended
 
-      lines = LaTeXUtils.safe_read(stop[:file]).lines
+      lines = LaTeXUtils.source_lines(stop[:file])
       ((opened + 1)...ended).none? { |no| lines[no - 1].to_s.strip.empty? }
     end
 
@@ -377,7 +377,7 @@ module LaTeXDiagnostics
 
     # The hint names the value to brace (TeX.SE 325991, 69425).
     def retag_bracket_runaways(errors)
-      lines = LaTeXUtils.safe_read(@filename).lines
+      lines = LaTeXUtils.source_lines(@filename)
       errors.each do |error|
         next unless RUNAWAY_IDS.include?(error[:catalog_id])
 
@@ -406,7 +406,7 @@ module LaTeXDiagnostics
     def retag_at_sign_splits(errors)
       # Errors are placed at their source line later; the name is looked for
       # in the whole main file.
-      text = LaTeXUtils.safe_read(@filename).lines.map { |l| LaTeXUtils.strip_latex_comments(l) }.join
+      text = LaTeXUtils.source_lines(@filename).map { |l| LaTeXUtils.strip_latex_comments(l) }.join
       errors.each do |error|
         next unless error[:catalog_id] == :undefined_control_sequence && error[:token].to_s.match?(/\A\\[A-Za-z]+\z/)
 
@@ -455,7 +455,7 @@ module LaTeXDiagnostics
     # wherever it is; later undefined primitives in the body are the same
     # fault, the package's commands used (chickenize, TeX.SE 675705).
     def engine_primary_places(primaries)
-      lines = LaTeXUtils.safe_read(@filename).lines
+      lines = LaTeXUtils.source_lines(@filename)
       places = {}
       primaries.each do |error, engine|
         next if places.key?(error_place(error))
@@ -501,7 +501,7 @@ module LaTeXDiagnostics
     # A group note TeX gives for a package file names a line of that file;
     # past the end of the main file it is not a line of the document.
     def suppress_foreign_group_notes(errors)
-      size = LaTeXUtils.safe_read(@filename).lines.size
+      size = LaTeXUtils.source_lines(@filename).size
       errors.reject do |error|
         error[:catalog_id] == :unclosed_group_at_end && error[:line].to_i > size &&
           format_display_path(error[:file]) == format_display_path(@filename)
@@ -580,9 +580,12 @@ module LaTeXDiagnostics
 
     def report_llm_mode_errors(analysis, content, io: $stderr)
       log_tail = analysis.errors.empty? ? content : nil
-      records = diagnostic_records(analysis, %i[errors alerts])
+      # Only the errors shown are made into records: that is what computes their hints.
+      errors = analysis.errors.first(LaTeXAgentPresenter::MAX_ERRORS_SHOWN).map { |item| normalize_diagnostic(item, 'errors') }
+      alerts = diagnostic_records(analysis, %i[alerts])[:alerts]
       presenter = LaTeXAgentPresenter.new(@options)
-      presenter.render_diagnostics(**records, log_tail: log_tail, file: @filename, io: io)
+      presenter.render_diagnostics(errors: errors, alerts: alerts, error_count: analysis.errors.size, log_tail: log_tail,
+                                   file: @filename, io: io)
     end
 
     # A failed pass reports its errors and, as -llm does, its alerts: a silent
@@ -642,7 +645,7 @@ module LaTeXDiagnostics
       return unless detail.match?(/no \\bibstyle command/)
 
       collect_source_candidates.each do |source|
-        LaTeXUtils.safe_read(source).each_line.with_index(1) do |text, line_no|
+        LaTeXUtils.source_lines(source).each.with_index(1) do |text, line_no|
           return [source, line_no] if LaTeXUtils.strip_latex_comments(text).match?(/\\bibliography\s*\{/)
         end
       end

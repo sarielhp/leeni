@@ -20,24 +20,15 @@ module LaTeXDiagnostics
                 line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ ||
                 line =~ /^Missing character:/ || line =~ /^(?:LIT_LBL|BIB_ENTRY|LEENI_FLOAT_IN_BOX):/
 
-      pos = 0
-      len = line.length
-      while pos < len
-        ch = line[pos]
-        if ch == '('
-          sub = line[pos..]
-          if (m = sub.match(LOG_FILE_PATTERN))
-            file_stack.push(m[1] || m[2])
-            pos += m[0].length
-          else
-            file_stack.push(nil)
-            pos += 1
-          end
-        elsif ch == ')'
-          file_stack.pop unless file_stack.empty?
-          pos += 1
+      pos = -1
+      while (pos = line.index(/[()]/, pos + 1))
+        if line[pos] == ')'
+          file_stack.pop
+        elsif (m = line[pos..].match(LOG_FILE_PATTERN))
+          file_stack.push(m[1] || m[2])
+          pos += m[0].length - 1
         else
-          pos += 1
+          file_stack.push(nil)
         end
       end
     end
@@ -420,13 +411,22 @@ module LaTeXDiagnostics
       token.empty? ? nil : token
     end
 
+    # The errors of a log. The checks for a stale bibliography and a broken
+    # cache and then the report all ask for those of the same pass: it is read
+    # once, and each of them gets items of its own to annotate.
     def extract_errors(content)
+      key = [content, @pass_started_at]
+      @parsed_log = [key, parse_errors(content)] unless @parsed_log&.first == key
+      @parsed_log.last.map(&:dup)
+    end
+
+    def parse_errors(content)
+      @load_locations = {}
       errors = []
       clean_content = join_error_continuations(LaTeXUtils.filter_subcommand_noise(content))
       lines = clean_content.lines.map { |line| line.match?(LUA_TRACEBACK_FRAME) ? unlocate_tool_script_error(line) : line }
       file_stack = [@filename]
-      last_bib_entry_key = nil
-      last_bib_entry_file = nil
+      last_bib_entry_key = last_bib_entry_file = nil
       i = 0
 
       while i < lines.size
@@ -483,7 +483,7 @@ module LaTeXDiagnostics
       match = content.match(ENGINE_REQUIRED)
       package = File.basename(innermost_open_package(match.pre_match).to_s, '.sty')
       load = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b#{Regexp.escape(package)}\b/
-      line = LaTeXUtils.safe_read(@filename).lines.index { |l| LaTeXUtils.strip_latex_comments(l).match?(load) }.to_i + 1
+      line = LaTeXUtils.source_lines(@filename).index { |l| LaTeXUtils.strip_latex_comments(l).match?(load) }.to_i + 1
       fake = ["./#{@filename}:#{line}: Package #{package} Error: #{match[1]} is required to compile this document.\n"]
       build_error_entry(fake, 0, @filename, [@filename], bib_entry: nil).first
     end
@@ -513,7 +513,7 @@ module LaTeXDiagnostics
       file = match[1]
       line = match[2].to_i
       written = match.pre_match.scan(/\\ignorespaces ([^{}\\]{3,}?)\}/).flatten.last
-      found = written && LaTeXUtils.safe_read(@filename).lines.index { |l| l.include?(written.strip) }
+      found = written && LaTeXUtils.source_lines(@filename).index { |l| l.include?(written.strip) }
       if found
         file = @filename
         line = found + 1
@@ -594,7 +594,6 @@ module LaTeXDiagnostics
 
       err[:root_line] = root_line
       err[:root_col] = root_col
-      err[:formatted] = format_error_block(err[:err_block], err[:line], catalog: err[:catalog], item: err)
     end
 
     # "Paragraph ended" at a blank line, with the argument's ] or } after it:
@@ -604,7 +603,7 @@ module LaTeXDiagnostics
     def blank_line_inside_closed_argument?(err)
       return false unless err[:text].to_s.match?(/Paragraph ended before/)
 
-      lines = LaTeXUtils.safe_read(LaTeXErrorCatalog.find_source_file(err[:file]).to_s).lines
+      lines = LaTeXUtils.source_lines(LaTeXErrorCatalog.find_source_file(err[:file]).to_s)
       at = err[:line].to_i
       return false unless at.positive? && lines[at - 1].to_s.strip.empty?
 
@@ -615,7 +614,6 @@ module LaTeXDiagnostics
       err[:catalog] = (err[:catalog] || {}).merge(
         hint: 'A blank line inside this argument (an option list, a braced argument) ends it: remove the blank line'
       )
-      err[:formatted] = format_error_block(err[:err_block], err[:line], catalog: err[:catalog], item: err)
     end
 
     # Whether a ] or } closes something opened before these lines.
@@ -671,7 +669,6 @@ module LaTeXDiagnostics
         source: :compiler, synthetic: false,
         bib_entry: bib_entry, token: token
       }
-      item[:formatted] = format_error_block(err_block, line_no, catalog: classification, item: item)
       [item, next_idx]
     end
 
@@ -724,7 +721,7 @@ module LaTeXDiagnostics
       lines << (field_text ? "l.#{line_no} #{field_text}" : "l.#{line_no}")
 
       hint = token ? "Offending token '#{token}' found on this line." : 'Entry typeset here when compilation failed.'
-      item = {
+      {
         file: file_name,
         line: line_no,
         line_str: line_no.to_s,
@@ -739,8 +736,6 @@ module LaTeXDiagnostics
         citekey: citekey,
         token: token
       }
-      item[:formatted] = format_error_block(lines, line_no, catalog: { hint: hint }, item: item)
-      item
     end
 
     # File, shown line and message; for an error shown away from where TeX
@@ -775,11 +770,6 @@ module LaTeXDiagnostics
           item = first.dup
           item[:repeat_count] = group.size
           item[:repeat_lines] = group.map { |e| e[:line] }.uniq
-          item[:formatted] = format_error_block(
-            first[:err_block], first[:line] || 0,
-            catalog: first[:catalog], repeat_count: group.size,
-            item: item
-          )
           item[:err_block] = first[:err_block] + ["  (Repeated #{group.size} times on line #{first[:line]})"] if @options[:emacs]
           clustered << item
         else

@@ -550,7 +550,6 @@ module LatexBuildRuntime
     tree_bbl = File.basename(item[:file].to_s)
     item[:file] = tree_bbl if File.file?(tree_bbl) && FileUtils.identical?(tree_bbl, item[:file].to_s)
     item[:catalog] = (item[:catalog] || {}).merge(note: UNREGENERABLE_BBL_HINT)
-    item[:formatted] = format_error_block(item[:err_block], item[:line] || 0, catalog: item[:catalog], item: item)
   end
 
   # The first error of the pass sits in a generated file (.aux, .toc, .bbl,

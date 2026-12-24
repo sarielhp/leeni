@@ -265,6 +265,46 @@ class TestLeeniBuildRuntime < LeeniTestBase
     assert_includes out, 'Compilation timed out'
   end
 
+  def test_latex_comment_start_counts_the_backslashes_before_each_percent
+    { 'a % b' => 2, '% b' => 0, 'a \\% b' => nil, 'a \\\\% b' => 4, '\\% x % y' => 5, '\\\\\\% z' => nil, 'plain' => nil,
+      'é \\% ü % x' => 7 }.each do |line, expected|
+      assert_equal [expected], [LaTeXUtils.latex_comment_start(line)], line
+    end
+  end
+
+  def test_source_lines_are_read_again_after_the_file_changes
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'a.tex')
+      File.write(path, "one\ntwo\n")
+      first = LaTeXUtils.source_lines(path)
+      assert_equal %W[one\n two\n], first
+      assert_same first, LaTeXUtils.source_lines(path)
+      File.write(path, "one\ntwo\nthree\n")
+      assert_equal 3, LaTeXUtils.source_lines(path).size
+      File.delete(path)
+      assert_empty LaTeXUtils.source_lines(path)
+      assert_empty LaTeXUtils.source_lines(nil)
+    end
+  end
+
+  # The checks that precede the report of a failed pass ask for its errors too.
+  def test_one_log_is_parsed_once_and_each_reader_gets_its_own_errors
+    log = "./main.tex:3: Undefined control sequence.\nl.3 \\nosuchthing\n"
+    builder = LatexBuilder.new('main.tex', { color: false })
+    parsed = 0
+    parse = builder.method(:parse_errors)
+    builder.define_singleton_method(:parse_errors) do |content|
+      parsed += 1
+      parse.call(content)
+    end
+    first = builder.extract_errors(log)
+    first.first[:line] = 99
+    assert_equal 3, builder.extract_errors(log).first[:line]
+    assert_equal 1, parsed
+    builder.extract_errors("#{log}\n")
+    assert_equal 2, parsed
+  end
+
   def test_strip_latex_comments_parity_and_line_preservation
     raw = <<~TEX
       \\documentclass{article}

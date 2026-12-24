@@ -66,9 +66,18 @@ module LaTeXErrorCatalog
     end
   end
 
+  @closest_commands = {}
+
+  # Remembered per command: a broken preamble reports the same few undefined
+  # commands hundreds of times, and the log of a failed pass is read repeatedly.
   def self.find_closest_command(cmd, project_macros = [])
     return nil if cmd.length < 3
 
+    key = [cmd, project_macros]
+    @closest_commands.fetch(key) { @closest_commands[key] = search_closest_command(cmd, project_macros) }
+  end
+
+  def self.search_closest_command(cmd, project_macros)
     ci_match = (project_macros + COMMON_COMMANDS + PACKAGE_COMMANDS.keys).find do |c|
       c.casecmp(cmd).zero? && c != cmd
     end
@@ -96,9 +105,9 @@ module LaTeXErrorCatalog
       next if c == cmd
 
       same_first = c[0] == cmd[0] ? 0 : 1
-      dist = LaTeXUtils.keyboard_edit_distance(cmd, c)
-      next if same_first == 1 && dist > 0.85
-      next if dist > threshold
+      limit = same_first == 1 ? [threshold, 0.85].min : threshold
+      dist = LaTeXUtils.keyboard_edit_distance(cmd, c, limit: limit)
+      next if dist > limit
 
       is_proj = project_macros.include?(c) ? 0 : 1
       scored << { cand: c, dist: dist, is_proj: is_proj, same_first: same_first }
@@ -177,13 +186,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file)
     return [nil, nil] unless source_file && line&.to_i&.positive?
 
-    lines = begin
-      File.readlines(source_file)
-    rescue StandardError
-      nil
-    end
-    return [nil, nil] unless lines
-
+    lines = LaTeXUtils.source_lines(source_file)
     err_idx = line.to_i - 1
     return [nil, nil] if err_idx.negative? || err_idx >= lines.size
 
@@ -217,6 +220,7 @@ module LaTeXErrorCatalog
   # (TeX.SE 394939). @ is a letter only where the name has one: \z undefined
   # is the \z of a \z@ written without \makeatletter (78474).
   def self.cs_index(line, name)
+    return nil unless line.include?(name)
     return line.index(name) unless name.match?(/[A-Za-z@]\z/)
 
     letters = name.include?('@') ? '[A-Za-z@]' : '[A-Za-z]'
@@ -298,7 +302,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file_path)
     return nil unless source_file && error_line&.to_i&.positive?
 
-    lines = File.readlines(source_file)
+    lines = LaTeXUtils.source_lines(source_file)
     idx = [error_line.to_i - 1, lines.size - 1].min
     return nil if idx.negative?
 
@@ -447,7 +451,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file_path)
     return nil unless source_file && error_line&.to_i&.positive?
 
-    lines = File.readlines(source_file)
+    lines = LaTeXUtils.source_lines(source_file)
     err_idx = [error_line.to_i - 1, lines.size - 1].min
     return nil if err_idx.negative?
 
@@ -508,11 +512,15 @@ module LaTeXErrorCatalog
 
       token = extract_token(entry, match, err_block, file: file, line: line)
       _cs, macro = entry[:id] == :undefined_control_sequence ? extract_undefined_cs_info(err_block) : [token, nil]
-      hint = resolve_hint(entry[:hint], token, file: file, macro: macro, junk_dir: junk_dir)
+      # A suggestion searches every known command, and few of the errors of a
+      # broken preamble are shown: it waits until something reads the hint.
+      deferred = entry[:id] == :undefined_control_sequence
+      find_hint = -> { resolve_hint(entry[:hint], token, file: file, macro: macro, junk_dir: junk_dir) }
+      hint = deferred ? nil : find_hint.call
       root_line, root_col = extract_root_location(entry, token, hint, file, line, err_block: err_block)
       why, fix = explanation(entry, token, macro)
 
-      return {
+      found = {
         id: entry[:id],
         title: entry[:title],
         token: token,
@@ -525,8 +533,17 @@ module LaTeXErrorCatalog
         doc_url: doc_url(entry[:doc_slug]),
         show_doc: entry[:show_doc]
       }
+      return deferred ? defer_hint(found, find_hint) : found
     end
     nil
+  end
+
+  # The classification with :hint computed (and kept) on first read; [], dig
+  # and merge see it like any other field.
+  def self.defer_hint(found, find_hint)
+    found.delete(:hint)
+    found.default_proc = proc { |hash, key| hash[key] = find_hint.call if key == :hint }
+    found
   end
 
   # An undefined command met while expanding a macro is explained in terms of
@@ -575,7 +592,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file)
     return nil unless source_file
 
-    lines = File.readlines(source_file)
+    lines = LaTeXUtils.source_lines(source_file)
     last = line.to_i.positive? ? [line.to_i, lines.size].min : lines.size
     first = [last - RUNAWAY_SEARCH_LINES, 0].max
     # A blank line is shown as \par, which the source does not spell out.
@@ -621,7 +638,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file)
     return nil unless source_file && line&.to_i&.positive?
 
-    lines = File.readlines(source_file)
+    lines = LaTeXUtils.source_lines(source_file)
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 
@@ -637,7 +654,7 @@ module LaTeXErrorCatalog
     source_file = find_source_file(file)
     return nil unless source_file && line&.to_i&.positive?
 
-    lines = File.readlines(source_file)
+    lines = LaTeXUtils.source_lines(source_file)
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 

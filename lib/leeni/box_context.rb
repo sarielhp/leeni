@@ -111,7 +111,7 @@ module LaTeXBoxContext
     path = LaTeXErrorCatalog.find_source_file(file)
     return {} unless path && line.to_i.positive?
 
-    lines = LaTeXUtils.safe_read(path).lines
+    lines = LaTeXUtils.source_lines(path)
     return describe_display(lines, line.to_i) if kind == 'detected_line'
 
     describe_span(lines, line.to_i, (line_end || line).to_i)

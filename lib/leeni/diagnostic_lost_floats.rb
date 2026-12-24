@@ -55,7 +55,6 @@ module LaTeXDiagnostics
       # --emacs prints the raw block, whose first line AUCTeX reads as file:line.
       item[:err_block] = [item[:err_block].first.to_s.sub(/\A.*?:\d+:/, "#{culprit[:file]}:#{culprit[:line]}:"),
                           *item[:err_block].drop(1)]
-      item[:formatted] = format_error_block(item[:err_block], culprit[:line], catalog: item[:catalog], item: item)
     end
 
     def lost_float_hint(culprit, noticed, others)

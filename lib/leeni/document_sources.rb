@@ -38,7 +38,10 @@ class LeeniDocumentSources
     return nil unless fls_path && File.file?(fls_path)
     return nil if pass_started_at && File.mtime(fls_path) < pass_started_at - MTIME_SLACK
 
-    sources = new(fls_path, junk_dir: junk_dir)
+    stat = File.stat(fls_path)
+    key = [File.expand_path(fls_path), stat.mtime, stat.size, junk_dir, Dir.pwd]
+    @last = [key, new(fls_path, junk_dir: junk_dir)] unless @last&.first == key
+    sources = @last.last
     sources unless sources.inputs.empty? # unreadable or cut off: it names nothing
   end
 

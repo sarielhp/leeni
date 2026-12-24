@@ -293,7 +293,7 @@ module LaTeXDiagnostics
       real_file = LaTeXErrorCatalog.find_source_file(file_path) || file_path
       return nil unless real_file && File.file?(real_file)
 
-      lines = LaTeXUtils.safe_read(real_file).lines
+      lines = LaTeXUtils.source_lines(real_file)
       idx = line_no - 1
       return nil if idx.negative? || idx >= lines.size
 

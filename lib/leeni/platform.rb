@@ -143,7 +143,7 @@ module LeeniPlatform
     FileUtils.mkdir_p(dir)
     perm = resolve_atomic_mode(path, mode)
     tmp = create_sibling_temp(dir, File.basename(path), perm) { |f| f.write(content) }
-    File.rename(tmp, path)
+    retry_eintr { File.rename(tmp, path) }
     tmp = nil
     path
   ensure
@@ -154,12 +154,12 @@ module LeeniPlatform
   def atomic_copy(src, dst, preserve_mtime: false)
     dir = File.dirname(dst)
     FileUtils.mkdir_p(dir)
-    src_stat = File.stat(src)
+    src_stat = retry_eintr { File.stat(src) }
     tmp = create_sibling_temp(dir, File.basename(dst), src_stat.mode & 0o777) do |f|
       File.open(src, 'rb') { |inp| IO.copy_stream(inp, f) }
     end
-    File.utime(src_stat.atime, src_stat.mtime, tmp) if preserve_mtime
-    File.rename(tmp, dst)
+    retry_eintr { File.utime(src_stat.atime, src_stat.mtime, tmp) } if preserve_mtime
+    retry_eintr { File.rename(tmp, dst) }
     tmp = nil
     dst
   ensure
@@ -180,12 +180,23 @@ module LeeniPlatform
     attempts = 0
     begin
       tmp = File.join(dir, ".#{base}.leeni.#{Process.pid}.#{SecureRandom.hex(4)}")
-      File.open(tmp, flags, perm, &)
-      File.chmod(perm, tmp) unless windows?
+      retry_eintr { File.open(tmp, flags, perm, &) }
+      retry_eintr { File.chmod(perm, tmp) } unless windows?
       tmp
     rescue Errno::EEXIST
       attempts += 1
       retry if attempts < 8
+      raise
+    end
+  end
+
+  def retry_eintr(max_attempts = 4)
+    attempts = 0
+    begin
+      yield
+    rescue Errno::EINTR
+      attempts += 1
+      retry if attempts < max_attempts
       raise
     end
   end

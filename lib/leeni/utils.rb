@@ -536,7 +536,12 @@ module LaTeXUtils
     puts "Cleaning LaTeX auxiliary files in #{rel_path}..." if verbose
 
     Dir.chdir(target_dir) do
-      JUNK_BUILD_DIRS.each { |d| FileUtils.rm_rf(d) }
+      JUNK_BUILD_DIRS.each do |d|
+        parent = File.dirname(d)
+        next if parent != '.' && LeeniPlatform.symlink_in_path?(parent, base: '.')
+
+        FileUtils.rm_rf(d)
+      end
       JUNK_PATTERNS.each do |pat|
         Dir.glob(pat).each { |f| FileUtils.rm_f(f) }
       end

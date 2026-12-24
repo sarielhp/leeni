@@ -180,7 +180,7 @@ class LaTeXBibManager
     end
 
     record_bbl_inputs(tool, fnbbl)
-    @builder.update_target_file(fnbbl, root_bbl) if options[:trace] || File.exist?(root_bbl)
+    @builder.update_target_file(fnbbl, root_bbl) if !options[:no_export] && (options[:trace] || File.exist?(root_bbl))
     true
   end
 
@@ -262,7 +262,7 @@ class LaTeXBibManager
     return unless previous
 
     backup = "#{root_bbl}.bak"
-    FileUtils.cp(previous, backup, preserve: true)
+    FileUtils.cp(previous, backup, preserve: true) unless options[:no_export]
     FileUtils.cp(previous, File.join(junk_dir, File.basename(backup)), preserve: true)
   end
 
@@ -271,9 +271,10 @@ class LaTeXBibManager
   def restore_bibliography(junk_bbl, previous)
     return FileUtils.rm_f(junk_bbl) unless previous
 
-    backup = "#{bfilename}.bbl.bak"
-    source = File.file?(backup) ? backup : previous
-    FileUtils.cp(source, junk_bbl, preserve: true) unless source == junk_bbl
+    junk_backup = File.join(junk_dir, "#{bfilename}.bbl.bak")
+    root_backup = "#{bfilename}.bbl.bak"
+    source = [junk_backup, root_backup, previous].find { |cand| cand && File.file?(cand) }
+    FileUtils.cp(source, junk_bbl, preserve: true) if source && source != junk_bbl
   end
 
   def discover_bib_files(aux_contents = nil)

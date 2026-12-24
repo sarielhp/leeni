@@ -205,7 +205,7 @@ class LatexBuilder
     total_t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC) if @options[:time]
 
     unless run_convergence_loop_with_recovery
-      sync_bbl_to_root if @options[:trace]
+      sync_bbl_to_root if @options[:trace] && !@options[:no_export]
       LaTeXIndicator.stop(clear: true, enabled: interactive_tty?)
       report_bibliography_failure(bib_manager.bib_fatal_detail.to_s) if bib_fatal?
       return 'failed'

@@ -435,27 +435,22 @@ module LaTeXConfig
 
   def self.init_gitignore!(dir = '.')
     target = File.join(dir, '.gitignore')
+    raise Errno::ELOOP, "Refusing to modify symlinked #{target}" if File.symlink?(target)
+
     unless File.exist?(target)
-      File.binwrite(target, DEFAULT_GITIGNORE_TEMPLATE)
+      LeeniPlatform.atomic_write(target, DEFAULT_GITIGNORE_TEMPLATE)
       puts "      Created #{target} with standard leeni and LaTeX ignore rules."
       return [target, :created]
     end
-
     existing_lines = File.read(target).lines.map(&:strip)
     normalized_existing = existing_lines.map { |l| l.delete_prefix('/').delete_suffix('/') }
-
-    missing = GITIGNORE_LATEX_ENTRIES.reject do |entry|
-      norm = entry.delete_prefix('/').delete_suffix('/')
-      normalized_existing.include?(norm)
-    end
-
+    missing = GITIGNORE_LATEX_ENTRIES.reject { |e| normalized_existing.include?(e.delete_prefix('/').delete_suffix('/')) }
     if missing.empty?
       puts "      #{target} is already up-to-date."
       return [target, :unchanged]
     end
-
-    addition = "\n# Added by leeni --gitignore-init\n" + missing.join("\n") + "\n"
-    File.open(target, 'ab') { |f| f.write(addition) }
+    addition = "\n# Added by leeni --gitignore-init\n#{missing.join("\n")}\n"
+    LeeniPlatform.atomic_write(target, File.binread(target) + addition)
     puts "      Updated #{target} (+#{missing.size} #{missing.size == 1 ? 'entry' : 'entries'} added)."
     [target, :updated]
   end

@@ -63,7 +63,9 @@ module LatexCLITargets
       warn Rainbow("[FAIL] #{problem}").red.bright
       exit 1
     end
-    builder = LatexBuilder.new(target, options.merge(force: true, no_env: false))
+    build_opts = options.merge(force: true, no_env: false)
+    build_opts[:no_export] = true if options[:dry_run]
+    builder = LatexBuilder.new(target, build_opts)
     exit 1 unless builder.run!
     exit 1 unless LatexIndependizer.new(builder).run!
   end
@@ -71,7 +73,8 @@ module LatexCLITargets
   # The recorder file of a successful build lists the files the paper uses;
   # a failed build leaves .gitignore alone.
   def process_gitignore_target(target, options)
-    builder = LatexBuilder.new(target, options)
+    build_opts = options[:dry_run] ? options.merge(no_export: true) : options
+    builder = LatexBuilder.new(target, build_opts)
     unless builder.run!
       warn Rainbow('[FAIL] The paper did not build; .gitignore was not changed.').red.bright
       exit 1
@@ -81,7 +84,8 @@ module LatexCLITargets
 
   # Only a successful build says which figures the paper reads.
   def process_figs_archive_target(target, options)
-    builder = LatexBuilder.new(target, options)
+    build_opts = options[:dry_run] ? options.merge(no_export: true) : options
+    builder = LatexBuilder.new(target, build_opts)
     unless builder.run!
       warn Rainbow('[FAIL] The paper did not build; no figure was moved.').red.bright
       exit 1

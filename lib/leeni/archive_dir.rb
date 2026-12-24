@@ -10,6 +10,7 @@
 # ==============================================================================
 
 require 'open3'
+require_relative 'platform'
 
 module LeeniArchiveDir
   DIR = 'archive'
@@ -21,11 +22,16 @@ module LeeniArchiveDir
   # Runs in the project directory.
   def self.keep_out_of_git
     return unless File.file?('.gitignore')
+
+    if File.symlink?('.gitignore')
+      warn Rainbow('[WARN] .gitignore is a symbolic link; refusing to modify it.').yellow
+      return
+    end
     return if ignored?
 
     content = LaTeXUtils.safe_read('.gitignore')
     separator = content.empty? || content.end_with?("\n") ? '' : "\n"
-    File.binwrite('.gitignore', "#{separator}\n# leeni archive (backups, unused figures)\n#{IGNORE_LINE}\n", mode: 'a')
+    LeeniPlatform.atomic_write('.gitignore', "#{content}#{separator}\n# leeni archive (backups, unused figures)\n#{IGNORE_LINE}\n")
     puts " -- Added #{IGNORE_LINE} to .gitignore"
   rescue SystemCallError => e
     warn Rainbow("[WARN] Could not add #{IGNORE_LINE} to .gitignore: #{e.message}").yellow

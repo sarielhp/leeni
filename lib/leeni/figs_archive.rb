@@ -12,6 +12,7 @@
 # ==============================================================================
 
 require 'fileutils'
+require_relative 'platform'
 require_relative 'archive_dir'
 
 class LeeniFigsArchive
@@ -29,7 +30,7 @@ class LeeniFigsArchive
   # Runs in the paper's directory.
   def run!
     Dir.chdir(File.expand_path(@builder.bdir)) do
-      next false if linked_figs_dir?
+      next false if linked_figs_dir? || linked_archive_dir?
       next no_figs_dir unless File.directory?(FIGS_DIR)
 
       used = used_figures
@@ -48,6 +49,13 @@ class LeeniFigsArchive
     true
   end
 
+  def linked_archive_dir?
+    return false unless File.symlink?(LeeniArchiveDir::DIR) || File.symlink?(TARGET)
+
+    warn Rainbow("[FAIL] #{LeeniArchiveDir::DIR}/ or #{TARGET}/ is a symbolic link; refusing to archive figures through it.").red.bright
+    true
+  end
+
   def no_figs_dir
     puts Rainbow("==> No #{FIGS_DIR}/ directory; nothing to archive.").green
     true
@@ -62,16 +70,41 @@ class LeeniFigsArchive
       return nil
     end
 
-    root = File.realpath('.') + File::SEPARATOR
-    LaTeXUtils.safe_read(fls).each_line.filter_map do |line|
+    logical_root = File.expand_path('.') + File::SEPARATOR
+    real_root = File.realpath('.') + File::SEPARATOR
+    used = []
+    LaTeXUtils.safe_read(fls).each_line do |line|
       next unless line.start_with?('INPUT ')
 
-      real = realpath(line.delete_prefix('INPUT ').strip)
-      next unless real&.start_with?(root)
+      raw = line.delete_prefix('INPUT ').strip
+      record_used_figure_paths(raw, logical_root, real_root, used)
+    end
+    used.uniq
+  end
 
-      rel = real.delete_prefix(root)
-      rel if rel.start_with?("#{FIGS_DIR}/")
-    end.uniq
+  def record_used_figure_paths(raw, logical_root, real_root, used)
+    expanded = File.expand_path(raw)
+    if expanded.start_with?(logical_root)
+      rel = expanded.delete_prefix(logical_root)
+      record_logical_fig_path(rel, used) if rel.start_with?("#{FIGS_DIR}/")
+    end
+
+    real = realpath(raw)
+    return unless real&.start_with?(real_root)
+
+    real_rel = real.delete_prefix(real_root)
+    used << real_rel if real_rel.start_with?("#{FIGS_DIR}/")
+  end
+
+  # Keeps both the referenced file and any symlinked subdirectory ancestor under
+  # figs/ so a symlinked directory whose figures were used is never archived.
+  def record_logical_fig_path(rel, used)
+    used << rel
+    parts = rel.split('/')
+    (2...parts.size).each do |len|
+      prefix = parts[0, len].join('/')
+      used << prefix if File.symlink?(prefix)
+    end
   end
 
   def realpath(path)
@@ -140,22 +173,50 @@ class LeeniFigsArchive
 
   def apply(moves)
     emptied = empty_dirs(moves)
-    moves.each { |rel| move(rel) }
+    completed = []
+    moves.each { |rel| move(rel, completed) }
     emptied.each { |dir| archive_empty_dir(dir) }
     LeeniArchiveDir.keep_out_of_git
     puts Rainbow("==> Moved #{moves.size} unused #{moves.size == 1 ? 'file' : 'files'} " \
                  "and #{emptied.size} empty #{emptied.size == 1 ? 'directory' : 'directories'} to #{TARGET}/.").green.bright
     true
   rescue SystemCallError => e
+    rollback_moves(completed)
     warn Rainbow("[FAIL] Could not archive the unused figures: #{e.message}").red.bright
     false
   end
 
-  def move(rel)
+  def move(rel, completed)
     dest = free_destination(File.join(LeeniArchiveDir::DIR, rel))
+    raise Errno::ELOOP, "Refusing to archive through symlink: #{dest}" if LeeniPlatform.symlink_in_path?(dest, base: '.')
+
     FileUtils.mkdir_p(File.dirname(dest))
-    File.rename(rel, dest)
+    move_entry(rel, dest)
+    completed << [rel, dest]
     puts " -- #{rel} -> #{dest}"
+  end
+
+  def move_entry(src, dest)
+    File.rename(src, dest)
+  rescue Errno::EXDEV
+    if File.symlink?(src)
+      File.symlink(File.readlink(src), dest)
+      File.unlink(src)
+    else
+      FileUtils.cp(src, dest, preserve: true)
+      FileUtils.rm_f(src)
+    end
+  end
+
+  def rollback_moves(completed)
+    completed.reverse_each do |src, dest|
+      next unless File.exist?(dest) || File.symlink?(dest)
+
+      FileUtils.mkdir_p(File.dirname(src))
+      move_entry(dest, src)
+    rescue SystemCallError
+      nil
+    end
   end
 
   # An earlier run may have archived a file of the same name: the new one

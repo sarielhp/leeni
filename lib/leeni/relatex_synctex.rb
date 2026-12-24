@@ -24,7 +24,7 @@ module LeeniRelatexSynctex
   COMMAND = 'relatex'
   # Builds that are not a plain export of NAME.pdf into the working tree.
   EXCLUDING_OPTIONS = %i[no_export score bib_missing deps zip zip_alone verify sandbox arxiv make_indep meta_only
-                         bib_extract bib_fix].freeze
+                         bib_extract bib_fix figs_archive_unused gitignore_init dry_run].freeze
   STATUS_TAIL_LINES = 5
   # The engine relatex builds with, and the one a preview's passes run instead.
   RELATEX_ENGINE = 'lualatex'

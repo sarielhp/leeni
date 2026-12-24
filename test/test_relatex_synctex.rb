@@ -20,25 +20,25 @@ class TestRelatexSynctex < LeeniTestBase
   def setup
     super
     skip 'relatex SyncTeX is POSIX-only (nice, process groups, /proc)' if Gem.win_platform?
+    @pids = []
     @saved_env = ENV.to_h.slice('PATH', 'SOURCE_DATE_EPOCH', 'FORCE_SOURCE_DATE', 'TZ')
     @dir = Dir.mktmpdir('leeni-relatex-')
     @bin = File.join(@dir, 'bin')
     FileUtils.mkdir_p([@bin, File.join(@dir, 'paper', 'junk')])
     File.write(File.join(@bin, 'relatex'), STUB)
-    File.chmod(0o755, File.join(@bin, 'relatex'))
+    LeeniPlatform.retry_eintr { File.chmod(0o755, File.join(@bin, 'relatex')) }
     File.write(File.join(@dir, 'paper', 'paper.tex'), "\\documentclass{article}\\begin{document}x\\end{document}\n")
     ENV['PATH'] = "#{@bin}#{File::PATH_SEPARATOR}#{ENV.fetch('PATH', nil)}"
     ENV.delete('SOURCE_DATE_EPOCH')
     ENV.delete('FORCE_SOURCE_DATE')
-    @pids = []
   end
 
   def teardown
     return super unless @dir
 
-    @pids.each do |pid|
+    (@pids || []).each do |pid|
       Process.kill('KILL', -pid)
-      Process.waitpid(pid, Process::WNOHANG)
+      Process.waitpid(pid)
     rescue SystemCallError
       nil
     end

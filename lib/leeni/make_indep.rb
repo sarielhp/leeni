@@ -89,7 +89,12 @@ class LatexIndependizer
     return false unless backup
 
     LeeniArchiveDir.keep_out_of_git
-    apply_plan(plan, '.')
+    begin
+      apply_plan(plan, '.')
+    rescue SystemCallError => e
+      warn Rainbow("[FAIL] Could not finish applying changes (#{e.message}); originals are saved in #{backup}.").red.bright
+      return false
+    end
     report(plan, backup)
     true
   end
@@ -97,11 +102,15 @@ class LatexIndependizer
   # Writing through a symbolic link would change the file it points to,
   # which may be shared with other papers.
   def no_linked_targets?(plan)
-    linked = plan.paths.select { |rel| File.symlink?(rel) }
+    linked = plan.paths.select { |rel| File.symlink?(rel) || LeeniPlatform.symlink_in_path?(rel, base: '.') }
+    if File.symlink?(ARCHIVE_DIR)
+      warn Rainbow("[FAIL] #{ARCHIVE_DIR}/ is a symbolic link; --make-indep will not write backups through it.").red.bright
+      return false
+    end
     return true if linked.empty?
 
-    warn Rainbow('[FAIL] These files are symbolic links; --make-indep will not write through them:').red.bright
-    linked.each { |rel| warn "       #{rel} -> #{File.readlink(rel)}" }
+    warn Rainbow('[FAIL] These files are (or sit inside) symbolic links; --make-indep will not write through them:').red.bright
+    linked.each { |rel| warn "       #{rel}" }
     warn '       Nothing was changed.'
     false
   end
@@ -402,12 +411,12 @@ class LatexIndependizer
     plan.copies.each do |dest, src|
       target = File.join(root, dest)
       FileUtils.mkdir_p(File.dirname(target))
-      FileUtils.cp(src, target)
+      LeeniPlatform.atomic_copy(src, target)
     end
     plan.edits.each do |rel, content|
       target = File.join(root, rel)
       FileUtils.mkdir_p(File.dirname(target))
-      File.binwrite(target, content)
+      LeeniPlatform.atomic_write(target, content)
     end
   end
 
@@ -429,11 +438,22 @@ class LatexIndependizer
       next if SKIP_IN_SANDBOX.include?(entry) || File.extname(entry).casecmp?('.zip')
       next if File.expand_path(entry) == junk
 
-      FileUtils.cp_r(entry, File.join(tmpdir, entry))
+      copy_sandbox_entry(entry, File.join(tmpdir, entry))
     end
     pdf = "#{@bfilename}.pdf"
-    built = File.join(@builder.junk_dir, pdf)
-    FileUtils.cp(built, File.join(tmpdir, pdf)) if !File.file?(pdf) && File.file?(built)
+    delivered = @builder.respond_to?(:delivered_pdf) ? @builder.delivered_pdf : File.join(@builder.junk_dir, pdf)
+    FileUtils.cp(delivered, File.join(tmpdir, pdf)) if delivered && File.file?(delivered) && !File.file?(File.join(tmpdir, pdf))
+  end
+
+  def copy_sandbox_entry(src, dest)
+    return if File.symlink?(src) && !File.exist?(src)
+
+    if File.directory?(src) && !File.symlink?(src)
+      FileUtils.mkdir_p(dest)
+      Dir.children(src).each { |child| copy_sandbox_entry(File.join(src, child), File.join(dest, child)) }
+    elsif File.file?(src)
+      FileUtils.cp(src, dest)
+    end
   end
 
   # --------------------------------------------------------------- backup

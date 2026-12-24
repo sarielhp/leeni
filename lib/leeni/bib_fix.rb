@@ -37,7 +37,8 @@ class LatexBibFix
 
   # True when, after the fix, no cited key is missing.
   def run!
-    builder = LatexBuilder.new(@target, @options)
+    build_opts = @options[:dry_run] ? @options.merge(no_export: true) : @options
+    builder = LatexBuilder.new(@target, build_opts)
     return false unless builder.run!
 
     plan_and_apply(builder) && rebuild_and_report
@@ -94,14 +95,21 @@ class LatexBibFix
     report(plan)
     @unresolved = plan.not_found.any? || plan.case_hints.any?
     return true if plan.empty? || @options[:dry_run]
+    return fail_with("Refusing to edit symbolic link: #{@target_file}") if File.symlink?(@target_file)
 
     text = File.binread(@target_file)
-    FileUtils.cp(@target_file, "#{@target_file}.bak")
-    tmp = "#{@target_file}.leeni-tmp"
-    File.binwrite(tmp, @fixer.render(text, plan))
-    File.rename(tmp, @target_file)
-    puts Rainbow("==> Updated #{@target_file} (previous version: #{@target_file}.bak)").green.bright
+    backup = backup_path_for(@target_file)
+    FileUtils.cp(@target_file, backup)
+    LeeniPlatform.atomic_write(@target_file, @fixer.render(text, plan))
+    puts Rainbow("==> Updated #{@target_file} (previous version: #{backup})").green.bright
     @changed = true
+  end
+
+  def backup_path_for(path)
+    default = "#{path}.bak"
+    return default unless File.exist?(default)
+
+    "#{path}.#{Time.now.strftime('%Y%m%d_%H%M%S')}.bak"
   end
 
   def report(plan)

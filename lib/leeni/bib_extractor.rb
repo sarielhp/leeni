@@ -10,6 +10,8 @@
 require 'fileutils'
 require 'open3'
 require_relative 'color'
+require_relative 'platform'
+require_relative 'tmp_space'
 require_relative 'utils'
 require_relative 'bib_checks'
 
@@ -61,14 +63,13 @@ class LaTeXBibExtractor
     target_abs = File.expand_path(target_name)
     return false unless validate_target_safety!(target_abs)
 
-    FileUtils.mkdir_p(junk_dir)
-    stage_file = File.join(junk_dir, "#{@bfilename}_extract_tmp.bib")
-    FileUtils.rm_f(stage_file)
+    LeeniTmp.mktmpdir('bib-extract') do |stage_dir|
+      stage_file = File.join(stage_dir, "#{@bfilename}_extract_tmp.bib")
+      success = biblatex? ? extract_biblatex(stage_file) : extract_bibtex(stage_file)
+      return false unless success
 
-    success = biblatex? ? extract_biblatex(stage_file) : extract_bibtex(stage_file)
-    return false unless success
-
-    verify_and_install!(stage_file, target_name)
+      verify_and_install!(stage_file, target_name)
+    end
   end
 
   def ensure_build_artifacts!
@@ -95,6 +96,10 @@ class LaTeXBibExtractor
   # -B writes only into the document directory (the caller has chdir'd there):
   # never into a subdirectory or any other place, a global .bib database included.
   def validate_target_safety!(target_abs)
+    if File.symlink?(target_abs)
+      warn Rainbow("==> Fatal Error: Refusing to overwrite symlinked bibliography file: #{target_abs}").red.bright
+      return false
+    end
     return true if File.identical?(File.dirname(target_abs), Dir.pwd)
 
     warn Rainbow('==> Fatal Error: Refusing to write the extracted bibliography outside the document directory:').red.bright
@@ -187,7 +192,7 @@ class LaTeXBibExtractor
 
     backup_existing_target!(target_name) if File.exist?(target_name)
 
-    FileUtils.mv(stage_file, target_name)
+    LeeniPlatform.atomic_copy(stage_file, target_name)
     puts Rainbow("==> Extracted #{stats[:entries]} citations and #{stats[:strings]} @string macros to: #{target_name}").green.bright
     print_workflow_hint(target_name)
     true

@@ -10,6 +10,7 @@
 require 'fileutils'
 require 'json'
 require_relative 'build_workspace'
+require_relative 'option_specs'
 
 module LaTeXConfig
   CONFIG_DIR = File.expand_path('~/.config/leeni')
@@ -511,25 +512,9 @@ module LaTeXConfig
     false
   end
 
-  # [set when the option was given, config key, option holding the value]
-  SAVABLE_CLI_MAPPINGS = [
-    %i[explicit_index index index], %i[engine_explicit engine engine], %i[explicit_passes passes passes],
-    %i[explicit_bib bib bib], %i[explicit_timeout timeout timeout], %i[explicit_context_lines context_lines context_lines],
-    %i[explicit_update_on_diff update_on_diff update_on_diff],
-    %i[explicit_relatex_synctex relatex_synctex relatex_synctex],
-    %i[explicit_xelatex_preview xelatex_preview xelatex_preview], %i[explicit_tagging tagging tagging],
-    %i[explicit_draft_passes draft_passes draft_passes], %i[explicit_final final final],
-    %i[explicit_time time time], %i[explicit_raw raw raw], %i[explicit_trace trace trace],
-    %i[explicit_werror werror werror], %i[explicit_emacs emacs emacs], %i[explicit_help_style help_style help_style],
-    %i[theme_arg theme theme_arg], %i[explicit_color color color], %i[explicit_link links link],
-    %i[explicit_lock lock lock], %i[explicit_alert_hbox alert_overfull_pt alert_overfull_pt],
-    %i[explicit_whatever_pt whatever_overfull_pt whatever_overfull_pt],
-    %i[explicit_mirror_subdirs auto_mirror_subdirs auto_mirror_subdirs],
-    %i[explicit_junk_dir junk_dir junk_dir], %i[explicit_styles_inject styles_inject inject_styles],
-    %i[main_file_explicit main_file main_file]
-  ].map { |flag, key, option| [flag, key.to_s, option] }.freeze
-
-  UNSETTABLE_KEYS = SAVABLE_CLI_MAPPINGS.map { |mapping| mapping[1] }.reject { |key| key == 'styles_inject' }.freeze
+  # [set when the option was given, config key, option holding the value, optional nested section]
+  SAVABLE_CLI_MAPPINGS = LeeniOptionSpecs.savable_mappings
+  UNSETTABLE_KEYS = LeeniOptionSpecs.unsettable_keys
 
   def self.resolve_config_target(scope, dir)
     return GLOBAL_CONFIG_FILE if scope == :global
@@ -603,12 +588,12 @@ module LaTeXConfig
 
   def self.extract_savable_settings(options)
     settings = {}
-    SAVABLE_CLI_MAPPINGS.each do |flag_key, config_key, option|
+    SAVABLE_CLI_MAPPINGS.each do |flag_key, config_key, option, section|
       next unless options[flag_key]
 
       val = options[option]
-      if config_key == 'styles_inject'
-        settings['zip'] = { 'styles_inject' => val }
+      if section
+        (settings[section] ||= {})[config_key] = val
       else
         settings[config_key] = val
       end

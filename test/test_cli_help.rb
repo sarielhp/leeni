@@ -70,4 +70,21 @@ class TestCLIHelp < LeeniTestBase
     end
     assert_empty broken, "Broken relative links in README.md: #{broken.join(', ')}"
   end
+
+  def test_option_specs_enforce_anti_alias_and_config_invariants
+    longs = LeeniOptionSpecs::ALL.map(&:long)
+    assert_equal longs.uniq, longs, 'Duplicate canonical long flags in LeeniOptionSpecs'
+
+    shorts = LeeniOptionSpecs::ALL.filter_map(&:short)
+    assert_equal shorts.uniq, shorts, 'Duplicate short flags in LeeniOptionSpecs'
+    shorts.each do |short|
+      assert_match(/\A-(?:[A-Za-z]|cc)\z/, short, "Invalid short flag #{short}")
+    end
+
+    LeeniOptionSpecs::ALL.each do |spec|
+      desc = spec.desc.respond_to?(:call) ? spec.desc.call : spec.desc
+      refute_empty desc.to_s.strip, "Missing description for #{spec.long}"
+      assert spec.explicit, "Savable option #{spec.long} must declare an explicit marker" if spec.config_key
+    end
+  end
 end

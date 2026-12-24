@@ -28,6 +28,7 @@ module LatexBundler
     color.rb
     compatibility.rb
     build_workspace.rb
+    option_specs.rb
     config.rb
     project_record.rb
     quarantine.rb

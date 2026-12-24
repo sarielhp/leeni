@@ -30,6 +30,7 @@ require 'uri'
 require_relative 'lib/leeni/version'
 require_relative 'lib/leeni/color'
 require_relative 'lib/leeni/compatibility'
+require_relative 'lib/leeni/option_specs'
 require_relative 'lib/leeni/config'
 require_relative 'lib/leeni/quarantine'
 require_relative 'lib/leeni/log_promoter'
@@ -120,10 +121,7 @@ module LatexCLI
     end
   end
 
-  NO_TRAILING_NEWLINE_KEYS = %i[
-    compile bib_missing json llm score show_main deps show_version show_help show_help_all
-    show_examples show_config list_themes doctor synctex_status config_init vscode_init
-  ].freeze
+  NO_TRAILING_NEWLINE_KEYS = LeeniOptionSpecs.no_trailing_newline_keys
 
   def self.suppress_trailing_newline?(options)
     NO_TRAILING_NEWLINE_KEYS.any? { |k| options[k] }
@@ -209,10 +207,7 @@ module LatexCLI
     end
     return unless options[:config_save]
 
-    action_clashes = { clean_only: '-C/--clean-only', doctor: '--doctor', report: '--report',
-                       config_init: '--config-init', vscode_init: '--vscode-init',
-                       config_unset: '--config-unset', set_main_file: '--set-main-file' }
-                     .select { |key, _| options[key] }.values
+    action_clashes = LeeniOptionSpecs.config_save_clashes.select { |key, _| options[key] }.values
     return if action_clashes.empty?
 
     warn "#{prog_name}: error: --config-save cannot be combined with #{action_clashes.join(', ')}"
@@ -232,23 +227,12 @@ module LatexCLI
   end
 
   def self.validate_exclusive_workflows!(options, prog_name)
-    if options[:make_indep]
-      clashing = { zip: '--zip', zip_alone: '--zip-alone', arxiv: '--arxiv', bib_extract: '--bib-extract',
-                   meta_only: '--meta', no_env: '--no-env', sandbox: '--sandbox',
-                   figs_archive_unused: '--figs-archive-unused' }.select { |k, _| options[k] }.values
-      abort_clash!(prog_name, '--make-indep', clashing)
-    elsif options[:zip_alone]
-      clashing = { arxiv: '--arxiv', bib_extract: '--bib-extract', meta_only: '--meta',
-                   no_env: '--no-env', sandbox: '--sandbox',
-                   figs_archive_unused: '--figs-archive-unused' }.select { |k, _| options[k] }.values
-      abort_clash!(prog_name, '--zip-alone', clashing)
-    elsif options[:arxiv]
-      clashing = { zip: '--zip', bib_extract: '--bib-extract', figs_archive_unused: '--figs-archive-unused' }
-                 .select { |k, _| options[k] }.values
-      abort_clash!(prog_name, '--arxiv', clashing)
-    elsif options[:figs_archive_unused] && options[:zip]
-      abort_clash!(prog_name, '--figs-archive-unused', ['--zip'])
-    end
+    entry = LeeniOptionSpecs::WORKFLOW_CLASHES.find { |flag_key, _, _| options[flag_key] }
+    return unless entry
+
+    _, flag_name, forbidden = entry
+    clashing = forbidden.select { |k, _| options[k] }.values
+    abort_clash!(prog_name, flag_name, clashing)
   end
 
   def self.abort_clash!(prog_name, flag, clashing)
@@ -326,7 +310,8 @@ module LatexCLI
 
   # Flags that make `-- <files>` mean "extra files to bundle". Everywhere else
   # `--` keeps its POSIX meaning of "end of options".
-  PACKAGING_LONG_FLAGS = %w[--zip --zip-flat --zip-alone --verify --arxiv --zip-name --arxiv-name].freeze
+  PACKAGING_LONG_FLAGS = LeeniOptionSpecs.packaging_long_flags
+  PACKAGING_SHORT_CHARS = LeeniOptionSpecs.packaging_short_chars
 
   def self.packaging_requested?(argv)
     normalized = argv.dup
@@ -353,7 +338,7 @@ module LatexCLI
 
     parser ||= build_option_parser({})
     flag[1..].each_char do |ch|
-      return true if %w[z Z t].include?(ch)
+      return true if PACKAGING_SHORT_CHARS.include?(ch)
       break if parser.top.short[ch].is_a?(OptionParser::Switch::RequiredArgument)
     end
     false
@@ -436,12 +421,11 @@ module LatexCLI
       compile: cfg['compile'] == true, llm: cfg['llm'] == true, json: cfg['json'] == true,
       vscode_lw: false,
       raw: cfg['raw'] == true, link: cfg['links'],
-      index: cfg['index'] == true, explicit_index: false, config_save: false, config_scope: nil,
-      config_unset: nil, set_main_file: nil, main_file_explicit: false,
-      explicit_passes: false, explicit_update_on_diff: false, explicit_time: false,
-      explicit_raw: false, explicit_trace: false, explicit_werror: false,
-      explicit_emacs: false, explicit_help_style: false, explicit_styles_inject: false
-    }.merge(build_zip_options(cfg, extra_cli_files))
+      index: cfg['index'] == true, config_save: false, config_scope: nil,
+      config_unset: nil, set_main_file: nil, main_file_explicit: false
+    }.merge(LeeniOptionSpecs.explicit_defaults)
+      .merge(engine_explicit: !symlink_engine.nil?)
+      .merge(build_zip_options(cfg, extra_cli_files))
       .merge(build_arxiv_options(cfg))
   end
 

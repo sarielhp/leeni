@@ -98,6 +98,29 @@ class TestTmpSpace < Minitest::Test
     end
   end
 
+  def test_symlinked_user_parent_directory_is_refused
+    skip 'symlinks' if Gem.win_platform?
+    with_tmpdir do |tmp|
+      elsewhere = File.join(tmp, 'elsewhere')
+      Dir.mkdir(elsewhere)
+      File.symlink(elsewhere, File.join(tmp, LeeniTmp.user_name))
+      assert_raises(SystemExit) { capture_io { LeeniTmp.root } }
+    end
+  end
+
+  def test_locked_fails_closed_on_permission_error
+    skip 'POSIX permission bits' if Gem.win_platform? || Process.uid.zero?
+    with_tmpdir do |tmp|
+      file = File.join(tmp, 'unreadable.lock')
+      File.write(file, '')
+      File.chmod(0o000, file)
+      assert LeeniTmp.locked?(file), 'unreadable lock must fail closed'
+      refute LeeniTmp.locked?(File.join(tmp, 'missing.lock'))
+    ensure
+      File.chmod(0o600, file) if file && File.exist?(file)
+    end
+  end
+
   # lib/leeni/tmp_space.rb is the standards template plus leeni's two lines;
   # tools/tmp_space.rb is the template itself. They must not drift apart.
   def test_library_copy_matches_the_tools_template

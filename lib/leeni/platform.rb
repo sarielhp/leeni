@@ -10,6 +10,10 @@
 # path ("C:/x" as well as "/x").
 # ==============================================================================
 
+require 'fileutils'
+require 'open3'
+require 'securerandom'
+
 module LeeniPlatform
   module_function
 
@@ -56,7 +60,14 @@ module LeeniPlatform
   end
 
   def kill_group(pid)
-    Process.kill('-KILL', Process.getpgid(pid))
+    # Process was spawned with pgroup: true; if the leader already exited while
+    # descendants (e.g. xdvipdfmx) survive, getpgid raises ESRCH and PGID == pid.
+    pgid = begin
+      Process.getpgid(pid)
+    rescue Errno::ESRCH
+      pid
+    end
+    Process.kill('-KILL', pgid)
   rescue Errno::ESRCH, Errno::ECHILD, Errno::EPERM
     nil
   end
@@ -106,5 +117,117 @@ module LeeniPlatform
   def absolute_path?(path)
     path = path.to_s
     path.start_with?('/') || (windows? && (path.match?(%r{\A[A-Za-z]:[/\\]}) || path.start_with?('\\\\')))
+  end
+
+  # Prevents external tools from parsing a leading-`-` filename as a CLI flag.
+  def safe_arg_path(path)
+    str = path.to_s
+    str.start_with?('-') ? "./#{str}" : str
+  end
+
+  # True if any existing component from `base` down to `rel` is a symbolic link.
+  def symlink_in_path?(rel, base: '.')
+    parts = rel.to_s.split(%r{[/\\]}).reject { |part| part.empty? || part == '.' }
+    current = base.to_s
+    parts.any? do |part|
+      current = current == '.' ? part : File.join(current, part)
+      File.symlink?(current)
+    end
+  end
+
+  # Writes `content` atomically to `path` via a sibling temp file created with
+  # O_CREAT|O_EXCL, preserving existing file permissions and replacing any
+  # symlink at `path` rather than writing through it.
+  def atomic_write(path, content, mode: nil)
+    dir = File.dirname(path)
+    FileUtils.mkdir_p(dir)
+    perm = resolve_atomic_mode(path, mode)
+    tmp = create_sibling_temp(dir, File.basename(path), perm) { |f| f.write(content) }
+    File.rename(tmp, path)
+    tmp = nil
+    path
+  ensure
+    FileUtils.rm_f(tmp) if tmp
+  end
+
+  # Copies `src` to `dst` atomically via a same-directory temp file + rename.
+  def atomic_copy(src, dst, preserve_mtime: false)
+    dir = File.dirname(dst)
+    FileUtils.mkdir_p(dir)
+    src_stat = File.stat(src)
+    tmp = create_sibling_temp(dir, File.basename(dst), src_stat.mode & 0o777) do |f|
+      File.open(src, 'rb') { |inp| IO.copy_stream(inp, f) }
+    end
+    File.utime(src_stat.atime, src_stat.mtime, tmp) if preserve_mtime
+    File.rename(tmp, dst)
+    tmp = nil
+    dst
+  ensure
+    FileUtils.rm_f(tmp) if tmp
+  end
+
+  def resolve_atomic_mode(path, explicit_mode)
+    return explicit_mode if explicit_mode
+    return File.stat(path).mode & 0o777 if File.file?(path) && !File.symlink?(path)
+
+    0o644
+  rescue SystemCallError
+    0o644
+  end
+
+  def create_sibling_temp(dir, base, perm, &)
+    flags = File::WRONLY | File::CREAT | File::EXCL | File::BINARY
+    attempts = 0
+    begin
+      tmp = File.join(dir, ".#{base}.leeni.#{Process.pid}.#{SecureRandom.hex(4)}")
+      File.open(tmp, flags, perm, &)
+      File.chmod(perm, tmp) unless windows?
+      tmp
+    rescue Errno::EEXIST
+      attempts += 1
+      retry if attempts < 8
+      raise
+    end
+  end
+
+  # Runs a subprocess in its own process group so timeouts and SIGTERM cleanly
+  # terminate the child and all its descendants without hanging Open3.
+  def capture_group(env, *cmd, chdir: nil, timeout: 0)
+    opts = group_spawn_options.dup
+    opts[:chdir] = chdir if chdir
+    Open3.popen2e(env, *cmd, **opts) do |stdin, stdout_err, wait_thread|
+      stdin.close
+      output = +''
+      reader = Thread.new { read_stream_safely(stdout_err, output) }
+      completed = timeout.positive? ? wait_thread.join(timeout) : wait_thread.join
+      unless completed
+        kill_tree(wait_thread.pid)
+        stop_reader(reader)
+        return [output, nil]
+      end
+      reader.join(5)
+      stop_reader(reader)
+      [output, wait_thread.value]
+    ensure
+      kill_tree(wait_thread.pid) if wait_thread && (wait_thread.alive? || group_alive?(wait_thread.pid))
+      stop_reader(reader)
+    end
+  end
+
+  def read_stream_safely(stream, output)
+    loop do
+      output << stream.readpartial(65_536)
+    rescue Errno::EINTR
+      retry
+    end
+  rescue IOError, Errno::EIO, Errno::EPIPE, Errno::ECONNRESET
+    nil
+  end
+
+  def stop_reader(reader)
+    return unless reader
+
+    reader.kill
+    reader.join(1)
   end
 end

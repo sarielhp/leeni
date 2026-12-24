@@ -31,11 +31,11 @@ module ProjectTmp
       @project or raise 'ProjectTmp.project is not set'
     end
 
-    # <tmpdir>/<user>/<project>. The user directory is shared by every tool and
-    # is not checked; the project directory, the one actually used, is private.
+    # <tmpdir>/<user>/<project>. Both the user directory and the project
+    # directory are verified owned by the current user and non-symlinked so
+    # another local user on a shared /tmp cannot swap the parent directory.
     def root
-      base = File.join(Dir.tmpdir, user_name) # tmp-exempt: the helper itself
-      FileUtils.mkdir_p(base, mode: 0o700)
+      base = ensure_private_dir(File.join(Dir.tmpdir, user_name)) # tmp-exempt: the helper itself
       ensure_private_dir(File.join(base, project))
     end
 
@@ -91,8 +91,11 @@ module ProjectTmp
     end
 
     def sweep!(now: Time.now)
-      entries = Dir.glob(File.join(root, '*', '*'), File::FNM_DOTMATCH).reject { |p| %w[. ..].include?(File.basename(p)) }
-      entries += Dir.glob(File.join(Dir.tmpdir, "#{project}_*")) # tmp-exempt: old-style entries of this project
+      entries = Dir.glob('*/*', File::FNM_DOTMATCH, base: root)
+                   .reject { |rel| %w[. ..].include?(File.basename(rel)) }
+                   .map { |rel| File.join(root, rel) }
+      legacy_base = Dir.tmpdir # tmp-exempt: old-style entries of this project
+      entries += Dir.glob("#{project}_*", base: legacy_base).map { |rel| File.join(legacy_base, rel) }
       entries.each { |path| remove_if_stale(path, now) }
     rescue SystemCallError
       nil
@@ -101,15 +104,31 @@ module ProjectTmp
     def remove_if_stale(path, now)
       stat = File.lstat(path)
       return if stat.uid != Process.uid || now - stat.mtime < MAX_AGE
-      return if stat.directory? ? holds_lock?(path) : locked?(path)
+      return unlink_if_unlocked(path, stat) unless stat.directory?
+      return if holds_lock?(path)
 
       FileUtils.rm_rf(path)
     rescue SystemCallError
       nil
     end
 
+    # Unlinks a stale regular file while holding LOCK_EX so another process
+    # cannot acquire the lock between check and unlink.
+    def unlink_if_unlocked(path, stat)
+      return File.unlink(path) if stat.symlink?
+
+      File.open(path, File::RDONLY) do |fh|
+        next unless fh.flock(File::LOCK_EX | File::LOCK_NB)
+
+        current = File.lstat(path)
+        File.unlink(path) if current.ino == fh.stat.ino && current.dev == fh.stat.dev
+      end
+    rescue SystemCallError
+      nil
+    end
+
     def holds_lock?(dir)
-      Dir.glob(File.join(dir, '*.lock')).any? { |f| locked?(f) }
+      Dir.glob('*.lock', base: dir).any? { |rel| locked?(File.join(dir, rel)) }
     end
 
     def locked?(file)
@@ -119,8 +138,10 @@ module ProjectTmp
         fh.flock(File::LOCK_UN)
         false
       end
-    rescue SystemCallError
+    rescue Errno::ENOENT
       false
+    rescue SystemCallError
+      true
     end
 
     # Lines of `files` that use the system temporary directory directly: a

@@ -111,6 +111,61 @@ class TestPlatform < Minitest::Test
     assert_includes errors.first[:text], "attempt to index a nil value (field 'C') (in helper script runscript.tlu)"
   end
 
+  def test_atomic_write_replaces_symlink_without_writing_target
+    skip 'symlinks' if Gem.win_platform?
+    Dir.mktmpdir('leeni-atomic-') do |dir|
+      canary = File.join(dir, 'canary.txt')
+      link = File.join(dir, 'target.txt')
+      File.write(canary, 'original')
+      File.symlink(canary, link)
+
+      LeeniPlatform.atomic_write(link, 'replacement')
+      assert_equal 'original', File.read(canary)
+      refute File.symlink?(link)
+      assert_equal 'replacement', File.read(link)
+    end
+  end
+
+  def test_safe_arg_path_and_symlink_in_path
+    assert_equal './-flag.tex', LeeniPlatform.safe_arg_path('-flag.tex')
+    assert_equal 'paper.tex', LeeniPlatform.safe_arg_path('paper.tex')
+    return if Gem.win_platform?
+
+    Dir.mktmpdir('leeni-sympath-') do |dir|
+      outside = File.join(dir, 'outside')
+      proj = File.join(dir, 'proj')
+      FileUtils.mkdir_p([outside, proj])
+      File.symlink(outside, File.join(proj, 'sub'))
+      assert LeeniPlatform.symlink_in_path?('sub/file.sty', base: proj)
+      refute LeeniPlatform.symlink_in_path?('real/file.sty', base: proj)
+    end
+  end
+
+  def test_kill_group_terminates_descendants_after_leader_exits
+    skip 'POSIX process groups' if Gem.win_platform?
+    reader, writer = IO.pipe
+    pid = Process.spawn('sh', '-c', 'sleep 30 & exit 0', pgroup: true, 3 => writer, close_others: true)
+    writer.close
+    Process.waitpid(pid)
+    sleep 0.05
+    refute reader.wait_readable(0.05), 'descendant should still hold pipe open after leader exits'
+    LeeniPlatform.kill_group(pid)
+    assert reader.wait_readable(2.0), 'kill_group must kill descendants even after leader exited'
+    assert_equal '', reader.read
+  ensure
+    reader&.close
+  end
+
+  def test_capture_group_returns_output_and_times_out_cleanly
+    skip 'POSIX process groups' if Gem.win_platform?
+    out, status = LeeniPlatform.capture_group({}, 'ruby', '-e', 'puts "hello"')
+    assert status.success?
+    assert_equal "hello\n", out
+
+    _out2, status2 = LeeniPlatform.capture_group({}, 'ruby', '-e', 'sleep 30', timeout: 0.2)
+    assert_nil status2
+  end
+
   private
 
   def with_env(vars)

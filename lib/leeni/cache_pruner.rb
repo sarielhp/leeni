@@ -127,8 +127,8 @@ module LeeniCachePruner
     doomed = entries.select { |e| e[:status] == :orphan } +
              entries.select { |e| e[:status] == :idle }.sort_by { |e| e[:last_activity] }
     chosen = limit ? doomed.first(limit) : doomed
-    removed = chosen.select { |e| remove(e[:dir]) }
-    remove_orphan_sandboxes
+    removed = chosen.select { |e| remove(e[:dir], now: now) }
+    remove_orphan_sandboxes(now: now)
     counts = entries.group_by { |e| e[:status] }.transform_values(&:size)
     { days: days, removed: removed.map { |e| e[:dir] },
       removed_orphans: removed.count { |e| e[:status] == :orphan },
@@ -136,24 +136,45 @@ module LeeniCachePruner
       remaining: doomed.size - removed.size, kept: counts.fetch(:kept, 0), busy: counts.fetch(:busy, 0) }
   end
 
-  def remove(dir)
+  def remove(dir, now: Time.now)
     return false unless File.expand_path(dir).start_with?("#{File.expand_path(projects_dir)}/")
+    return false if entry_busy?(dir, now)
 
+    LeeniRelatexSynctex.stop(dir) if defined?(LeeniRelatexSynctex) && File.directory?(dir)
     FileUtils.rm_rf(dir)
     FileUtils.rm_rf(File.join(sandboxes_dir, File.basename(dir)))
     !File.exist?(dir)
+  end
+
+  def entry_busy?(dir, now)
+    hash = File.basename(dir)[-16..]
+    return true if hash && held_locks.include?(hash)
+
+    record = LeeniProjectRecord.read(dir)
+    last = last_activity(dir, record)
+    last && now - last < RECENT_WINDOW
+  rescue SystemCallError
+    true
   end
 
   def sandboxes_dir
     File.join(LeeniBuildWorkspace.cache_home, 'leeni', 'sandboxes')
   end
 
-  # A sandbox outlives nothing: once its project's build cache is gone, so is it.
-  def remove_orphan_sandboxes
+  # A sandbox outlives nothing: once its project's build cache is gone, so is it,
+  # except while locked or recently touched by an in-flight sandbox run.
+  def remove_orphan_sandboxes(now: Time.now)
     return unless File.directory?(sandboxes_dir)
 
+    locked = held_locks
     Dir.children(sandboxes_dir).each do |name|
-      FileUtils.rm_rf(File.join(sandboxes_dir, name)) unless File.directory?(File.join(projects_dir, name))
+      next if File.directory?(File.join(projects_dir, name))
+      next if locked.include?(name[-16..])
+
+      path = File.join(sandboxes_dir, name)
+      next if File.exist?(path) && now - File.mtime(path) < RECENT_WINDOW
+
+      FileUtils.rm_rf(path)
     end
   end
 

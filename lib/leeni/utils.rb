@@ -561,6 +561,7 @@ module LaTeXUtils
 
   # A clean resets the build, not the project's history: project.json survives.
   def self.remove_workspace(path)
+    LeeniRelatexSynctex.stop(path) if defined?(LeeniRelatexSynctex) && File.directory?(path)
     record = LeeniProjectRecord.read(path)
     FileUtils.rm_rf(path)
     LeeniProjectRecord.write(path, record) if record

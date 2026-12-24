@@ -62,36 +62,20 @@ module LatexBuildRuntime
   end
 
   def project_tmp_file(suffix)
+    return File.join(project_tmp_dir, "#{path_hash}_#{suffix}") if suffix == 'build.lock'
+
     File.join(project_tmp_dir, "#{path_hash}_#{@bfilename}_#{suffix}")
   end
 
-  def with_lock
+  def with_lock(&)
     return yield unless @options[:lock]
 
-    lock_file = project_tmp_file('build.lock')
-    nofollow = defined?(File::NOFOLLOW) ? File::NOFOLLOW : 0
-    File.open(lock_file, File::RDWR | File::CREAT | nofollow, 0o600) do |file|
-      wait_for_build_lock(file)
-      write_lock_metadata(file)
-      yield
-    ensure
-      file.flock(File::LOCK_UN)
-    end
-  end
-
-  def wait_for_build_lock(file)
-    return if file.flock(File::LOCK_EX | File::LOCK_NB)
-
-    unless @options[:score]
-      puts "      #{Rainbow("Another leeni process is running for #{@bfilename}. Waiting for it to finish...").yellow}"
-    end
-    file.flock(File::LOCK_EX)
-  end
-
-  def write_lock_metadata(file)
-    file.truncate(0)
-    file.puts "pid: #{Process.pid}\nstarted: #{Time.now.iso8601}\ntarget: #{File.expand_path(@filename)}"
-    file.flush
+    wait_msg = if @options[:score]
+                 nil
+               else
+                 "      #{Rainbow("Another leeni process is running for #{@bfilename}. Waiting for it to finish...").yellow}"
+               end
+    LeeniBuildWorkspace.with_project_lock(@bdir, wait_message: wait_msg, target: @filename, &)
   end
 
   def setup_environment
@@ -315,7 +299,7 @@ module LatexBuildRuntime
   end
 
   def capture_command(env, cmd_args, timeout)
-    return Open3.capture2e(env, *cmd_args) if timeout <= 0
+    return LeeniPlatform.capture_group(env, *cmd_args) if timeout <= 0
 
     capture_with_timeout(env, cmd_args, timeout)
   end
@@ -330,8 +314,8 @@ module LatexBuildRuntime
       drain_reader(reader, output, wait_thread.pid)
       [output, wait_thread.value]
     ensure
-      kill_process_group(wait_thread.pid) if wait_thread&.alive?
-      reader&.kill
+      kill_process_group(wait_thread.pid) if wait_thread && (wait_thread.alive? || process_group_alive?(wait_thread.pid))
+      LeeniPlatform.stop_reader(reader)
     end
   end
 
@@ -354,20 +338,18 @@ module LatexBuildRuntime
       break if now - started > limit
       break if now - last_change > quiet && !process_group_alive?(pgid)
     end
-    reader.kill
+    LeeniPlatform.stop_reader(reader)
   end
 
   def process_group_alive?(pgid) = LeeniPlatform.group_alive?(pgid)
 
   def read_process_output(stream, output)
-    loop { output << stream.readpartial(65_536) }
-  rescue IOError
-    nil
+    LeeniPlatform.read_stream_safely(stream, output)
   end
 
   def timeout_result(wait_thread, reader, timeout)
     kill_process_group(wait_thread.pid)
-    reader.kill
+    LeeniPlatform.stop_reader(reader)
     message = "\n! LaTeX Error: Compilation timed out after #{timeout}s (suspected runaway loop).\n"
     [message, self.class::ProcessResultStatus.new(124, false, nil, false)]
   end

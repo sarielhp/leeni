@@ -225,6 +225,36 @@ module LeeniPlatform
     end
   end
 
+  # Like capture_group, keeping stdout and stderr separate (for callers parsing
+  # --json stdout from a child leeni invocation).
+  def capture_group3(env, *cmd, chdir: nil, timeout: 0)
+    opts = group_spawn_options.dup
+    opts[:chdir] = chdir if chdir
+    Open3.popen3(env, *cmd, **opts) do |stdin, stdout, stderr, wait_thread|
+      stdin.close
+      out = +''
+      err = +''
+      out_reader = Thread.new { read_stream_safely(stdout, out) }
+      err_reader = Thread.new { read_stream_safely(stderr, err) }
+      completed = timeout.positive? ? wait_thread.join(timeout) : wait_thread.join
+      unless completed
+        kill_tree(wait_thread.pid)
+        stop_reader(out_reader)
+        stop_reader(err_reader)
+        return [out, err, nil]
+      end
+      out_reader.join(5)
+      err_reader.join(5)
+      stop_reader(out_reader)
+      stop_reader(err_reader)
+      [out, err, wait_thread.value]
+    ensure
+      kill_tree(wait_thread.pid) if wait_thread && (wait_thread.alive? || group_alive?(wait_thread.pid))
+      stop_reader(out_reader)
+      stop_reader(err_reader)
+    end
+  end
+
   def read_stream_safely(stream, output)
     loop do
       output << stream.readpartial(65_536)

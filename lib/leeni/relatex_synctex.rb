@@ -40,10 +40,10 @@ module LeeniRelatexSynctex
   def pid_path(junk_dir) = File.join(junk_dir, PID_FILE)
   def log_path(junk_dir) = File.join(junk_dir, LOG_FILE)
 
-  # Not on Windows: the run is detached with nice and identified through /proc.
+  # Not on Windows or OSes without /proc: the run is detached with nice and identified through /proc.
   def wanted?(options, engine)
     options[:relatex_synctex] == true && engine == RELATEX_ENGINE && !LeeniPlatform.windows? &&
-      EXCLUDING_OPTIONS.none? { |key| options[key] } && LaTeXUtils.command_available?(COMMAND)
+      File.directory?('/proc') && EXCLUDING_OPTIONS.none? { |key| options[key] } && LaTeXUtils.command_available?(COMMAND)
   end
 
   # A preview: leeni's passes run XeLaTeX and relatex replaces their PDF.
@@ -101,10 +101,22 @@ module LeeniRelatexSynctex
     FileUtils.rm_f(file)
     return false unless pid&.positive? && relatex_process?(pid)
 
-    Process.kill('TERM', Process.getpgid(pid) == pid ? -pid : pid)
+    target = signal_target(pid)
+    return true unless target
+
+    Process.kill('TERM', target)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2.0
+    sleep 0.05 while relatex_process?(pid) && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+    Process.kill('KILL', target) if relatex_process?(pid)
     true
   rescue Errno::ESRCH, Errno::EPERM
     false
+  end
+
+  def signal_target(pid)
+    Process.getpgid(pid) == pid ? -pid : pid
+  rescue Errno::ESRCH
+    nil
   end
 
   def relatex_process?(pid)
@@ -140,10 +152,10 @@ module LeeniRelatexSynctex
     # XeTeX dates \today in UTC where LuaTeX uses local time (the evening's
     # preview would say tomorrow until relatex's PDF replaced it).
     def start_relatex_synctex
+      LeeniRelatexSynctex.stop(@junk_dir)
       engine = @relatex_document_engine || @engine_name
       return unless LeeniRelatexSynctex.wanted?(@options, engine)
 
-      LeeniRelatexSynctex.stop(@junk_dir)
       preview = LeeniRelatexSynctex.preview?(@options, engine)
       @relatex_env = preview ? {} : LeeniRelatexSynctex.date_environment
       tag_off = @options[:tagging] != true

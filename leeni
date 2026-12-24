@@ -208,8 +208,10 @@ module LatexCLI
       target = directory_argument_or_abort(d, prog_name)
       config = LaTeXConfig.load_merged_config(target)
       workspace = LeeniBuildWorkspace.resolve(target, config['junk_dir'])
-      LaTeXUtils.clean_directory(target, true, workspace_dir: workspace)
-      LaTeXUtils.remove_backup_files(target)
+      LeeniBuildWorkspace.with_project_lock(target) do
+        LaTeXUtils.clean_directory(target, true, workspace_dir: workspace)
+        LaTeXUtils.remove_backup_files(target)
+      end
     end
   end
 

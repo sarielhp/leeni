@@ -21,7 +21,10 @@ class TestLeeniBuildRuntime < LeeniTestBase
 
         refute_equal lock1, lock2
         assert_equal File.join(Dir.tmpdir, LeeniTmp.user_name, 'leeni', 'locks'), File.dirname(lock1)
-        assert_includes lock1, 'main_build.lock'
+        assert_includes lock1, '_build.lock'
+
+        b1_other = legacy_builder(File.join(dir1, 'other.tex'), {})
+        assert_equal lock1, b1_other.send(:project_tmp_file, 'build.lock')
       end
     end
   end

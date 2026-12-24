@@ -68,12 +68,12 @@ module LeeniReport
 
   # leeni's own view of the document, as a user and as an agent would see it.
   def capture_diagnostics(target, options)
-    base = [Leeni::EXECUTABLE, '-f', '--no-lock']
+    base = [Leeni::EXECUTABLE, '-f']
     base += ['--engine', options[:engine]] if options[:engine]
     base += ['--junk-dir', options[:junk_dir]] if options[:junk_dir]
-    text, text_status = Open3.capture2e(*base, '--no-color', '--', target)
-    json, json_status = Open3.capture2e(*base, '--json', '--', target)
-    { text: text, text_status: text_status.exitstatus, json: json, json_status: json_status.exitstatus }
+    text, text_status = LeeniPlatform.capture_group({}, *base, '--no-color', '--', target)
+    json, json_status = LeeniPlatform.capture_group({}, *base, '--json', '--', target)
+    { text: text, text_status: text_status&.exitstatus || 1, json: json, json_status: json_status&.exitstatus || 1 }
   end
 
   def copy_build_files(build_dir, dest)

@@ -12,6 +12,7 @@
 require 'fileutils'
 require 'json'
 require 'time'
+require_relative 'platform'
 require_relative 'build_workspace'
 require_relative 'version'
 
@@ -58,8 +59,8 @@ module LeeniQuarantine
     budget = { left: MAX_CASE_BYTES, skipped: [] }
     copy_tree(junk_dir, File.join(case_dir, 'build'), budget)
     copy_files(project, sources, File.join(case_dir, 'sources'), budget)
-    File.binwrite(File.join(case_dir, 'manifest.json'),
-                  JSON.pretty_generate(manifest(project, main_file, junk_dir, engine, failure, sources, budget)))
+    LeeniPlatform.atomic_write(File.join(case_dir, 'manifest.json'),
+                               JSON.pretty_generate(manifest(project, main_file, junk_dir, engine, failure, sources, budget)))
     prune!
     case_dir
   end
@@ -109,19 +110,29 @@ module LeeniQuarantine
     budget[:left] -= size
   end
 
-  # Newest first, as [dir, manifest] pairs; unreadable manifests are skipped.
+  # Newest first chronologically, as [dir, manifest] pairs; unreadable manifests are skipped.
   def cases
     return [] unless File.directory?(root)
 
-    Dir.children(root).sort.reverse.filter_map do |name|
+    parsed = Dir.children(root).filter_map do |name|
       dir = File.join(root, name)
       manifest = File.join(dir, 'manifest.json')
       next unless File.file?(manifest)
 
       [dir, JSON.parse(File.read(manifest))]
-    rescue JSON::ParserError
+    rescue JSON::ParserError, SystemCallError
       nil
     end
+    parsed.sort_by { |dir, m| -case_timestamp(dir, m) }
+  end
+
+  def case_timestamp(dir, manifest = nil)
+    raw = manifest && manifest['created_at']
+    return Time.iso8601(raw.to_s).to_f if raw
+
+    File.mtime(dir).to_f
+  rescue ArgumentError, SystemCallError
+    File.exist?(dir) ? File.mtime(dir).to_f : 0.0
   end
 
   def recent_case_for?(project_dir, now = Time.now)
@@ -134,8 +145,18 @@ module LeeniQuarantine
   end
 
   def prune!
-    dirs = Dir.children(root).sort.reverse.map { |n| File.join(root, n) }.select { |d| File.directory?(d) }
+    return unless File.directory?(root)
+
+    dirs = Dir.children(root).map { |n| File.join(root, n) }.select { |d| File.directory?(d) }
+    dirs.sort_by! { |dir| -case_timestamp(dir, read_manifest_safe(dir)) }
     dirs.drop(MAX_CASES).each { |d| FileUtils.rm_rf(d) }
+  end
+
+  def read_manifest_safe(dir)
+    path = File.join(dir, 'manifest.json')
+    File.file?(path) ? JSON.parse(File.read(path)) : nil
+  rescue JSON::ParserError, SystemCallError
+    nil
   end
 
   def clear!

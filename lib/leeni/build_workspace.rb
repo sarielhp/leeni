@@ -2,6 +2,7 @@
 
 require 'digest'
 require 'pathname'
+require 'time'
 require_relative 'tmp_space'
 require_relative 'platform'
 
@@ -68,6 +69,58 @@ module LeeniBuildWorkspace
   # the build's own *.aux scans never see the sandbox build's files.
   def sandbox_dir(dir = '.')
     File.join(cache_home, 'leeni', 'sandboxes', File.basename(cache_dir(dir)))
+  end
+
+  def lock_path(dir = '.')
+    root = project_root(dir)
+    hash = Digest::SHA256.hexdigest(root)[0, 16]
+    File.join(LeeniTmp.dir('locks'), "#{hash}_build.lock")
+  end
+
+  # Acquires the per-project advisory lock, verifying the locked descriptor's
+  # inode still matches the path on disk (defeating unlink/recreate races).
+  def with_project_lock(dir = '.', wait_message: nil, target: nil)
+    path = lock_path(dir)
+    nofollow = defined?(File::NOFOLLOW) ? File::NOFOLLOW : 0
+    warned = false
+    loop do
+      File.open(path, File::RDWR | File::CREAT | nofollow, 0o600) do |file|
+        warned = lock_file_handle(file, wait_message, warned)
+        next unless same_lock_inode?(path, file)
+
+        write_lock_metadata(file, target) if target
+        return yield
+      ensure
+        file.flock(File::LOCK_UN)
+      end
+    end
+  end
+
+  def lock_file_handle(file, wait_message, warned)
+    return warned if file.flock(File::LOCK_EX | File::LOCK_NB)
+
+    if wait_message && !warned
+      puts wait_message
+      warned = true
+    end
+    file.flock(File::LOCK_EX)
+    warned
+  end
+
+  def same_lock_inode?(path, file)
+    return true if LeeniPlatform.windows?
+
+    on_disk = File.stat(path)
+    fd_stat = file.stat
+    on_disk.ino == fd_stat.ino && on_disk.dev == fd_stat.dev
+  rescue Errno::ENOENT
+    false
+  end
+
+  def write_lock_metadata(file, target)
+    file.truncate(0)
+    file.puts "pid: #{Process.pid}\nstarted: #{Time.now.iso8601}\ntarget: #{File.expand_path(target)}"
+    file.flush
   end
 
   def ancestor_or_root?(candidate, root)

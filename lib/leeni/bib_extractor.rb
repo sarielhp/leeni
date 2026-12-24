@@ -119,9 +119,9 @@ class LaTeXBibExtractor
     bcf_base = File.join(junk_dir, @bfilename)
     cmd = ['biber', '--output-format=bibtex', '-O', LeeniPlatform.safe_arg_path(stage_file),
            LeeniPlatform.safe_arg_path(bcf_base)]
-    out, stat = Open3.capture2e(env, *cmd)
+    out, stat = LeeniPlatform.capture_group(env, *cmd)
 
-    unless stat.success? && File.file?(stage_file) && File.size(stage_file).positive?
+    unless stat&.success? && File.file?(stage_file) && File.size(stage_file).positive?
       warn Rainbow('==> Error: Biber extraction failed:').red.bright
       warn out.strip unless out.strip.empty?
       return false

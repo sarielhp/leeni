@@ -369,10 +369,10 @@ class LatexPackager
   # Builds the paper in dir with --no-env (HOME and TeX trees under env_root)
   # and compares the result with reference_pdf.
   def compile_in_sandbox(dir, reference_pdf, env_root)
-    compile_out, compile_err, compile_stat = Open3.capture3(sandbox_environment(env_root), *sandbox_command, chdir: dir)
+    compile_out, compile_err, compile_stat = LeeniPlatform.capture_group3(sandbox_environment(env_root), *sandbox_command, chdir: dir)
     new_pdf = File.join(dir, "#{@bfilename}.pdf")
 
-    unless compile_stat.success? && File.file?(new_pdf) && File.size(new_pdf).positive?
+    unless compile_stat&.success? && File.file?(new_pdf) && File.size(new_pdf).positive?
       warn Rainbow('[FAIL] Verification failed! Document did not compile in clean environment.').red.bright
       report_rejected_build(compile_out, %w[errors])
       warn compile_err unless compile_err.empty?

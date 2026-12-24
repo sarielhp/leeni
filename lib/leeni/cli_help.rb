@@ -183,7 +183,9 @@ module LatexCLI
       config = LaTeXConfig.load_merged_config(target)
       configured = options[:junk_dir] || config['junk_dir']
       workspace = LeeniBuildWorkspace.resolve(target, configured)
-      LaTeXUtils.clean_directory(target, true, workspace_dir: workspace)
+      LeeniBuildWorkspace.with_project_lock(target) do
+        LaTeXUtils.clean_directory(target, true, workspace_dir: workspace)
+      end
       exit 0
     end
   end

@@ -331,10 +331,10 @@ class LatexArxivPackager
     cmd = [ruby_bin, script_bin, '--no-env', '--engine', @builder.engine_name]
     cmd += ['--timeout', @options[:timeout].to_s] if @options[:timeout]
     cmd << '--' << @filename
-    compile_out, compile_stat = Open3.capture2e(sandbox_environment(tmpdir), *cmd, chdir: tmpdir)
+    compile_out, compile_stat = LeeniPlatform.capture_group(sandbox_environment(tmpdir), *cmd, chdir: tmpdir)
     new_pdf = File.join(tmpdir, "#{@bfilename}.pdf")
 
-    if compile_stat.success? && File.file?(new_pdf)
+    if compile_stat&.success? && File.file?(new_pdf)
       check_arxiv_type3_fonts(new_pdf)
       return false unless verify_arxiv_pdf_match(reference_pdf, new_pdf)
       return false unless verify_arxiv_authors_match(new_pdf)

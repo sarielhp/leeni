@@ -107,7 +107,7 @@ class LatexBuilder
 
   def initialize(target, options)
     @options = options
-    @bdir = File.dirname(target)
+    @bdir = File.expand_path(File.dirname(target))
     @target_base = File.basename(target)
     @bfilename = File.basename(@target_base, '.*')
     @filename = "#{@bfilename}.tex"
@@ -185,6 +185,7 @@ class LatexBuilder
     report_preview_failure
     @build_result != 'failed'
   ensure
+    LaTeXIndicator.stop(clear: true, enabled: interactive_tty?)
     finish_relatex_synctex(@build_result)
     record_build_finish if @build_started
   end

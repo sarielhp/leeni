@@ -506,11 +506,28 @@ module LatexCLI
       end
       break if arg == '--'
 
-      if arg.start_with?('--') && arg.length > 2
-        flag = arg.split('=', 2).first
-        raise OptionParser::InvalidOption, flag unless parser.top.long.key?(flag.delete_prefix('--'))
-      end
+      validate_option_flag!(arg, parser)
       skip_value = option_requires_next_value?(arg, parser)
+    end
+  end
+
+  def self.validate_option_flag!(arg, parser)
+    if arg.start_with?('--') && arg.length > 2
+      flag = arg.split('=', 2).first
+      raise OptionParser::InvalidOption, flag unless parser.top.long.key?(flag.delete_prefix('--'))
+
+      return
+    end
+    return unless arg.start_with?('-') && arg.length > 1
+
+    validate_short_option_cluster!(arg, parser)
+  end
+
+  def self.validate_short_option_cluster!(arg, parser)
+    arg.delete_prefix('-').each_char do |ch|
+      opt = parser.top.short[ch]
+      raise OptionParser::InvalidOption, arg unless opt
+      break if opt.is_a?(OptionParser::Switch::RequiredArgument)
     end
   end
 

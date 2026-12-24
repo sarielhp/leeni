@@ -227,7 +227,7 @@ module LaTeXErrorCatalog
 
     letters = name.include?('@') ? '[A-Za-z@]' : '[A-Za-z]'
     prefix = name.start_with?('\\') ? '(?<!\\\\)' : ''
-    (line =~ /#{prefix}#{Regexp.escape(name)}(?!#{letters})/) || line.index(name)
+    line =~ /#{prefix}#{Regexp.escape(name)}(?!#{letters})/
   end
 
   # TeX breaks the error context line immediately after the offending token.

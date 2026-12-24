@@ -405,10 +405,9 @@ class TestLeeniBuild < LeeniTestBase
       FLS
       File.write(File.join(dir, 'junk', 'paper.fls'), fls_content)
 
-      builder = legacy_builder('paper.tex', extra_files: ['extra.txt'])
-      packager = LatexPackager.new(builder)
-
       Dir.chdir(dir) do
+        builder = legacy_builder('paper.tex', extra_files: ['extra.txt'])
+        packager = LatexPackager.new(builder)
         packager.package!
         assert File.file?('paper.zip')
 
@@ -441,10 +440,9 @@ class TestLeeniBuild < LeeniTestBase
       FLS
       File.write(File.join(dir, 'junk', 'paper.fls'), fls_content)
 
-      builder = legacy_builder('paper.tex', inject_styles: true)
-      packager = LatexPackager.new(builder)
-
       Dir.chdir(dir) do
+        builder = legacy_builder('paper.tex', inject_styles: true)
+        packager = LatexPackager.new(builder)
         packager.package!
         assert File.file?('paper.zip')
 
@@ -482,10 +480,9 @@ class TestLeeniBuild < LeeniTestBase
       FLS
       File.write(File.join(dir, 'junk', 'paper.fls'), fls_content)
 
-      builder = legacy_builder('paper.tex', zip_flat: true)
-      packager = LatexPackager.new(builder)
-
       Dir.chdir(dir) do
+        builder = legacy_builder('paper.tex', zip_flat: true)
+        packager = LatexPackager.new(builder)
         packager.package!
         assert File.file?('paper.zip')
 

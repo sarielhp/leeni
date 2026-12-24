@@ -377,7 +377,7 @@ class TestLeeniCLI < LeeniTestBase
       Dir.chdir(dir) do
         stdout, status = Open3.capture2(BIN, '-m')
         assert status.success?
-        assert_equal "document.tex\n\n", stdout
+        assert_equal "document.tex\n", stdout
       end
     end
   end
@@ -391,7 +391,7 @@ class TestLeeniCLI < LeeniTestBase
       Dir.chdir(dir) do
         stdout, status = Open3.capture2(BIN, '-m')
         assert status.success?
-        assert_equal "#{dir_name}.tex\n\n", stdout
+        assert_equal "#{dir_name}.tex\n", stdout
       end
     end
   end
@@ -427,11 +427,11 @@ class TestLeeniCLI < LeeniTestBase
       Dir.chdir(dir) do
         stdout, status = Open3.capture2(BIN, '--junk-dir', 'junk', '-M', 'paper.tex')
         assert status.success?
-        assert_equal "paper.pdf: extra.tex paper.tex\n\n", stdout
+        assert_equal "paper.pdf: extra.tex paper.tex\n", stdout
 
         stdout_long, status_long = Open3.capture2(BIN, '--junk-dir', 'junk', '--deps', 'paper.tex')
         assert status_long.success?
-        assert_equal "paper.pdf: extra.tex paper.tex\n\n", stdout_long
+        assert_equal "paper.pdf: extra.tex paper.tex\n", stdout_long
       end
     end
   end

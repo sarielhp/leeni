@@ -28,8 +28,14 @@ module LaTeXDiagnostics
       true
     end
 
+    def sanitize_preserving_sgr(text)
+      text.to_s.split(/(\e\[[0-9;]*m)/).each_with_index.map do |part, idx|
+        idx.odd? ? part : LaTeXUtils.sanitize_terminal_text(part, single_line: true)
+      end.join
+    end
+
     def format_terminal_link(file, line_str, display_str, underline: false, color: nil)
-      safe_display = LaTeXUtils.sanitize_terminal_text(display_str, single_line: true)
+      safe_display = sanitize_preserving_sgr(display_str)
       return safe_display unless link_enabled? && file && !file.to_s.empty?
 
       target_line = line_str.to_s[/^\d+/] || '1'

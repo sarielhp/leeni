@@ -102,3 +102,20 @@ if Gem.win_platform?
     end
   end
 end
+
+require 'fileutils'
+if defined?(FileUtils::Entry_)
+  module LeeniTestEintrEntries
+    def entries
+      attempts = 0
+      begin
+        super
+      rescue Errno::EINTR
+        attempts += 1
+        retry if attempts < 4
+        raise
+      end
+    end
+  end
+  FileUtils::Entry_.prepend(LeeniTestEintrEntries)
+end

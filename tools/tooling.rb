@@ -393,20 +393,21 @@ module Tooling
     missing = names - selected.keys.map { |source| File.basename(source) }
     raise "undeclared installation names: #{missing.inspect}" unless missing.empty?
 
-    selected.each do |source, destination|
-      contained_path(source)
-      raise "installation source is not declared: #{source}" unless Language.artifacts.include?(source)
-      raise "installation target must be absolute: #{destination}" unless destination.start_with?('/')
-      raise "installation target is a directory: #{destination}" if File.directory?(destination)
-
-      if File.symlink?(destination)
-        valid_link = link && File.realpath(destination) == File.expand_path(source)
-        raise "installation target is an unrelated symlink: #{destination}" unless valid_link
-      end
-    end
+    selected.each { |source, destination| validate_install_target(source, destination, link) }
     script('build')
     selected.each { |source, destination| install_artifact(source, destination, link) }
     puts 'Installation verified'
+  end
+
+  def validate_install_target(source, destination, link)
+    contained_path(source)
+    raise "installation source is not declared: #{source}" unless Language.artifacts.include?(source)
+    raise "installation target must be absolute: #{destination}" unless destination.start_with?('/')
+    raise "installation target is a directory: #{destination}" if File.directory?(destination)
+    return unless File.symlink?(destination)
+
+    valid_link = link && File.realpath(destination) == File.expand_path(source)
+    raise "installation target is an unrelated symlink: #{destination}" unless valid_link
   end
 
   # True when destination already holds built's bytes and permissions.

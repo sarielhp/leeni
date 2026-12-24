@@ -58,4 +58,23 @@ class TestCodeMetrics < Minitest::Test
       assert_includes out, "\e]8;;file://"
     end
   end
+
+  def test_ruby_audit_counts_unless_and_pattern_case_complexity
+    audit_bin = File.join(ROOT, 'tools', 'ruby_audit')
+    Dir.mktmpdir('ruby_audit_unless') do |dir|
+      sample = File.join(dir, 'sample.rb')
+      branches = (1..16).map { |i| "  return #{i} unless x == #{i}" }.join("\n")
+      File.write(sample, "# frozen_string_literal: true\n\ndef many_unless(x)\n#{branches}\nend\n")
+      out, status = Open3.capture2e('ruby', audit_bin, '--strict', sample)
+      refute status.success?, "Expected unless branches to exceed cc limit:\n#{out}"
+      assert_includes out, 'many_unless'
+
+      case_in = File.join(dir, 'case_in.rb')
+      cases = (1..16).map { |i| "  case x\n  in #{i} then #{i}\n  else 0\n  end" }.join("\n")
+      File.write(case_in, "# frozen_string_literal: true\n\ndef many_case_in(x)\n#{cases}\nend\n")
+      out2, status2 = Open3.capture2e('ruby', audit_bin, '--strict', case_in)
+      refute status2.success?, "Expected case..in branches to exceed cc limit:\n#{out2}"
+      assert_includes out2, 'many_case_in'
+    end
+  end
 end

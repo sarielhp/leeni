@@ -302,40 +302,45 @@ module LaTeXDiagnostics
       seen_warnings = {}
       lines = content.lines
       file_stack = [@filename]
-      bib_key = nil
-      bib_file = nil
+      bib = { key: nil, file: nil }
       i = 0
 
-      while i < lines.size
-        l = lines[i]
-        track_log_file(l, file_stack)
-
-        if l =~ /^BIB_ENTRY:\s*(\S+)/
-          bib_key = Regexp.last_match(1)
-          bib_file = current_log_file(file_stack)
-          i += 1
-          next
-        end
-        bib_key = nil if bib_key && current_log_file(file_stack) != bib_file
-
-        if l =~ WARNING_LINE_PATTERN
-          item, i = parse_package_warning(lines, i, file_stack)
-          if item
-            d_key = warning_dedup_key(item)
-            unless seen_warnings[d_key]
-              seen_warnings[d_key] = true
-              raw_warnings << item
-            end
-          end
-        elsif l =~ /^(?:Overfull|Underfull) \\(?:hbox|vbox)/
-          item, i = parse_box_warning(lines, i, file_stack, verbose, bib_key: bib_key)
-          raw_warnings << item if item
-        else
-          i += 1
-        end
-      end
+      i = extract_warning_at(lines, i, file_stack, bib, verbose, seen_warnings, raw_warnings) while i < lines.size
 
       deduplicate_box_warnings(raw_warnings)
+    end
+
+    def extract_warning_at(lines, i, file_stack, bib, verbose, seen_warnings, raw_warnings)
+      l = lines[i]
+      track_log_file(l, file_stack)
+      if l =~ /^BIB_ENTRY:\s*(\S+)/
+        bib[:key] = Regexp.last_match(1)
+        bib[:file] = current_log_file(file_stack)
+        return i + 1
+      end
+      bib[:key] = nil if bib[:key] && current_log_file(file_stack) != bib[:file]
+
+      if l =~ WARNING_LINE_PATTERN
+        item, next_i = parse_package_warning(lines, i, file_stack)
+        record_unique_warning(item, seen_warnings, raw_warnings)
+        next_i
+      elsif l =~ /^(?:Overfull|Underfull) \\(?:hbox|vbox)/
+        item, next_i = parse_box_warning(lines, i, file_stack, verbose, bib_key: bib[:key])
+        raw_warnings << item if item
+        next_i
+      else
+        i + 1
+      end
+    end
+
+    def record_unique_warning(item, seen_warnings, raw_warnings)
+      return unless item
+
+      d_key = warning_dedup_key(item)
+      return if seen_warnings[d_key]
+
+      seen_warnings[d_key] = true
+      raw_warnings << item
     end
 
     # Some packages leave the error line empty and give the message on the
@@ -432,39 +437,33 @@ module LaTeXDiagnostics
       clean_content = join_error_continuations(LaTeXUtils.filter_subcommand_noise(content))
       lines = clean_content.lines.map { |line| line.match?(LUA_TRACEBACK_FRAME) ? unlocate_tool_script_error(line) : line }
       file_stack = [@filename]
-      last_bib_entry_key = last_bib_entry_file = nil
+      bib = { key: nil, file: nil }
       i = 0
-
-      while i < lines.size
-        line = lines[i]
-        track_log_file(line, file_stack)
-
-        if line =~ /^BIB_ENTRY:\s*(\S+)/
-          last_bib_entry_key = Regexp.last_match(1)
-          last_bib_entry_file = current_log_file(file_stack)
-          i += 1
-          next
-        end
-
-        if line =~ FATAL_ABORT_PATTERN
-          i += 1
-          next
-        end
-
-        is_err, err_file = error_line_match(line)
-        if is_err
-          lines[i] = unlocate_tool_script_error(line) unless err_file
-          cur_file = err_file || current_log_file(file_stack)
-          bib_key = last_bib_entry_file == cur_file ? last_bib_entry_key : nil
-          err_item, i = build_error_entry(lines, i, err_file, file_stack, bib_entry: bib_key)
-          errors << err_item
-        else
-          i += 1
-        end
-      end
+      i = parse_error_at(lines, i, file_stack, bib, errors) while i < lines.size
       errors << silent_stop_error(clean_content) if errors.empty?
       errors.compact!
       fold_runaway_lead_ins(errors)
+    end
+
+    def parse_error_at(lines, i, file_stack, bib, errors)
+      line = lines[i]
+      track_log_file(line, file_stack)
+      if line =~ /^BIB_ENTRY:\s*(\S+)/
+        bib[:key] = Regexp.last_match(1)
+        bib[:file] = current_log_file(file_stack)
+        return i + 1
+      end
+      return i + 1 if line =~ FATAL_ABORT_PATTERN
+
+      is_err, err_file = error_line_match(line)
+      return i + 1 unless is_err
+
+      lines[i] = unlocate_tool_script_error(line) unless err_file
+      cur_file = err_file || current_log_file(file_stack)
+      bib_key = bib[:file] == cur_file ? bib[:key] : nil
+      err_item, next_i = build_error_entry(lines, i, err_file, file_stack, bib_entry: bib_key)
+      errors << err_item
+      next_i
     end
 
     # A run that stopped with no error message: the package that required

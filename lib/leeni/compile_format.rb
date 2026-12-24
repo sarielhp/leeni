@@ -72,28 +72,27 @@ module LaTeXCompileFormat
   def format_message(record, color: true)
     base_msg = clean_message(record[:message])
     hint = record[:hint] || record.dig(:catalog, :hint)
+    base_msg = append_message_token(base_msg, record, hint)
+    append_message_hint(base_msg, hint, color)
+  end
 
-    # Append token if relevant and missing
-    token = record[:token] || record.dig(:catalog, :token)
-    if token && !token.to_s.empty? && !base_msg.include?(token.to_s.strip)
-      clean_token = token.to_s.strip
-      unless clean_token.include?(' ') || hint&.to_s&.include?(clean_token)
-        cat = (record[:category] || record.dig(:catalog, :id))&.to_sym
-        if clean_token =~ /\A[a-zA-Z@]+\z/ && !clean_token.start_with?('\\') && !NON_COMMAND_TOKEN_CATEGORIES.include?(cat)
-          clean_token = "\\#{clean_token}"
-        end
-        base_msg = "#{base_msg} #{clean_token}" unless base_msg.include?(clean_token)
-      end
-    end
+  def append_message_token(base_msg, record, hint)
+    token = (record[:token] || record.dig(:catalog, :token)).to_s.strip
+    return base_msg if token.empty? || base_msg.include?(token) || token.include?(' ') || hint&.to_s&.include?(token)
 
-    # Append hint if present and missing
-    if hint && !hint.to_s.empty?
-      hint_text = strip_trailing_period(hint.to_s.strip)
-      hint_suffix = color ? Rainbow(" (hint: #{hint_text})").green.bright.to_s : " (hint: #{hint_text})"
-      base_msg = "#{base_msg}#{hint_suffix}" unless base_msg.include?(hint_text)
-    end
+    cat = (record[:category] || record.dig(:catalog, :id))&.to_sym
+    token = "\\#{token}" if token =~ /\A[a-zA-Z@]+\z/ && !token.start_with?('\\') && !NON_COMMAND_TOKEN_CATEGORIES.include?(cat)
+    base_msg.include?(token) ? base_msg : "#{base_msg} #{token}"
+  end
 
-    base_msg
+  def append_message_hint(base_msg, hint, color)
+    return base_msg if hint.to_s.empty?
+
+    hint_text = strip_trailing_period(hint.to_s.strip)
+    return base_msg if base_msg.include?(hint_text)
+
+    hint_suffix = color ? Rainbow(" (hint: #{hint_text})").green.bright.to_s : " (hint: #{hint_text})"
+    "#{base_msg}#{hint_suffix}"
   end
 
   def clean_message(raw_text)

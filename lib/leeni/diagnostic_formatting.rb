@@ -129,25 +129,21 @@ module LaTeXDiagnostics
       str = line_str.to_s
       sep = Rainbow(': ').send(base_color)
       sep_str = bright_sep ? sep.bright.to_s : sep.to_s
+      label = if str.empty?
+                ['bibliography', './bibliography'].include?(file) ? 'bib' : ''
+              else
+                str
+              end
+      return "#{' ' * width}#{sep_str}" if label.empty?
 
-      if str.empty?
-        tag = ['bibliography', './bibliography'].include?(file) ? 'bib' : ''
-        return "#{' ' * width}#{sep_str}" if tag.empty?
+      padding = ' ' * [width - label.length, 0].max
+      colored = colorize_line_num(label, base_color)
+      return "#{padding}#{colored}#{sep_str}" unless link_enabled? && file && !file.to_s.empty?
 
-        padding = ' ' * [width - tag.length, 0].max
-        tag_str = colorize_line_num(tag, base_color)
-        return "#{padding}#{tag_str}#{sep_str}" unless link_enabled? && file && !file.to_s.empty?
-
-        colon = bright_sep ? Rainbow(':').send(base_color).bright.to_s : Rainbow(':').send(base_color).to_s
-        "#{padding}#{format_terminal_link(file, '1', "#{tag_str}#{colon}")} "
-      else
-        padding = ' ' * [width - str.length, 0].max
-        col_num = colorize_line_num(str, base_color)
-        return "#{padding}#{col_num}#{sep_str}" unless link_enabled? && file && !file.to_s.empty?
-
-        colon = bright_sep ? Rainbow(':').send(base_color).bright.to_s : Rainbow(':').send(base_color).to_s
-        "#{padding}#{format_terminal_link(file, str, "#{col_num}#{colon}")} "
-      end
+      colon_raw = Rainbow(':').send(base_color)
+      colon = bright_sep ? colon_raw.bright.to_s : colon_raw.to_s
+      target = str.empty? ? '1' : str
+      "#{padding}#{format_terminal_link(file, target, "#{colored}#{colon}")} "
     end
 
     def diagnostic_tier_badge(tier, base_color = nil)

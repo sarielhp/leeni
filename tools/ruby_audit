@@ -49,42 +49,49 @@ module RubyCodeAuditor
     RESOURCE_MANAGERS.include?(method_name)
   end
 
+  BRANCH_TYPES = %i[IF UNLESS WHILE UNTIL CASE CASE3].freeze
+
   def self.calculate_method_metrics(body_node)
-    max_depth = 0
-    cog_complexity = 0
+    state = { max_depth: 0, cc: 0 }
+    walk_metric_node(body_node, 0, false, state)
+    [state[:max_depth], state[:cc]]
+  end
 
-    walker = lambda do |n, depth, is_flat_continuation|
-      return unless n.is_a?(RubyVM::AbstractSyntaxTree::Node)
+  def self.walk_metric_node(node, depth, is_flat_continuation, state)
+    return unless node.is_a?(RubyVM::AbstractSyntaxTree::Node)
 
-      is_resource = resource_block_node?(n)
-      branch_type = %i[IF WHILE UNTIL CASE].include?(n.type) || (n.type == :ITER && !is_resource)
-      cur_depth = if is_flat_continuation
-                    depth
-                  else
-                    (depth + (branch_type ? 1 : 0))
-                  end
-      max_depth = [max_depth, cur_depth].max
+    branch_type = BRANCH_TYPES.include?(node.type) || (node.type == :ITER && !resource_block_node?(node))
+    cur_depth = if is_flat_continuation
+                  depth
+                else
+                  depth + (branch_type ? 1 : 0)
+                end
+    state[:max_depth] = [state[:max_depth], cur_depth].max
+    state[:cc] += node_complexity_delta(node.type, cur_depth, is_flat_continuation)
 
-      case n.type
-      when :IF
-        cog_complexity += is_flat_continuation ? 1 : (1 + [0, cur_depth - 1].max)
-      when :WHILE, :UNTIL, :CASE, :RESCUE
-        cog_complexity += (1 + [0, cur_depth - 1].max)
-      when :AND, :OR
-        cog_complexity += 1
-      end
+    node.children.each_with_index do |child, i|
+      next unless child.is_a?(RubyVM::AbstractSyntaxTree::Node)
 
-      n.children.each_with_index do |child, i|
-        next unless child.is_a?(RubyVM::AbstractSyntaxTree::Node)
-
-        flat = (n.type == :IF && i == 2 && child.type == :IF) ||
-               (n.type == :WHEN && i == 2 && child.type == :WHEN)
-        walker.call(child, cur_depth, flat)
-      end
+      walk_metric_node(child, cur_depth, flat_continuation?(node, i, child), state)
     end
+  end
 
-    walker.call(body_node, 0, false)
-    [max_depth, cog_complexity]
+  def self.node_complexity_delta(type, cur_depth, is_flat_continuation)
+    case type
+    when :IF, :UNLESS
+      is_flat_continuation ? 1 : (1 + [0, cur_depth - 1].max)
+    when :WHILE, :UNTIL, :CASE, :CASE3, :RESCUE
+      1 + [0, cur_depth - 1].max
+    when :AND, :OR
+      1
+    else
+      0
+    end
+  end
+
+  def self.flat_continuation?(node, index, child)
+    (node.type == :IF && index == 2 && child.type == :IF) ||
+      (node.type == :WHEN && index == 2 && child.type == :WHEN)
   end
 
   def self.extract_method_info(node)
@@ -173,46 +180,44 @@ module RubyCodeAuditor
   def self.audit_file(file, options, violations, all_methods, file_violations, style_violations, trap_violations)
     return unless File.file?(file)
 
-    content = begin
-      File.read(file)
-    rescue StandardError
-      nil
-    end
+    content = read_file_safely(file)
     return unless content
 
     file_lines = content.lines
-    line_count = file_lines.size
-
-    # Check File Sizing. Only an explicit marker comment exempts a file (static
-    # data); a name is no evidence that a file holds no logic.
-    exempt = content.match?(/^\s*#\s*ruby-audit: allow-long-file\b/)
-    unless exempt
-      if line_count > options[:max_file_lines]
-        file_violations << FileViolation.new(file, line_count, options[:max_file_lines], :hard)
-      elsif line_count > options[:soft_file_lines]
-        file_violations << FileViolation.new(file, line_count, options[:soft_file_lines], :soft)
-      end
-    end
-
-    # Check Style and Trap Issues
+    check_file_size(file, file_lines.size, content, options, file_violations)
     check_style_and_traps(file_lines, file, content, style_violations, trap_violations)
 
-    # Check AST Method Metrics
-    ast = begin
-      RubyVM::AbstractSyntaxTree.parse(content)
-    rescue StandardError
-      nil
+    ast = parse_ast_safely(content)
+    walk_ast_methods(ast, file, options, violations, all_methods) if ast
+  end
+
+  def self.read_file_safely(file)
+    File.read(file)
+  rescue StandardError
+    nil
+  end
+
+  def self.parse_ast_safely(content)
+    RubyVM::AbstractSyntaxTree.parse(content)
+  rescue StandardError
+    nil
+  end
+
+  def self.check_file_size(file, line_count, content, options, file_violations)
+    return if content.match?(/^\s*#\s*ruby-audit: allow-long-file\b/)
+
+    if line_count > options[:max_file_lines]
+      file_violations << FileViolation.new(file, line_count, options[:max_file_lines], :hard)
+    elsif line_count > options[:soft_file_lines]
+      file_violations << FileViolation.new(file, line_count, options[:soft_file_lines], :soft)
     end
-    return unless ast
+  end
 
-    walker = lambda do |node|
-      return unless node.is_a?(RubyVM::AbstractSyntaxTree::Node)
+  def self.walk_ast_methods(node, file, options, violations, all_methods)
+    return unless node.is_a?(RubyVM::AbstractSyntaxTree::Node)
 
-      check_method_node(file, node, options, violations, all_methods) if %i[DEFN DEFS].include?(node.type)
-      node.children.each { |child| walker.call(child) if child.is_a?(RubyVM::AbstractSyntaxTree::Node) }
-    end
-
-    walker.call(ast)
+    check_method_node(file, node, options, violations, all_methods) if %i[DEFN DEFS].include?(node.type)
+    node.children.each { |child| walk_ast_methods(child, file, options, violations, all_methods) }
   end
 
   def self.ruby_executable?(path)

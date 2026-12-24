@@ -291,10 +291,7 @@ class LatexBuilder
   end
 
   def targets_up_to_date?
-    if @options[:clean] || @options[:single_pass] || @options[:force] || @options[:score] || @options[:werror] || @options[:raw]
-      return false
-    end
-    return false if @options[:bib] == true
+    return false if cache_bypassed?
 
     target_pdf = delivered_pdf
     return false unless File.exist?(target_pdf) && File.size(target_pdf).positive?
@@ -303,25 +300,34 @@ class LatexBuilder
     return false unless File.exist?(state_file)
 
     state = read_target_build_state(state_file)
+    return false unless valid_build_state?(state)
+
+    sources_unchanged?(state, state_file)
+  end
+
+  def cache_bypassed?
+    %i[clean single_pass force score werror raw].any? { |k| @options[k] } || @options[:bib] == true
+  end
+
+  def valid_build_state?(state)
     return false unless state.is_a?(Hash) && state['target'] == "#{@bfilename}.pdf"
     return false unless state['signature'] == build_signature
     return false if @options[:index] == true && index_stale?(state)
-    return false if bibliography_inputs_stale?
 
+    !bibliography_inputs_stale?
+  end
+
+  def sources_unchanged?(state, state_file)
     sources = state['sources']
     return false unless sources.is_a?(Hash) && !sources.empty?
 
-    build_time = state['saved_at'] || (File.exist?(state_file) ? File.mtime(state_file).to_i : 0)
+    build_time = state['saved_at'] || File.mtime(state_file).to_i
     root_files = Dir['*.tex'].select { |f| File.file?(f) } + discover_bib_files
     return false if root_files.any? do |f|
       File.mtime(f).to_i > build_time && (!sources[f] || Digest::SHA256.file(f).hexdigest != sources[f]['sha'])
     end
 
-    sources.all? do |path, meta|
-      next false unless File.exist?(path)
-
-      meta['sha'] && Digest::SHA256.file(path).hexdigest == meta['sha']
-    end
+    sources.all? { |path, meta| File.exist?(path) && meta['sha'] && Digest::SHA256.file(path).hexdigest == meta['sha'] }
   end
 
   def log_activity_start(label, message, suffix: '', first: false)
@@ -422,16 +428,11 @@ class LatexBuilder
   end
 
   def run_convergence_loop
-    @cacheable_build = true
-    @draft_reasons_used = []
-    @last_pass_draft = false
-    max_passes = @options[:passes] || LaTeXUtils::DEFAULT_PASSES
+    max_passes = init_convergence_state
     pass = 0
     bib_runs = 0
-    curr_aux = nil
-    unconverged = nil
+    curr_aux = unconverged = nil
     aux_before = compute_aux_hash
-    @side_state = nil
     side_state_changed?
     seen_aux = [Digest::SHA256.hexdigest("#{aux_before}\0#{@side_state}")]
 
@@ -439,7 +440,6 @@ class LatexBuilder
       pass += 1
       passed, pass = run_deferrable_pass(pass, max_passes)
       return false unless passed
-
       break if @options[:single_pass]
 
       curr_aux = compute_aux_hash
@@ -447,22 +447,38 @@ class LatexBuilder
       return abandon_after_draft(pass) unless status_ok
 
       if bib_ran_now
-        bib_runs += 1
-        aux_before = curr_aux
-        side_state_changed?
-        seen_aux.clear
+        bib_runs, aux_before = advance_after_bib(bib_runs, curr_aux, seen_aux)
         next
       end
 
-      index_ran = check_and_run_index_pass
-      rerun = needs_latex_rerun?("#{@pdferr}_#{pass}", aux_before, curr_aux, side_changed: side_state_changed?) || index_ran
+      rerun, unconverged = evaluate_convergence_step(pass, max_passes, aux_before, curr_aux, seen_aux)
       aux_before = curr_aux
-      seen_aux.clear if index_ran
-      cycling = aux_cycle?(seen_aux, curr_aux)
-      unconverged = { cycling: cycling } if rerun && (pass >= max_passes || cycling)
       break if unconverged || !rerun
     end
     finish_convergence(pass, bib_runs, curr_aux, unconverged)
+  end
+
+  def init_convergence_state
+    @cacheable_build = true
+    @draft_reasons_used = []
+    @last_pass_draft = false
+    @side_state = nil
+    @options[:passes] || LaTeXUtils::DEFAULT_PASSES
+  end
+
+  def advance_after_bib(bib_runs, curr_aux, seen_aux)
+    side_state_changed?
+    seen_aux.clear
+    [bib_runs + 1, curr_aux]
+  end
+
+  def evaluate_convergence_step(pass, max_passes, aux_before, curr_aux, seen_aux)
+    index_ran = check_and_run_index_pass
+    rerun = needs_latex_rerun?("#{@pdferr}_#{pass}", aux_before, curr_aux, side_changed: side_state_changed?) || index_ran
+    seen_aux.clear if index_ran
+    cycling = aux_cycle?(seen_aux, curr_aux)
+    unconverged = rerun && (pass >= max_passes || cycling) ? { cycling: cycling } : nil
+    [rerun, unconverged]
   end
 
   # The last pass must write the PDF: a draft that ended the loop gets a regular pass.

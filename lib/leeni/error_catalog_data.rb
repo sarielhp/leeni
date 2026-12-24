@@ -587,7 +587,7 @@ module LaTeXErrorCatalog
     },
     {
       id: :file_ended_while_scanning,
-      pattern: /File ended while scanning (?:use|text) of (\\\S+?|\S+?) ?\.?$/i,
+      pattern: /File ended while scanning (?:use|text|definition|preamble) of (\\\S+?|\S+?) ?\.?$/i,
       title: 'File ended while scanning macro',
       # beamer's frame, tabularx and environ-based environments read their body
       # as an argument: a missing \end shows up as this error on the collector.

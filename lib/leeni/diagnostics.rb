@@ -78,7 +78,8 @@ module LaTeXDiagnostics
 
   def latex_error_line?(line)
     return false if typeset_source_echo?(line)
-    return false if line =~ FATAL_ABORT_PATTERN
+    return false if line =~ FATAL_ABORT_PATTERN || line =~ WARNING_LINE_PATTERN
+    return false if line.match?(LUA_TRACEBACK_FRAME) && !line.match?(/\A\s*\[/)
 
     line.match?(/^!\s+\S/) ||
       line.match?(/^Runaway argument\?/) ||
@@ -87,7 +88,7 @@ module LaTeXDiagnostics
   end
 
   def typeset_source_echo?(line)
-    line.match?(%r{^\s*\\[A-Z][A-Z0-9]*/\S+\s})
+    line.match?(%r{^\s*(?:\[\])?\\[A-Z][A-Z0-9]*/\S+\s})
   end
 
   # The error of a helper script TeX ran (TeX Live's runscript.tlu wrapper of
@@ -210,7 +211,7 @@ module LaTeXDiagnostics
 
     if json_mode?
       errors = render_json_mode_tiers(analysis)
-    elsif errors.positive? || alerts.positive? || warnings.positive? || whatevers.positive?
+    elsif errors.positive? || !analysis.errors.empty? || alerts.positive? || warnings.positive? || whatevers.positive?
       errors = render_diagnostics_tiers(analysis)
     end
 
@@ -374,10 +375,25 @@ module LaTeXDiagnostics
   # summarize_and_check_werror printed `errors` and then ignored it, so a run
   # that reported "Errors: 2" still exited 0 -- and -W only ever looked at
   # alerts and warnings, so even that flag could not make an error fatal.
+  def emit_json_preflight_failure(message, category: :preflight_error)
+    item = { file: @filename, line: 0, line_str: '', text: message, err_block: [message], category: category,
+             catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true }
+    record = normalize_diagnostic(item, 'errors')
+    result = LaTeXDiagnosticResult.new(
+      build: respond_to?(:json_build_report, true) ? json_build_report : {},
+      success: false,
+      exit_code: 1,
+      pdf_path: nil,
+      records: [record],
+      summary: { errors: 1, alerts: 0, warnings: 0, whatevers: 0 }
+    )
+    LaTeXJsonPresenter.new(@options).render_result(result, io: $stdout)
+  end
+
   def fail_on_diagnostics(errors, alerts, warnings)
     if errors.positive?
       puts Rainbow("\n#{errors} error(s) reported; exiting with a non-zero status.").red.bright unless compile_mode?
-      exit 1
+      raise LatexBuildRuntime::BuildFailed
     end
     return unless @options[:werror] && (alerts.positive? || warnings.positive?)
 
@@ -386,7 +402,7 @@ module LaTeXDiagnostics
     else
       puts Rainbow("\n[Werror] Warnings treated as fatal errors.").red.bright
     end
-    exit 1
+    raise LatexBuildRuntime::BuildFailed
   end
 
   # Per-pass logs are err_<engine>_<N>; N is unbounded (up to MAX_PASSES), so
@@ -403,18 +419,8 @@ module LaTeXDiagnostics
   def find_last_latex_log = pass_log_files.last || @pdferr
 
   def count_latex_errors(content, status = 0)
-    errors = 0
     clean_content = LaTeXUtils.filter_subcommand_noise(content)
-    clean_content.each_line do |line|
-      next if line =~ FATAL_ABORT_PATTERN
-      next if typeset_source_echo?(line)
-
-      next unless line =~ /^!\s+\S+/ ||
-                  line =~ /^.+:\d+:\s+(?:(?:LaTeX|Package|Class)\s+Error:|Undefined control sequence|Error:|Runaway argument\?|Missing\s|Extra\s|You can't use)/i || # rubocop:disable Layout/LineLength
-                  line =~ /^.+:\d+:\s+.*error/i || line =~ /^Error:\s+/i
-
-      errors += 1
-    end
+    errors = clean_content.each_line.count { |line| latex_error_line?(line) }
     errors = 1 if errors.zero? && status.to_i.positive?
     errors
   end
@@ -422,14 +428,13 @@ module LaTeXDiagnostics
   def output_score(last_log_path = nil, status = 0)
     last_log_path ||= find_last_latex_log
     content = LaTeXUtils.safe_read(last_log_path)
-    clean_content = LaTeXUtils.filter_subcommand_noise(content)
-    raw_warns = extract_warnings(clean_content, verbose: false)
-    alert_items, regular_warns, whatever_items = partition_diagnostics(clean_content, raw_warns)
+    analysis = analyze_log_content(content)
 
-    errors = count_latex_errors(content, status)
-    alerts = alert_items.size
-    warnings = regular_warns.size
-    whatevers = whatever_items.size
+    errors = [analysis.error_count, analysis.errors.size].max
+    errors = 1 if errors.zero? && status.to_i.positive?
+    alerts = analysis.alerts.sum { |i| i[:count] || 1 }
+    warnings = analysis.warnings.sum { |i| i[:count] || 1 }
+    whatevers = analysis.whatevers.sum { |i| i[:count] || 1 }
     suppress_alerts = @options[:suppress_alerts] == true
     suppress_warnings = @options[:suppress_warnings] == true
     suppress_whatevers = @options[:suppress_whatevers] != false

@@ -313,14 +313,16 @@ module LaTeXDiagnostics
     SAME_LINE_CASCADE_PRIMARIES = %i[improper_hyphenation tikz_external_failed siunitx_incompatible_package].freeze
 
     def suppress_hyphenation_cascades(errors)
-      primary = errors.find { |error| SAME_LINE_CASCADE_PRIMARIES.include?(error[:catalog_id]) }
-      return errors unless primary
+      primaries = errors.select { |error| SAME_LINE_CASCADE_PRIMARIES.include?(error[:catalog_id]) }
+      return errors if primaries.empty?
 
-      place = [format_display_path(primary[:file]), primary[:line]]
       errors.reject do |error|
-        next false if error.equal?(primary)
+        next false if primaries.any? { |primary| error.equal?(primary) }
 
-        [format_display_path(error[:file]), error[:line]] == place || external_cascade?(primary, error)
+        place = [format_display_path(error[:file]), error[:line]]
+        primaries.any? do |primary|
+          [format_display_path(primary[:file]), primary[:line]] == place || external_cascade?(primary, error)
+        end
       end
     end
 
@@ -356,17 +358,30 @@ module LaTeXDiagnostics
     # find \end{minted}", the environment ended by \end{document}) is the
     # same fault (TeX.SE 272310).
     def retag_verbatim_runaways(errors)
-      verbatim = scan_environments(LaTeXUtils.safe_read(@filename))[:verbatim]
-      primary = verbatim && errors.find do |error|
-        error[:catalog_id] == :file_ended_while_scanning && verbatim[:line] == error[:line].to_i
+      candidates = respond_to?(:collect_source_candidates, true) ? collect_source_candidates : [@filename]
+      verbatims = candidates.each_with_object({}) do |file, map|
+        v = scan_environments(LaTeXUtils.safe_read(file))[:verbatim]
+        map[format_display_path(file)] = v if v
       end
-      return errors unless primary
+      return errors if verbatims.empty?
 
       entry = LaTeXErrorCatalog.find_by_id(:verbatim_environment_unclosed)
-      primary[:catalog] = (primary[:catalog] || {}).merge(
-        hint: LaTeXErrorCatalog.resolve_hint(entry[:hint], "{#{verbatim[:name]}}, \\end{#{verbatim[:end]}}")
-      )
-      errors.reject { |error| !error.equal?(primary) && error_place(error) == error_place(primary) }
+      primaries = []
+      errors.each do |error|
+        next unless error[:catalog_id] == :file_ended_while_scanning
+
+        verbatim = verbatims[format_display_path(error[:file])]
+        next unless verbatim && verbatim[:line] == error[:line].to_i
+
+        error[:catalog] = (error[:catalog] || {}).merge(
+          hint: LaTeXErrorCatalog.resolve_hint(entry[:hint], "{#{verbatim[:name]}}, \\end{#{verbatim[:end]}}")
+        )
+        primaries << error
+      end
+      return errors if primaries.empty?
+
+      places = primaries.map { |p| error_place(p) }.uniq
+      errors.reject { |error| primaries.none? { |p| error.equal?(p) } && places.include?(error_place(error)) }
     end
 
     # An option value with brackets of its own (listings' language=[LaTeX]TeX)
@@ -377,10 +392,11 @@ module LaTeXDiagnostics
 
     # The hint names the value to brace (TeX.SE 325991, 69425).
     def retag_bracket_runaways(errors)
-      lines = LaTeXUtils.source_lines(@filename)
       errors.each do |error|
         next unless RUNAWAY_IDS.include?(error[:catalog_id])
 
+        src = error[:file] && File.file?(error[:file].to_s) ? error[:file] : @filename
+        lines = LaTeXUtils.source_lines(src)
         root = error.dig(:catalog, :root_line).to_i
         value = bracket_option_value(lines, root.positive? ? root : error[:line].to_i)
         next unless value
@@ -404,9 +420,8 @@ module LaTeXDiagnostics
     # An undefined \lst written as \lst@AddToHook: @ was not a letter when the
     # line was read, so the name stopped before it (TeX.SE 571019, 78474).
     def retag_at_sign_splits(errors)
-      # Errors are placed at their source line later; the name is looked for
-      # in the whole main file.
-      text = LaTeXUtils.source_lines(@filename).map { |l| LaTeXUtils.strip_latex_comments(l) }.join
+      candidates = respond_to?(:collect_source_candidates, true) ? collect_source_candidates : [@filename]
+      text = candidates.flat_map { |f| LaTeXUtils.source_lines(f) }.map { |l| LaTeXUtils.strip_latex_comments(l) }.join
       errors.each do |error|
         next unless error[:catalog_id] == :undefined_control_sequence && error[:token].to_s.match?(/\A\\[A-Za-z]+\z/)
 
@@ -545,12 +560,12 @@ module LaTeXDiagnostics
     def report_compile_mode_errors(analysis, content, io: $stderr)
       if json_mode?
         report_json_mode_errors(analysis, content, io: $stdout)
-        exit 1
+        raise LatexBuildRuntime::BuildFailed
       end
 
       if llm_mode?
         report_llm_mode_errors(analysis, content, io: io)
-        exit 1
+        raise LatexBuildRuntime::BuildFailed
       end
 
       io = $stdout if @options[:vscode_lw]
@@ -575,7 +590,7 @@ module LaTeXDiagnostics
         io: io
       )
       emit_compile_cascade_notice(cascade_info, io: io) unless @options[:vscode_lw]
-      exit 1
+      raise LatexBuildRuntime::BuildFailed
     end
 
     def report_llm_mode_errors(analysis, content, io: $stderr)
@@ -672,7 +687,7 @@ module LaTeXDiagnostics
 
       io.puts "See #{loga} for full error details." if @options[:verbose] || fallback.any? || errors.empty?
       report_error_summary(analysis, raw, io: io)
-      exit 1
+      raise LatexBuildRuntime::BuildFailed
     end
 
     # Everything report_errors decides about the log of a failed pass, without
@@ -681,7 +696,8 @@ module LaTeXDiagnostics
     # and the tiers of the warnings.
     def analyze_failed_log(content)
       compiler_errors = flag_end_of_document_errors!(relocate_lost_floats!(extract_errors(content), content))
-      brace_errors = if compiler_errors.empty? || compiler_indicates_brace_error?(content)
+      brace_errors = if respond_to?(:check_source_braces, true) &&
+                        (compiler_errors.empty? || compiler_indicates_brace_error?(content))
                        check_source_braces
                      else
                        []

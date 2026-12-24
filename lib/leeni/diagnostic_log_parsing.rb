@@ -351,7 +351,7 @@ module LaTeXDiagnostics
     LUA_TRACEBACK_FRAME = /\A\s*\S+:\d+: in (?:main chunk|function|upvalue|local|global|field|method|for iterator|\?)|\A\s*stack traceback:/
 
     def error_line_match(line)
-      return [false, nil] if typeset_source_echo?(line) || line.match?(FATAL_ABORT_PATTERN)
+      return [false, nil] if typeset_source_echo?(line) || line.match?(FATAL_ABORT_PATTERN) || line.match?(WARNING_LINE_PATTERN)
       # A frame of a script run by TeX (extractbb, TeX.SE 549254) is not a
       # place in the document; only a frame of TeX's own Lua stands alone.
       return [false, nil] if line.match?(LUA_TRACEBACK_FRAME) && !line.match?(/\A\s*\[/)

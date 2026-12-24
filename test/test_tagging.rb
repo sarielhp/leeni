@@ -65,7 +65,7 @@ class TestTagging < LeeniTestBase
       b = legacy_builder('paper.tex', { engine: engine, force: true }.merge(options))
       status = nil
       out, err = capture_io do
-        b.run!
+        status = b.run! ? nil : 1
       rescue SystemExit => e
         status = e.status
       end

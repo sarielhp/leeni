@@ -70,7 +70,8 @@ module LaTeXDiagnostics
                           index: 100_000 + bidx }
         elsif errors.include?(bl)
           formatted = @options[:emacs] ? bl.strip : highlight_line_numbers(bl.strip, :red, bright: true)
-          err_items << { file: './bibliography', line: 0, text: bl.strip, formatted: formatted, index: 100_000 + bidx }
+          err_items << { file: './bibliography', line: 0, text: bl.strip, base_color: :red, formatted: formatted,
+                         index: 100_000 + bidx }
         end
       end
     end
@@ -112,7 +113,7 @@ module LaTeXDiagnostics
       missing_keys = []
 
       warn_items.reject! do |w|
-        txt = w[:text].to_s
+        txt = (w[:raw_text] || w[:text]).to_s
         matched = false
         MISSING_DB_ENTRY_PATTERNS.each do |pat|
           next unless (m = txt.match(pat))
@@ -151,7 +152,7 @@ module LaTeXDiagnostics
     # One line when --bib-fix can add some of the missing keys from the
     # bibliography collection; nothing otherwise.
     def bib_fix_hint(missing_keys)
-      found = LatexBibChecks.fixable_keys(missing_keys, junk_dir, bfilename, @options)
+      found = LatexBibChecks.fixable_keys(missing_keys, diagnostics_junk_dir, @bfilename, @options)
       return '' if found.empty?
 
       subject = if found.size < missing_keys.size then "#{found.size} of them #{found.size == 1 ? 'is' : 'are'}"
@@ -169,7 +170,7 @@ module LaTeXDiagnostics
     # is not taken for one more citation warning.
     def add_bib_fix_note!(warn_items)
       keys = warn_items.filter_map { |w| (w[:raw_text] || w[:text]).to_s[UNDEFINED_CITATION, 1] }.uniq.sort
-      found = keys.empty? ? [] : LatexBibChecks.fixable_keys(keys, junk_dir, bfilename, @options).to_a.sort
+      found = keys.empty? ? [] : LatexBibChecks.fixable_keys(keys, diagnostics_junk_dir, @bfilename, @options).to_a.sort
       return if found.empty?
 
       text = "Warning: l --bib-fix can add #{found.size == 1 ? 'the entry' : "#{found.size} entries"} " \

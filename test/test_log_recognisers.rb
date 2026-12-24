@@ -251,7 +251,7 @@ class TestLogRecognisers < Minitest::Test
   def test_reported_errors_produce_a_nonzero_exit
     b = builder
     out, = capture_io do
-      assert_raises(SystemExit, 'a run reporting errors exited 0') do
+      assert_raises(LatexBuildRuntime::BuildFailed, 'a run reporting errors exited 0') do
         b.send(:summarize_and_check_werror, 2, 0, 0, 0)
       end
     end
@@ -268,7 +268,7 @@ class TestLogRecognisers < Minitest::Test
   def test_werror_fails_on_warnings
     b = LatexBuilder.new('paper.tex', OPTIONS.merge(werror: true))
     capture_io do
-      assert_raises(SystemExit) { b.send(:summarize_and_check_werror, 0, 0, 1, 0) }
+      assert_raises(LatexBuildRuntime::BuildFailed) { b.send(:summarize_and_check_werror, 0, 0, 1, 0) }
     end
   end
 
@@ -277,7 +277,7 @@ class TestLogRecognisers < Minitest::Test
       b = LatexBuilder.new('paper.tex', OPTIONS.merge(werror: true, score: true))
       b.instance_variable_set(:@biberr, nil)
       capture_io do
-        assert_raises(SystemExit, 'l -s -W could not fail on warnings') do
+        assert_raises(LatexBuildRuntime::BuildFailed, 'l -s -W could not fail on warnings') do
           b.send(:output_score, path, 0)
         end
       end

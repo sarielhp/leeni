@@ -168,7 +168,7 @@ class TestStaleBbl < LeeniTestBase
       with_cache(dir) do
         File.write('main.tex', BIBTEX_MAIN.gsub(/^.*biblatex.*\n/, ''))
         File.write('main.bbl', "\\begin{thebibliography}{1}\n\\bibitem{k} Old \\GoneMacro Entry.\n\\end{thebibliography}\n")
-        out, err = capture_io { assert_raises(SystemExit) { LatexBuilder.new('main.tex', options).run! } }
+        out, err = capture_io { refute LatexBuilder.new('main.tex', options).run! }
         text = strip_ansi(out + err)
         assert_includes text, 'cannot regenerate this .bbl'
         refute_includes text, 'cleaned the build directory'

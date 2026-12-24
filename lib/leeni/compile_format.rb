@@ -64,21 +64,29 @@ module LaTeXCompileFormat
     end
   end
 
+  NON_COMMAND_TOKEN_CATEGORIES = %i[
+    missing_dollar misplaced_alignment_tab environment_undefined file_not_found
+    font_not_loadable unknown_option unknown_color unknown_counter
+  ].freeze
+
   def format_message(record, color: true)
     base_msg = clean_message(record[:message])
+    hint = record[:hint] || record.dig(:catalog, :hint)
 
     # Append token if relevant and missing
     token = record[:token] || record.dig(:catalog, :token)
-    # A bare word is taken for a command name and gets its backslash, unless the
-    # message already names it (an option or a language: Unknown option 'x').
     if token && !token.to_s.empty? && !base_msg.include?(token.to_s.strip)
       clean_token = token.to_s.strip
-      clean_token = "\\#{clean_token}" if clean_token =~ /\A[a-zA-Z@]+\z/ && !clean_token.start_with?('\\')
-      base_msg = "#{base_msg} #{clean_token}" unless base_msg.include?(clean_token)
+      unless clean_token.include?(' ') || hint&.to_s&.include?(clean_token)
+        cat = (record[:category] || record.dig(:catalog, :id))&.to_sym
+        if clean_token =~ /\A[a-zA-Z@]+\z/ && !clean_token.start_with?('\\') && !NON_COMMAND_TOKEN_CATEGORIES.include?(cat)
+          clean_token = "\\#{clean_token}"
+        end
+        base_msg = "#{base_msg} #{clean_token}" unless base_msg.include?(clean_token)
+      end
     end
 
     # Append hint if present and missing
-    hint = record[:hint] || record.dig(:catalog, :hint)
     if hint && !hint.to_s.empty?
       hint_text = strip_trailing_period(hint.to_s.strip)
       hint_suffix = color ? Rainbow(" (hint: #{hint_text})").green.bright.to_s : " (hint: #{hint_text})"

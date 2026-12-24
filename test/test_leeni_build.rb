@@ -289,7 +289,7 @@ class TestLeeniBuild < LeeniTestBase
 
       builder = legacy_builder('paper.tex', werror: true)
       Dir.chdir(dir) do
-        assert_raises(SystemExit) do
+        assert_raises(LatexBuildRuntime::BuildFailed) do
           capture_io { builder.send(:analyze_output) }
         end
       end

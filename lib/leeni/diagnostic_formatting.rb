@@ -17,7 +17,7 @@ module LaTeXDiagnostics
     end
 
     def link_enabled?
-      @options && @options[:link] == true && !@options[:emacs]
+      @options && @options[:link] == true && !@options[:emacs] && !llm_mode? && !json_mode?
     end
 
     def show_tier_badges?
@@ -319,7 +319,7 @@ module LaTeXDiagnostics
                 1
               end
         [col_idx, len]
-      elsif clean_token && (idx = source_line.index(clean_token))
+      elsif clean_token && (idx = LaTeXErrorCatalog.cs_index(source_line, clean_token))
         [idx, clean_token.length]
       elsif (cat_id == :misplaced_alignment_tab && (idx = source_line.index(/(?<!\\)&/))) ||
             (cat_id == :missing_dollar && (idx = source_line.index(/(?<!\\)\$/)))

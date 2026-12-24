@@ -84,7 +84,7 @@ module Leeni
       #    ("command \L invalid in math mode" behind a missing glyph).
       if errors.any?
         render_errors(errors, count: error_count, file: file, io: io)
-        render_folded_tiers(sort_by_location(alerts), [], io: io) unless @options[:suppress_alerts]
+        render_folded_tiers(sort_by_location(alerts), [], show_all: @options[:all] == true, io: io) unless @options[:suppress_alerts]
         return
       end
 

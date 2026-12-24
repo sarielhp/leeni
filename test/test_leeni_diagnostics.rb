@@ -20,7 +20,7 @@ class TestLeeniDiagnostics < LeeniTestBase
 
       builder = legacy_builder('main.tex', {})
       out, err = capture_io do
-        assert_raises(SystemExit) do
+        assert_raises(LatexBuildRuntime::BuildFailed) do
           builder.send(:report_errors, log_file)
         end
       end
@@ -212,7 +212,7 @@ class TestLeeniDiagnostics < LeeniTestBase
       builder = legacy_builder('main.tex', {})
       out, = capture_io do
         Dir.chdir(dir) do
-          assert_raises(SystemExit) { builder.send(:analyze_output) }
+          assert_raises(LatexBuildRuntime::BuildFailed) { builder.send(:analyze_output) }
         end
       end
       refute_includes out, 'Diagnostic Explanation'
@@ -221,7 +221,7 @@ class TestLeeniDiagnostics < LeeniTestBase
       expl_builder = legacy_builder('main.tex', explain: true)
       out_expl, = capture_io do
         Dir.chdir(dir) do
-          assert_raises(SystemExit) { expl_builder.send(:analyze_output) }
+          assert_raises(LatexBuildRuntime::BuildFailed) { expl_builder.send(:analyze_output) }
         end
       end
 
@@ -349,7 +349,7 @@ class TestLeeniDiagnostics < LeeniTestBase
       builder = legacy_builder('main.tex', {})
       out, = capture_io do
         Dir.chdir(dir) do
-          assert_raises(SystemExit) { builder.send(:analyze_output) }
+          assert_raises(LatexBuildRuntime::BuildFailed) { builder.send(:analyze_output) }
         end
       end
       plain = strip_ansi(out)
@@ -635,7 +635,7 @@ class TestLeeniDiagnostics < LeeniTestBase
 
       builder = legacy_builder('main.tex', {})
       out, = capture_io do
-        Dir.chdir(dir) { assert_raises(SystemExit) { builder.send(:analyze_output) } }
+        Dir.chdir(dir) { assert_raises(LatexBuildRuntime::BuildFailed) { builder.send(:analyze_output) } }
       end
       plain = strip_ansi(out)
       assert_includes plain, '(1 error)'

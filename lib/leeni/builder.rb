@@ -137,7 +137,7 @@ class LatexBuilder
 
   def run!
     build_dir = File.expand_path(@bdir)
-    quiet = @options[:score] || @options[:bib_missing]
+    quiet = @options[:score] || @options[:bib_missing] || json_mode? || llm_mode?
     puts "      cd #{build_dir}" if !quiet && build_dir != File.expand_path('.') && (!interactive_tty? || @options[:verbose])
     Dir.chdir(build_dir) { run_in_current_directory! }
   end
@@ -164,8 +164,9 @@ class LatexBuilder
 
   def compile_target
     unless File.exist?(@filename)
-      warn "Error: File '#{@filename}' not found."
-      exit 1
+      msg = "Error: File '#{@filename}' not found."
+      json_mode? ? emit_json_preflight_failure(msg, category: :missing_file) : warn(msg)
+      return false
     end
 
     if @options[:deps]
@@ -184,6 +185,9 @@ class LatexBuilder
     @build_result = run_build_steps
     report_preview_failure
     @build_result != 'failed'
+  rescue LatexBuildRuntime::BuildFailed
+    @build_result = 'failed'
+    false
   ensure
     LaTeXIndicator.stop(clear: true, enabled: interactive_tty?)
     finish_relatex_synctex(@build_result)
@@ -215,6 +219,8 @@ class LatexBuilder
     interactive_tty? ? LaTeXIndicator.stop(clear: true) : (puts('') unless @options[:compile])
     finalize_build_outputs(total_t0)
     'ok'
+  rescue LatexBuildRuntime::BuildFailed
+    'failed'
   end
 
   def handle_cached_up_to_date_build
@@ -227,7 +233,7 @@ class LatexBuilder
     elsif json_mode?
       analyze_output
     elsif llm_mode?
-      analyze_output if @options[:all] || @options[:werror]
+      analyze_output if @options[:all] || @options[:werror] || @options[:final]
     elsif compile_mode?
       analyze_output if diagnostics_requested?
     else
@@ -251,7 +257,7 @@ class LatexBuilder
       update_target_file(junk_pdf, "#{@bfilename}.pdf", update_on_diff: @options[:update_on_diff])
     end
 
-    if @options[:time]
+    if @options[:time] && !json_mode? && !llm_mode?
       total_t1 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       printf("Total Build Time: %s seconds\n", Rainbow(format('%.2f', total_t1 - total_t0)).green.bright)
     end
@@ -264,7 +270,7 @@ class LatexBuilder
 
   # Re-reporting from cached log keeps cache fast and verbose flags honest.
   def diagnostics_requested?
-    @options[:all] || @options[:explain] || @options[:verbose] || @options[:emacs] || @options[:compile]
+    @options[:all] || @options[:explain] || @options[:verbose] || @options[:emacs] || @options[:compile] || @options[:final]
   end
 
   # The PDF a build delivers: the working-tree copy, or with --no-export the build directory's.
@@ -518,7 +524,9 @@ class LatexBuilder
 
     if tainted
       FileUtils.rm_f(File.join(@junk_dir, '.build_state.json'))
-      puts "      #{Rainbow('Note: Source files modified during compilation; re-run required.').yellow}" unless @options[:score]
+      unless @options[:score] || json_mode? || llm_mode?
+        puts "      #{Rainbow('Note: Source files modified during compilation; re-run required.').yellow}"
+      end
       return
     end
 
@@ -714,7 +722,7 @@ class LatexBuilder
     end
 
     atomic_copy(src, dst)
-    puts "  Updated target: #{dst}" if update_on_diff
+    puts "  Updated target: #{dst}" if update_on_diff && !json_mode? && !llm_mode?
   end
 
   # The exit status used to be discarded and only the captured output compared,
@@ -729,12 +737,14 @@ class LatexBuilder
     return false unless status_src.success? && status_dst.success?
 
     if txt_src.strip.empty?
-      puts "\n  #{Rainbow('No extractable text layer; comparing bytes instead.').yellow}"
+      puts "\n  #{Rainbow('No extractable text layer; comparing bytes instead.').yellow}" unless json_mode? || llm_mode?
       return FileUtils.identical?(src, dst)
     end
     return false unless txt_src == txt_dst
 
-    puts "\n  #{Rainbow(' PDF text content unchanged (skipped target overwrite) ').color(:white).bg(:magenta)}"
+    unless json_mode? || llm_mode?
+      puts "\n  #{Rainbow(' PDF text content unchanged (skipped target overwrite) ').color(:white).bg(:magenta)}"
+    end
     true
   end
 

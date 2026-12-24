@@ -74,7 +74,7 @@ class TestFinalChecks < LeeniTestBase
         refute_includes plain, 'Draft leftover'
 
         final = legacy_builder('main.tex', final: true)
-        out, = capture_io { assert_raises(SystemExit) { final.send(:analyze_output) } }
+        out, = capture_io { assert_raises(LatexBuildRuntime::BuildFailed) { final.send(:analyze_output) } }
         plain = strip_ansi(out)
         assert_includes plain, "undefined reference 'x'"
         assert_includes plain, "undefined citation 'k'"

@@ -78,7 +78,7 @@ class TestCacheRecovery < LeeniTestBase
   def test_a_real_source_error_is_not_mistaken_for_a_cache_failure
     with_built_project do |_junk_dir|
       File.write('chap.tex', "\\section{One}\\label{s}\n\\undefinedmacro\n")
-      out, err = capture_io { assert_raises(SystemExit) { LatexBuilder.new('main.tex', options).run! } }
+      out, err = capture_io { refute LatexBuilder.new('main.tex', options).run! }
       text = strip_ansi(out + err)
       assert_includes text, 'Undefined control sequence'
       refute_includes text, 'cleaned the build directory'

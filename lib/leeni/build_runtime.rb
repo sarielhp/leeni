@@ -12,6 +12,11 @@ require_relative 'relatex_synctex'
 require_relative 'draft_passes'
 
 module LatexBuildRuntime
+  # Raised when a build or diagnostics check fails, allowing run_build_steps
+  # and execute_compile_pipeline to finalize project.json and return false
+  # instead of bypassing cleanup via Kernel#exit.
+  class BuildFailed < StandardError; end
+
   # SyncTeX goes out before the PDF in finalize_build_outputs: a relatex SyncTeX
   # run waits for the PDF, and its word-level file must not be overwritten after it.
   include LeeniRelatexSynctex::Hooks
@@ -70,7 +75,7 @@ module LatexBuildRuntime
   def with_lock(&)
     return yield unless @options[:lock]
 
-    wait_msg = if @options[:score]
+    wait_msg = if @options[:score] || json_mode? || llm_mode?
                  nil
                else
                  "      #{Rainbow("Another leeni process is running for #{@bfilename}. Waiting for it to finish...").yellow}"
@@ -83,13 +88,21 @@ module LatexBuildRuntime
     LaTeXUtils.reset_latex_environment! if @options[:no_env]
 
     @engine_name = preview_engine(resolve_engine)
-    LaTeXUtils.check_program(@engine_name)
+    check_engine_available!(@engine_name)
     @latex_flags = %w[-interaction=nonstopmode -synctex=1 -no-mktex=tfm -recorder] +
                    ["-jobname=#{@bfilename}", "-output-directory=#{@junk_dir}", '-file-line-error']
     @pdferr = "#{@junk_dir}/err_#{@engine_name}"
     @biberr = "#{@junk_dir}/err_bib"
     @log = "#{@junk_dir}/log.txt"
     @loga = "#{@junk_dir}/log.txt.1"
+  end
+
+  def check_engine_available!(engine)
+    return if LaTeXUtils.command_available?(engine)
+
+    msg = "ERROR: #{engine} could not be found in PATH"
+    json_mode? ? emit_json_preflight_failure(msg, category: :missing_engine) : warn(msg)
+    raise BuildFailed, msg
   end
 
   def resolve_engine
@@ -106,11 +119,13 @@ module LatexBuildRuntime
 
   def explain_engine_fallback(requested_engine, reason)
     if @options[:engine_explicit]
-      puts Rainbow(" -- Source uses #{reason}; #{requested_engine} may fail. Recommended: -e pdflatex").yellow
+      unless json_mode? || llm_mode?
+        puts Rainbow(" -- Source uses #{reason}; #{requested_engine} may fail. Recommended: -e pdflatex").yellow
+      end
       return requested_engine
     end
 
-    puts Rainbow(" -- Source uses #{reason}; selecting pdflatex automatically.").cyan
+    puts Rainbow(" -- Source uses #{reason}; selecting pdflatex automatically.").cyan unless json_mode? || llm_mode?
     LaTeXUtils.compatible_engine(requested_engine, @filename)
   end
 
@@ -451,6 +466,8 @@ module LatexBuildRuntime
   end
 
   def print_pass_time(started)
+    return if json_mode? || llm_mode?
+
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
     printf(' [%s]', Rainbow(format('%.2fs', elapsed)).green)
   end
@@ -494,7 +511,7 @@ module LatexBuildRuntime
     announce_detected_failure if exit_status.zero?
     if @options[:score]
       output_score(pass_log, exit_status)
-      exit 1
+      raise BuildFailed
     end
     report_errors(pass_log)
   end

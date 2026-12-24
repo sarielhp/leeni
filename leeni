@@ -148,6 +148,11 @@ module LatexCLI
       warn '  Use --emacs for AUCTeX integration (TeX parenthesized file stack & l.<line> anchors)'
       exit 2
     end
+    if options[:llm] || options[:json]
+      options[:compile] = true
+      options[:color] = false
+      options[:link] = false
+    end
     options[:emacs] = false if options[:compile]
     validate_make_indep!(options, prog_name)
     LatexBibMissing.validate_options!(options, prog_name)

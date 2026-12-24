@@ -44,32 +44,29 @@ module LaTeXDiagnostics
       uniq_locs = locs.uniq
       uniq_locs.each_with_index.map do |loc, idx|
         other_locs = uniq_locs.reject.with_index { |_, i| i == idx }
-
-        if @options[:emacs]
-          suffix = uniq_locs.size > 1 ? " (location #{idx + 1} of #{uniq_locs.size})" : ''
-          msg = "LaTeX Warning: Label `#{label_key}' multiply defined#{suffix}"
-        elsif other_locs.empty?
-          msg = "Alert: label '#{label_key}' duplicate"
-        else
-          linked_others = other_locs.map do |ol|
-            disp = "#{format_display_path(ol[:file])}:#{ol[:line]}"
-            link_enabled? ? format_terminal_link(ol[:file], ol[:line].to_s, disp, underline: false, color: :cyan) : disp
-          end.join(', ')
-          msg = "Alert: label '#{label_key}' duplicate (also at #{linked_others})"
-        end
-
+        msg = duplicate_label_message(label_key, loc, other_locs, idx, uniq_locs.size)
         formatted = format_diagnostic_line(loc[:line].to_s, msg, :red, file: loc[:file])
         {
-          file: loc[:file],
-          line: loc[:line],
-          line_str: loc[:line].to_s,
-          text: msg,
-          base_color: :red,
-          tier: 'alerts',
-          formatted: formatted,
-          index: base_index + idx,
-          alert_type: :multiply_defined_label
+          file: loc[:file], line: loc[:line], line_str: loc[:line].to_s, text: msg,
+          base_color: :red, tier: 'alerts', formatted: formatted,
+          index: base_index + idx, alert_type: :multiply_defined_label
         }
+      end
+    end
+
+    def duplicate_label_message(label_key, loc, other_locs, idx, total)
+      if @options[:emacs]
+        suffix = total > 1 ? " (location #{idx + 1} of #{total})" : ''
+        line_part = loc[:line].to_i.positive? ? " on input line #{loc[:line]}" : ''
+        "LaTeX Warning: Label `#{label_key}' multiply defined#{line_part}#{suffix}"
+      elsif other_locs.empty?
+        "Alert: label '#{label_key}' duplicate"
+      else
+        linked_others = other_locs.map do |ol|
+          disp = "#{format_display_path(ol[:file])}:#{ol[:line]}"
+          link_enabled? ? format_terminal_link(ol[:file], ol[:line].to_s, disp, underline: false, color: :cyan) : disp
+        end.join(', ')
+        "Alert: label '#{label_key}' duplicate (also at #{linked_others})"
       end
     end
 

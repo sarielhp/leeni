@@ -65,7 +65,7 @@ class TestRelatexSynctexIntegration < LeeniTestBase
     b = legacy_builder('paper.tex', relatex_synctex: true, xelatex_preview: true, engine: 'lualatex', force: true)
     status = nil
     out, err = capture_io do
-      b.run!
+      status = b.run! ? nil : 1
     rescue SystemExit => e
       status = e.status
     ensure

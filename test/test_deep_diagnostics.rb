@@ -259,7 +259,7 @@ class TestDeepDiagnostics < Minitest::Test
 
       builder = LatexBuilder.new('main.tex', {})
       out, err = capture_io do
-        assert_raises(SystemExit) do
+        assert_raises(LatexBuildRuntime::BuildFailed) do
           builder.report_errors(log_file)
         end
       end
@@ -282,7 +282,7 @@ class TestDeepDiagnostics < Minitest::Test
 
       custom_io = StringIO.new
       builder = LatexBuilder.new('main.tex', verbose: true)
-      assert_raises(SystemExit) do
+      assert_raises(LatexBuildRuntime::BuildFailed) do
         builder.report_errors(log_file, io: custom_io)
       end
 

@@ -169,12 +169,19 @@ module LaTeXPdfChecks
     message = "Type 3 fonts: #{type3[:fonts].join(', ')}#{pages} (#{detail})."
     return message if kind == :vector
 
-    message + ' Type 3 does not necessarily mean bitmap. Install MuPDF (the package providing mutool) ' \
-              'and ensure mutool is on PATH to enable automatic vector checks. ' \
-              'Bitmap fonts may look pixelated; check the publisher\'s requirements. ' \
-              'Regenerate affected figures with scalable fonts (for Matplotlib, set pdf.fonttype = 42); ' \
-              'for LaTeX text, consider lmodern. To keep this diagnostic as a warning, ' \
-              'set "alert_as_warning": ["type3_font"] in .l.jsonc or ~/.config/leeni/config.jsonc.'
+    mutool_hint = if kind == :unavailable
+                    ' Type 3 does not necessarily mean bitmap. Install MuPDF (the package providing mutool) ' \
+                      'and ensure mutool is on PATH to enable automatic vector checks.'
+                  elsif kind == :unknown
+                    ' Type 3 does not necessarily mean bitmap.'
+                  else
+                    ''
+                  end
+    "#{message}#{mutool_hint} " \
+      'Bitmap fonts may look pixelated; check the publisher\'s requirements. ' \
+      'Regenerate affected figures with scalable fonts (for Matplotlib, set pdf.fonttype = 42); ' \
+      'for LaTeX text, consider lmodern. To keep this diagnostic as a warning, ' \
+      'set "alert_as_warning": ["type3_font"] in .l.jsonc or ~/.config/leeni/config.jsonc.'
   end
 
   def self.find_type3_font_pages(pdf_path)

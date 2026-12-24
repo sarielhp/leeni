@@ -220,11 +220,12 @@ module LaTeXErrorCatalog
   # (TeX.SE 394939). @ is a letter only where the name has one: \z undefined
   # is the \z of a \z@ written without \makeatletter (78474).
   def self.cs_index(line, name)
-    return nil unless line.include?(name)
+    return nil if line.nil? || name.nil? || name.empty? || !line.include?(name)
     return line.index(name) unless name.match?(/[A-Za-z@]\z/)
 
     letters = name.include?('@') ? '[A-Za-z@]' : '[A-Za-z]'
-    line =~ /#{Regexp.escape(name)}(?!#{letters})/
+    prefix = name.start_with?('\\') ? '(?<!\\\\)' : ''
+    (line =~ /#{prefix}#{Regexp.escape(name)}(?!#{letters})/) || line.index(name)
   end
 
   # TeX breaks the error context line immediately after the offending token.
@@ -658,7 +659,7 @@ module LaTeXErrorCatalog
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 
-    pos = lines[idx].index(token)
+    pos = cs_index(lines[idx], token)
     pos ? pos + 1 : nil
   rescue StandardError
     nil

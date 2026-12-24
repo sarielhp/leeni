@@ -110,7 +110,7 @@ class LatexIndependizer
     return true if linked.empty?
 
     warn Rainbow('[FAIL] These files are (or sit inside) symbolic links; --make-indep will not write through them:').red.bright
-    linked.each { |rel| warn "       #{rel}" }
+    linked.each { |rel| warn(File.symlink?(rel) ? "       #{rel} -> #{File.readlink(rel)}" : "       #{rel}") }
     warn '       Nothing was changed.'
     false
   end

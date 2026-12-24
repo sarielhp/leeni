@@ -314,6 +314,7 @@ module LaTeXDiagnostics
 
     def suppress_hyphenation_cascades(errors)
       primaries = errors.select { |error| SAME_LINE_CASCADE_PRIMARIES.include?(error[:catalog_id]) }
+                        .uniq { |error| [format_display_path(error[:file]), error[:line]] }
       return errors if primaries.empty?
 
       errors.reject do |error|

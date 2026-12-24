@@ -123,6 +123,8 @@ class TestSandbox < Minitest::Test
     cache = File.join(@tmp, 'prune')
     orphan = File.join(cache, 'leeni', 'sandboxes', 'gone-0123456789abcdef', 'paper')
     FileUtils.mkdir_p(orphan)
+    stale = Time.now - (2 * 3600)
+    FileUtils.touch([orphan, File.dirname(orphan)], mtime: stale)
     saved = ENV.fetch('XDG_CACHE_HOME', nil)
     ENV['XDG_CACHE_HOME'] = cache
     LeeniCachePruner.run(days: 10)

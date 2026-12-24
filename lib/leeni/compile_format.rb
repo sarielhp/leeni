@@ -72,13 +72,13 @@ module LaTeXCompileFormat
   def format_message(record, color: true)
     base_msg = clean_message(record[:message])
     hint = record[:hint] || record.dig(:catalog, :hint)
-    base_msg = append_message_token(base_msg, record, hint)
+    base_msg = append_message_token(base_msg, record)
     append_message_hint(base_msg, hint, color)
   end
 
-  def append_message_token(base_msg, record, hint)
+  def append_message_token(base_msg, record)
     token = (record[:token] || record.dig(:catalog, :token)).to_s.strip
-    return base_msg if token.empty? || base_msg.include?(token) || token.include?(' ') || hint&.to_s&.include?(token)
+    return base_msg if token.empty? || base_msg.include?(token) || token.include?(' ')
 
     cat = (record[:category] || record.dig(:catalog, :id))&.to_sym
     token = "\\#{token}" if token =~ /\A[a-zA-Z@]+\z/ && !token.start_with?('\\') && !NON_COMMAND_TOKEN_CATEGORIES.include?(cat)

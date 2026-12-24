@@ -290,7 +290,7 @@ module LaTeXUtils
   def self.safe_read(path)
     return '' unless path && File.file?(path)
 
-    raw = File.read(path, mode: 'r:binary', invalid: :replace, undef: :replace)
+    raw = LeeniPlatform.retry_eintr { File.read(path, mode: 'r:binary', invalid: :replace, undef: :replace) }
     raw.force_encoding('UTF-8').scrub
   rescue StandardError
     ''

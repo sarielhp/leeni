@@ -179,11 +179,12 @@ class LatexBuilder
   end
 
   def execute_compile_pipeline
+    @relatex_outcome = nil
     setup_environment
     deep_clean if @options[:clean]
     paper_cleanup
     record_build_start
-    @build_result = run_build_steps
+    @relatex_outcome = @build_result = run_build_steps
     report_preview_failure
     @build_result != 'failed'
   rescue LatexBuildRuntime::BuildFailed
@@ -191,7 +192,7 @@ class LatexBuilder
     false
   ensure
     LaTeXIndicator.stop(clear: true, enabled: interactive_tty?)
-    finish_relatex_synctex(@build_result)
+    finish_relatex_synctex(@relatex_outcome || @build_result)
     record_build_finish if @build_started
   end
 

@@ -181,10 +181,9 @@ class TestArxivSupport < Minitest::Test
       File.write(File.join(dir, 'junk', 'paper.fls'), fls_content)
       File.write(File.join(dir, 'junk', 'paper.aux'), "\\bibstyle{alpha}\n\\bibdata{paper}\n")
 
-      builder = LatexBuilder.new('paper.tex', { junk_dir: 'junk' })
-      packager = LatexArxivPackager.new(builder, { arxiv_verify: false })
-
       Dir.chdir(dir) do
+        builder = LatexBuilder.new('paper.tex', { junk_dir: 'junk' })
+        packager = LatexArxivPackager.new(builder, { arxiv_verify: false })
         out, = capture_io do
           builder.stub(:run_in_current_directory!, true) { assert packager.package! }
         end

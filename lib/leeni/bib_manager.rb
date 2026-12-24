@@ -335,15 +335,15 @@ class LaTeXBibManager
   # convergence hash never sees the rewrite.
   def with_absolute_bibdata
     aux = File.join(junk_dir, "#{bfilename}.aux")
-    original = File.file?(aux) ? File.binread(aux) : nil
+    original = File.file?(aux) ? LeeniPlatform.retry_eintr { File.binread(aux) } : nil
     rewritten = original && absolute_bibdata(original)
     return yield if rewritten.nil? || rewritten == original
 
-    File.binwrite(aux, rewritten)
+    LeeniPlatform.retry_eintr { File.binwrite(aux, rewritten) }
     begin
       yield
     ensure
-      File.binwrite(aux, original)
+      LeeniPlatform.retry_eintr { File.binwrite(aux, original) }
     end
   end
 

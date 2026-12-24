@@ -388,10 +388,10 @@ module LatexBuildRuntime
     end
     output = strip_draft_notice(output)
     exit_status = process_exit_status(status)
-    File.open(pass_log, 'ab') { |file| file.write(output) }
+    LeeniPlatform.retry_eintr { File.open(pass_log, 'ab') { |file| file.write(output) } }
     report_process_failure(status, exit_status)
     handle_pass_errors(exit_status, pass_log)
-    File.open(@log, 'ab') { |file| file.write(output) }
+    LeeniPlatform.retry_eintr { File.open(@log, 'ab') { |file| file.write(output) } }
     print_pass_time(started) if @options[:time]
     status.success?
   end
@@ -487,12 +487,14 @@ module LatexBuildRuntime
   end
 
   def write_pass_header(pass_log, command)
-    File.open(pass_log, 'ab') do |file|
-      file.puts '========================================'
-      file.puts format_trace_command(pass_environment, command)
-      file.puts '========================================'
-      file.puts Time.now.strftime('%a %b %d %H:%M:%S %Z %Y')
-      file.puts '========================================'
+    LeeniPlatform.retry_eintr do
+      File.open(pass_log, 'ab') do |file|
+        file.puts '========================================'
+        file.puts format_trace_command(pass_environment, command)
+        file.puts '========================================'
+        file.puts Time.now.strftime('%a %b %d %H:%M:%S %Z %Y')
+        file.puts '========================================'
+      end
     end
   end
 

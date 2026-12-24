@@ -100,7 +100,7 @@ module LeeniTestSuite
   # the programs they start create.
   def self.run_dir
     @run_dir ||= ProjectTmp.mktmpdir('test-run').tap do |dir|
-      FileUtils.mkdir_p([File.join(dir, 'cache'), File.join(dir, 'tmp')])
+      FileUtils.mkdir_p([File.join(dir, 'cache'), File.join(dir, 'tmp')], mode: 0o700)
       at_exit { FileUtils.rm_rf(dir) }
     end
   end

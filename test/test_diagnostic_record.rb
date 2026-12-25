@@ -59,4 +59,25 @@ class TestDiagnosticRecord < Minitest::Test
     assert_equal "undefined citation 'knuth1984'", data['diagnostics'][0]['message']
     assert_equal 5, data['folded_counts']['undefined_citation']
   end
+
+  def test_diagnostic_item_struct_rejects_unknown_keys_and_supports_hash_ops
+    item = Leeni::DiagnosticItem.new(file: 'paper.tex', line: 7, text: 'oops', tier: 'errors')
+    assert_equal 'paper.tex', item[:file]
+    assert_equal 7, item.line
+    assert item.key?(:file)
+    refute item.key?(:token)
+
+    merged = item.merge(token: '\\foo')
+    assert_equal '\\foo', merged[:token]
+    assert_nil item[:token]
+
+    item.merge!(col: 3, line_str: '7')
+    assert_equal 3, item.delete(:col)
+    assert_nil item[:col]
+    assert_equal({ file: 'paper.tex', line: 7, line_str: '7', text: 'oops', tier: 'errors' }, item.to_h)
+
+    assert_raises(NameError) { item[:typo_field] }
+    assert_raises(NameError) { item[:typo_field] = 1 }
+    assert_raises(ArgumentError) { Leeni::DiagnosticItem.new(typo_field: 1) }
+  end
 end

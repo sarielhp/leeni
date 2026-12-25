@@ -66,12 +66,12 @@ module LaTeXDiagnostics
           line_str = bl =~ /line\s+(\d+)/i ? Regexp.last_match(1) : ''
           bib_file = bl[/of file (\S+?)\.?\s*$/i, 1] || './bibliography'
           formatted = format_diagnostic_line(line_str, bl.strip, :yellow, file: bib_file)
-          warn_items << { file: bib_file, line: line_str.to_i, line_str: line_str, text: bl.strip, formatted: formatted,
-                          index: 100_000 + bidx }
+          warn_items << Leeni::DiagnosticItem.new(file: bib_file, line: line_str.to_i, line_str: line_str, text: bl.strip,
+                                                  formatted: formatted, index: 100_000 + bidx)
         elsif errors.include?(bl)
           formatted = @options[:emacs] ? bl.strip : highlight_line_numbers(bl.strip, :red, bright: true)
-          err_items << { file: './bibliography', line: 0, text: bl.strip, base_color: :red, formatted: formatted,
-                         index: 100_000 + bidx }
+          err_items << Leeni::DiagnosticItem.new(file: './bibliography', line: 0, text: bl.strip, base_color: :red,
+                                                 formatted: formatted, index: 100_000 + bidx)
         end
       end
     end
@@ -90,8 +90,8 @@ module LaTeXDiagnostics
       line_str = lines[1].to_s
       msg = "Duplicate entry key '#{key}'#{": Biber skips this copy and uses the one on line #{lines[0]}" if lines.size > 1}"
       file = display_bib_path(path)
-      { file: file, line: lines[1].to_i, line_str: line_str, text: msg,
-        formatted: format_diagnostic_line(line_str, msg, :yellow, file: file), index: index }
+      Leeni::DiagnosticItem.new(file: file, line: lines[1].to_i, line_str: line_str, text: msg,
+                                formatted: format_diagnostic_line(line_str, msg, :yellow, file: file), index: index)
     rescue SystemCallError
       nil
     end
@@ -136,17 +136,17 @@ module LaTeXDiagnostics
 
       formatted_msg = format_missing_bib_entries(missing_keys) + bib_fix_hint(missing_keys)
       warn_text = @options[:emacs] ? formatted_msg : clean_diagnostic_warning(formatted_msg)
-      warn_items << {
+      warn_items << Leeni::DiagnosticItem.new(
         file: './bibliography',
         line: 0,
         line_str: 'bib',
         text: warn_text,
         raw_text: formatted_msg,
         base_color: :yellow,
-        count: missing_keys.size,
+        item_count: missing_keys.size,
         formatted: format_diagnostic_line('bib', warn_text, :yellow, file: './bibliography'),
         index: 100_000
-      }
+      )
     end
 
     # One line when --bib-fix can add some of the missing keys from the
@@ -175,8 +175,10 @@ module LaTeXDiagnostics
 
       text = "Warning: l --bib-fix can add #{found.size == 1 ? 'the entry' : "#{found.size} entries"} " \
              "#{found.map { |k| "'#{k}'" }.join(', ')} from BIBINPUTS to the paper's .bib file"
-      warn_items << { file: './bibliography', line: 0, line_str: 'bib', text: text, raw_text: text, base_color: :yellow,
-                      formatted: format_diagnostic_line('bib', text, :yellow, file: './bibliography'), index: 100_001 }
+      warn_items << Leeni::DiagnosticItem.new(
+        file: './bibliography', line: 0, line_str: 'bib', text: text, raw_text: text, base_color: :yellow,
+        formatted: format_diagnostic_line('bib', text, :yellow, file: './bibliography'), index: 100_001
+      )
     end
 
     def format_missing_bib_entries(keys)

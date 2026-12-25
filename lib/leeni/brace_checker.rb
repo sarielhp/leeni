@@ -7,6 +7,8 @@
 # Identifies mismatched braces/brackets and unclosed environments.
 # ==============================================================================
 
+require_relative 'diagnostic_record'
+
 class LaTeXBraceChecker
   VERBATIM_ENVS = %w[
     verbatim verbatim* Verbatim Verbatim* BVerbatim LVerbatim
@@ -157,11 +159,11 @@ class LaTeXBraceChecker
   end
 
   def self.invisible_item(path, line_no, col, name)
-    {
+    Leeni::DiagnosticItem.new(
       type: :warn, file: path, line: line_no, line_str: line_no.to_s, col: col,
       text: "Warning: invisible character (#{name}) at column #{col}",
       alert_type: :invisible_character, base_color: :yellow, index: 70_000 + line_no
-    }
+    )
   end
 
   def self.cap_invisible_reports(path, found)
@@ -258,7 +260,7 @@ class LaTeXBraceChecker
   end
 
   def self.build_label_alert(path, line_no, msg, alert_type)
-    {
+    Leeni::DiagnosticItem.new(
       file: path,
       line: line_no,
       col: 1,
@@ -267,7 +269,7 @@ class LaTeXBraceChecker
       alert_type: alert_type,
       base_color: :red,
       index: 50_000 + line_no
-    }
+    )
   end
 
   def initialize(path, content)
@@ -446,7 +448,7 @@ class LaTeXBraceChecker
     err_block << "  Alert: #{alert_msg}" if alert_msg
     err_block << "l.#{line_no} #{snippet}"
 
-    {
+    Leeni::DiagnosticItem.new(
       file: @path,
       line: line_no,
       col: col_no,
@@ -460,6 +462,6 @@ class LaTeXBraceChecker
       index: -1000,
       source: :leeni,
       synthetic: true
-    }
+    )
   end
 end

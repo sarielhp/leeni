@@ -88,13 +88,56 @@ module Leeni
     end
   end
 
+  # Structured internal diagnostic item passed between log parsing, alert
+  # collectors, cascade filters, source confinement, and terminal/JSON renderers.
+  # Supports Hash-style item[:key] access while raising NameError on unknown keys.
+  DiagnosticItem = Struct.new(
+    :file, :line, :line_end, :col, :line_str,
+    :root_line, :root_col,
+    :text, :raw_text, :formatted, :err_block, :extra_lines, :runaway_text,
+    :tier, :type, :category, :alert_type, :base_color,
+    :catalog, :catalog_id, :token, :severity,
+    :index, :log_index, :item_count, :repeat_count, :repeat_lines,
+    :source, :synthetic, :has_alert, :unplaced,
+    :bib_entry, :bib_key, :citekey, :companion_to,
+    keyword_init: true
+  ) do
+    def self.wrap(obj)
+      obj.is_a?(self) ? obj : new(**obj)
+    end
+
+    def merge!(attrs)
+      attrs.each { |key, value| self[key] = value }
+      self
+    end
+
+    def merge(attrs)
+      dup.merge!(attrs)
+    end
+
+    def delete(key)
+      old = self[key]
+      self[key] = nil
+      old
+    end
+
+    def key?(key)
+      members.include?(key.to_sym) && !self[key].nil?
+    end
+
+    def to_h
+      super.compact
+    end
+  end
+
   # What one compiler log says, decided before anything is printed: the four
-  # tiers as item hashes (errors already prepared), the error count, and the
-  # pre-flight brace errors among them. `records` caches, per tier, the
+  # tiers as DiagnosticItem structs (errors already prepared), the error count,
+  # and the pre-flight brace errors among them. `records` caches, per tier, the
   # normalised records the machine-readable renderers (--json, -llm) share.
   DiagnosticAnalysis = Struct.new(:errors, :alerts, :warnings, :whatevers, :error_count, :brace_errors, :records,
                                   keyword_init: true)
 end
 
+LaTeXDiagnosticItem = Leeni::DiagnosticItem
 LaTeXDiagnosticRecord = Leeni::DiagnosticRecord
 LaTeXDiagnosticResult = Leeni::DiagnosticResult

@@ -10,6 +10,7 @@
 
 require_relative 'utils'
 require_relative 'brace_checker'
+require_relative 'diagnostic_record'
 
 module LaTeXFinalChecks
   LINE_CHECKS = [
@@ -50,10 +51,10 @@ module LaTeXFinalChecks
   end
 
   def self.item(path, line_no, what)
-    {
+    Leeni::DiagnosticItem.new(
       file: path, line: line_no, col: 1, line_str: line_no.to_s,
       text: "Draft leftover: #{what}", alert_type: :draft_leftover,
       base_color: :red, index: 60_000 + line_no
-    }
+    )
   end
 end

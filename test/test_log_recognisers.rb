@@ -321,7 +321,7 @@ class TestLogRecognisers < Minitest::Test
     b.send(:consolidate_missing_bib_entries!, warn_items)
     assert_equal 1, warn_items.size
     assert_equal './bibliography', warn_items.first[:file]
-    assert_equal 1, warn_items.first[:count]
+    assert_equal 1, warn_items.first[:item_count]
     assert_includes warn_items.first[:text], "Missing database entry: 'c-dmr-01'"
   end
 
@@ -340,7 +340,7 @@ class TestLogRecognisers < Minitest::Test
     assert_equal 1, warn_items.size
     item = warn_items.first
     assert_equal './bibliography', item[:file]
-    assert_equal 5, item[:count]
+    assert_equal 5, item[:item_count]
     assert_includes item[:text], 'Missing database entries (5):'
     refute_includes item[:text], 'WARN - '
     refute_includes item[:text], 'Package biblatex Warning'

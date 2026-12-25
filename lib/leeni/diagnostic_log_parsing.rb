@@ -176,10 +176,10 @@ module LaTeXDiagnostics
       warn_text = clean_diagnostic_warning(raw_warn_text)
 
       formatted = format_diagnostic_line(line_str, warn_text, :yellow, file: file_name)
-      item = {
+      item = Leeni::DiagnosticItem.new(
         type: :warn, file: file_name, line: line_no, line_str: line_str,
         text: warn_text, raw_text: raw_warn_text, base_color: :yellow, formatted: formatted, index: start_idx
-      }
+      )
       [item, i]
     end
 
@@ -272,11 +272,11 @@ module LaTeXDiagnostics
         formatted += "\n#{extra.join("\n")}"
       end
 
-      item = {
+      item = Leeni::DiagnosticItem.new(
         type: box_type, file: file_name, line: line_no, line_str: line_str, line_end: line_end,
-        text: clean_text, raw_text: box_line, base_color: base_color, extra_lines: extra_lines,
+        text: clean_text, raw_text: box_line, base_color: :yellow, extra_lines: extra_lines,
         severity: severity, formatted: formatted, index: start_idx, bib_key: bib_key
-      }
+      )
       [item, i]
     end
 
@@ -661,14 +661,14 @@ module LaTeXDiagnostics
       root_l = classification ? classification[:root_line] : nil
       root_c = classification ? classification[:root_col] : nil
 
-      item = {
+      item = Leeni::DiagnosticItem.new(
         file: file_name, line: line_no, line_str: (line_no.positive? ? line_no.to_s : ''),
         root_line: root_l, root_col: root_c,
         text: err_text, err_block: err_block, base_color: :red, index: next_idx,
         catalog: classification, catalog_id: cat_id,
         source: :compiler, synthetic: false,
         bib_entry: bib_entry, token: token
-      }
+      )
       [item, next_idx]
     end
 
@@ -721,7 +721,7 @@ module LaTeXDiagnostics
       lines << (field_text ? "l.#{line_no} #{field_text}" : "l.#{line_no}")
 
       hint = token ? "Offending token '#{token}' found on this line." : 'Entry typeset here when compilation failed.'
-      {
+      Leeni::DiagnosticItem.new(
         file: file_name,
         line: line_no,
         line_str: line_no.to_s,
@@ -735,7 +735,7 @@ module LaTeXDiagnostics
         companion_to: format_display_path(parent_err[:file]),
         citekey: citekey,
         token: token
-      }
+      )
     end
 
     # File, shown line and message; for an error shown away from where TeX

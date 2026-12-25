@@ -59,7 +59,7 @@ module LaTeXDiagnostics
       all_items = warnings + errors
       all_sorted = all_items.sort_by { |item| diagnostic_item_sort_key(item) }
 
-      total_warn_count = warnings.sum { |w| w[:count] || 1 }
+      total_warn_count = warnings.sum { |w| w[:item_count] || 1 }
       [all_sorted, total_warn_count, errors.size]
     end
 
@@ -84,7 +84,7 @@ module LaTeXDiagnostics
       all_sorted.each do |item|
         f = format_display_path(item[:file])
         lbl = tier_label_for(item, tier_label)
-        counts[f][lbl] += item[:count] || 1
+        counts[f][lbl] += item[:item_count] || 1
       end
       counts
     end

@@ -574,12 +574,12 @@ module LaTeXDiagnostics
       if displayed_errors.empty?
         disp = format_display_path(@filename)
         disp = "./#{disp}" if @options[:vscode_lw] && !disp.start_with?('/', './')
-        displayed_errors = [{
+        displayed_errors = [Leeni::DiagnosticItem.new(
           file: disp,
           line: 1,
           text: 'compilation failed; see log for details',
           tier: 'errors'
-        }]
+        )]
       end
 
       show_non_errors = @options[:all] || @options[:vscode_lw]
@@ -628,8 +628,10 @@ module LaTeXDiagnostics
     # error at all, which a caller counting errors read as a clean build.
     def unclassified_failure_record
       text = 'Compilation failed with an error leeni could not classify; see log_tail'
-      item = { file: @filename, line: 0, line_str: '', text: text, err_block: [text], category: :unclassified_failure,
-               catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true }
+      item = Leeni::DiagnosticItem.new(
+        file: @filename, line: 0, line_str: '', text: text, err_block: [text], category: :unclassified_failure,
+        catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true
+      )
       normalize_diagnostic(item, 'errors')
     end
 
@@ -644,9 +646,11 @@ module LaTeXDiagnostics
 
       file, line = locate_bibliography_failure(detail) || [@filename, 0]
       text = "Bibliography run failed: #{detail.empty? ? 'see the bibliography log' : detail}"
-      item = { file: file, line: line, line_str: line.positive? ? line.to_s : '', text: text, err_block: [text],
-               category: :bibliography_failed, catalog: { hint: BIBLIOGRAPHY_FAILED_HINT },
-               base_color: :red, tier: 'errors', source: :leeni, synthetic: true }
+      item = Leeni::DiagnosticItem.new(
+        file: file, line: line, line_str: line.positive? ? line.to_s : '', text: text, err_block: [text],
+        category: :bibliography_failed, catalog: { hint: BIBLIOGRAPHY_FAILED_HINT },
+        base_color: :red, tier: 'errors', source: :leeni, synthetic: true
+      )
       analysis = Leeni::DiagnosticAnalysis.new(errors: [item], alerts: [], warnings: [], whatevers: [],
                                                error_count: 1, brace_errors: [])
       report_compile_mode_errors(analysis, '', io: $stderr)

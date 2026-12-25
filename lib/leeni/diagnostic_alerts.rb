@@ -46,11 +46,11 @@ module LaTeXDiagnostics
         other_locs = uniq_locs.reject.with_index { |_, i| i == idx }
         msg = duplicate_label_message(label_key, loc, other_locs, idx, uniq_locs.size)
         formatted = format_diagnostic_line(loc[:line].to_s, msg, :red, file: loc[:file])
-        {
+        Leeni::DiagnosticItem.new(
           file: loc[:file], line: loc[:line], line_str: loc[:line].to_s, text: msg,
           base_color: :red, tier: 'alerts', formatted: formatted,
           index: base_index + idx, alert_type: :multiply_defined_label
-        }
+        )
       end
     end
 
@@ -80,7 +80,7 @@ module LaTeXDiagnostics
                      text.sub(/^LaTeX Warning:\s*/i, 'Alert: ')
                    end
       formatted = format_diagnostic_line('', clean_text, :red, file: file_name)
-      [{
+      [Leeni::DiagnosticItem.new(
         file: file_name,
         line: 0,
         line_str: '',
@@ -90,7 +90,7 @@ module LaTeXDiagnostics
         formatted: formatted,
         index: base_index,
         alert_type: :multiply_defined_label
-      }]
+      )]
     end
 
     def extract_label_alerts(content)
@@ -162,8 +162,10 @@ module LaTeXDiagnostics
       LatexBibChecks.unresolved_alternatives(junk_dir, bfilename, @options[:bib_dirs]).each_with_index.map do |(file, key, line), i|
         msg = "Unresolved --bib-fix alternative #{key}: keep one version under the key " \
               "#{key.sub(/#{Bibkit::ALT_TAG}\d+\z/o, '')} and delete the others"
-        { file: file, line: line, line_str: line.to_s, text: msg, formatted: format_diagnostic_line(line.to_s, msg, :red, file: file),
-          alert_type: :bib_fix_alternative, tier: 'alerts', base_color: :red, index: 60_100 + i }
+        Leeni::DiagnosticItem.new(
+          file: file, line: line, line_str: line.to_s, text: msg, formatted: format_diagnostic_line(line.to_s, msg, :red, file: file),
+          alert_type: :bib_fix_alternative, tier: 'alerts', base_color: :red, index: 60_100 + i
+        )
       end
     end
 
@@ -172,8 +174,10 @@ module LaTeXDiagnostics
     def collect_bib_problem_alerts
       LatexBibChecks.problems(junk_dir, bfilename, @options[:bib_dirs]).each_with_index.map do |(file, line, message), i|
         msg = "Bibliography file: #{message}"
-        { file: file, line: line, line_str: line.to_s, text: msg, formatted: format_diagnostic_line(line.to_s, msg, :red, file: file),
-          alert_type: :bib_file_problem, tier: 'alerts', base_color: :red, index: 60_200 + i }
+        Leeni::DiagnosticItem.new(
+          file: file, line: line, line_str: line.to_s, text: msg, formatted: format_diagnostic_line(line.to_s, msg, :red, file: file),
+          alert_type: :bib_file_problem, tier: 'alerts', base_color: :red, index: 60_200 + i
+        )
       end
     end
 
@@ -184,10 +188,10 @@ module LaTeXDiagnostics
       return [] unless groups
 
       msg = LaTeXPdfChecks.page_size_message(groups)
-      [{
+      [Leeni::DiagnosticItem.new(
         file: target_pdf, line: 0, line_str: '', text: msg, formatted: format_diagnostic_line('', msg, :red),
         alert_type: :mixed_page_sizes, tier: 'alerts', base_color: :red, index: 60_001
-      }]
+      )]
     end
 
     def collect_invisible_character_warnings
@@ -267,7 +271,7 @@ module LaTeXDiagnostics
       msg = LaTeXPdfChecks.type3_font_message(type3)
       color = type3[:glyph_kind] == :vector ? :yellow : :red
       formatted = format_diagnostic_line('', msg, color)
-      [{
+      [Leeni::DiagnosticItem.new(
         file: target_pdf,
         line: 0,
         line_str: '',
@@ -277,7 +281,7 @@ module LaTeXDiagnostics
         tier: color == :yellow ? 'warnings' : 'alerts',
         base_color: color,
         index: 60_000
-      }]
+      )]
     end
 
     def json_build_report

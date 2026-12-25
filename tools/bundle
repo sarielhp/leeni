@@ -41,6 +41,7 @@ module LatexBundler
     report.rb
     help_manual.rb
     cli_help.rb
+    diagnostic_record.rb
     brace_checker.rb
     document_sources.rb
     final_checks.rb
@@ -53,7 +54,6 @@ module LatexBundler
     bib_checks.rb
     bib_locator.rb
     macro_harvester.rb
-    diagnostic_record.rb
     key_suggester.rb
     error_catalog.rb
     error_catalog_package_data.rb

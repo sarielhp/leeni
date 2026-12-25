@@ -7,6 +7,7 @@
 # 4-tier categorization (Errors, Alerts, Warnings, Whatevers), and scoring.
 # ==============================================================================
 
+require_relative 'diagnostic_record'
 require_relative 'error_catalog'
 require_relative 'box_context'
 require_relative 'compile_format'
@@ -225,9 +226,9 @@ module LaTeXDiagnostics
 
   def display_analyzed_diagnostics(analysis)
     errors = analysis.error_count
-    alerts = analysis.alerts.sum { |i| i[:count] || 1 }
-    warnings = analysis.warnings.sum { |i| i[:count] || 1 }
-    whatevers = analysis.whatevers.sum { |i| i[:count] || 1 }
+    alerts = analysis.alerts.sum { |i| i[:item_count] || 1 }
+    warnings = analysis.warnings.sum { |i| i[:item_count] || 1 }
+    whatevers = analysis.whatevers.sum { |i| i[:item_count] || 1 }
 
     if json_mode?
       errors = render_json_mode_tiers(analysis)
@@ -396,8 +397,10 @@ module LaTeXDiagnostics
   # that reported "Errors: 2" still exited 0 -- and -W only ever looked at
   # alerts and warnings, so even that flag could not make an error fatal.
   def emit_json_preflight_failure(message, category: :preflight_error)
-    item = { file: @filename, line: 0, line_str: '', text: message, err_block: [message], category: category,
-             catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true }
+    item = Leeni::DiagnosticItem.new(
+      file: @filename, line: 0, line_str: '', text: message, err_block: [message], category: category,
+      catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true
+    )
     record = normalize_diagnostic(item, 'errors')
     result = LaTeXDiagnosticResult.new(
       build: json_build_report || {},
@@ -452,9 +455,9 @@ module LaTeXDiagnostics
 
     errors = [analysis.error_count, analysis.errors.size].max
     errors = 1 if errors.zero? && status.to_i.positive?
-    alerts = analysis.alerts.sum { |i| i[:count] || 1 }
-    warnings = analysis.warnings.sum { |i| i[:count] || 1 }
-    whatevers = analysis.whatevers.sum { |i| i[:count] || 1 }
+    alerts = analysis.alerts.sum { |i| i[:item_count] || 1 }
+    warnings = analysis.warnings.sum { |i| i[:item_count] || 1 }
+    whatevers = analysis.whatevers.sum { |i| i[:item_count] || 1 }
     suppress_alerts = @options[:suppress_alerts] == true
     suppress_warnings = @options[:suppress_warnings] == true
     suppress_whatevers = @options[:suppress_whatevers] != false

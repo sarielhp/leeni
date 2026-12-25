@@ -84,6 +84,7 @@ module LatexBundler
     index_pass.rb
     bib_missing.rb
     builder.rb
+    log_analyzer.rb
     bib_extractor.rb
     bib_fix.rb
     packaging_shared.rb

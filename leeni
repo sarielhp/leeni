@@ -56,6 +56,7 @@ require_relative 'lib/leeni/presenters'
 require_relative 'lib/leeni/diagnostics'
 require_relative 'lib/leeni/diagnostic_engine'
 require_relative 'lib/leeni/builder'
+require_relative 'lib/leeni/log_analyzer'
 require_relative 'lib/leeni/packager'
 require_relative 'lib/leeni/arxiv'
 require_relative 'lib/leeni/bib_extractor'
@@ -83,6 +84,16 @@ module LatexCLI
     options[:report] = 'basic'
   end
 
+  # --analyze-log takes an optional log path, so `lualatex ... | l --analyze-log paper.tex`
+  # hands the .tex document to the option; reclaim a .tex path back into argv and read stdin.
+  def self.reclaim_analyze_log_target!(options, argv)
+    value = options[:analyze_log]
+    return unless value.is_a?(String) && value != '-' && value.end_with?('.tex')
+
+    argv.unshift(value)
+    options[:analyze_log] = '-'
+  end
+
   def self.run(argv = ARGV, prog_name = File.basename($PROGRAM_NAME))
     $stdout.sync = true
     $stderr.sync = true
@@ -100,11 +111,13 @@ module LatexCLI
       parser = build_option_parser(options)
       parse_options!(parser, argv, prog_name)
       reclaim_report_target!(options, argv)
+      reclaim_analyze_log_target!(options, argv)
       validate_output_mode!(options, prog_name)
       @suppress_at_exit_newline = suppress_trailing_newline?(options)
       handle_help_and_examples(parser, options, prog_name, argv)
       dispatch_config_actions(options, argv)
       configure_environment(options)
+      exit LeeniLogAnalyzer.run(argv, options) if options[:analyze_log]
       execute_targets(argv, options)
     rescue SignalException => e
       handle_interrupt(options, e)

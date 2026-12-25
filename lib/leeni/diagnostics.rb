@@ -289,7 +289,7 @@ module LaTeXDiagnostics
       build: json_build_report,
       success: !failed,
       exit_code: failed ? 1 : 0,
-      pdf_path: !failed && File.exist?(pdf_file) ? pdf_file : nil,
+      pdf_path: !failed && pdf_file && File.exist?(pdf_file) ? pdf_file : nil,
       records: all_records,
       summary: {
         errors: err_records.size,

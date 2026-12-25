@@ -120,7 +120,11 @@ module LeeniOptionSpecs
          apply: ->(o, v) { o.merge!(whatever_overfull_pt: v.to_f, explicit_whatever_pt: true) }),
     spec(:diag, '--context', 'Show NUM lines of surrounding source context for diagnostics',
          arg: 'NUM', type: Integer, key: :context_lines, explicit: :explicit_context_lines, config_key: 'context_lines',
-         apply: ->(o, v) { o.merge!(context_lines: v.to_i, explicit_context_lines: true) })
+         apply: ->(o, v) { o.merge!(context_lines: v.to_i, explicit_context_lines: true) }),
+    spec(:diag, '--analyze-log',
+         'Analyze an existing LaTeX log file (or stdin with "-" / piped input) without compiling',
+         arg: '[FILE]', key: :analyze_log, no_trailing_newline: true, clashes_with_config_save: true,
+         apply: ->(o, v) { o[:analyze_log] = v || '-' })
   ].freeze
 
   BUNDLE_SPECS = [

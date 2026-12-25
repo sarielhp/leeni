@@ -255,7 +255,17 @@ module LaTeXHelpManual
       '  --context NUM',
       '      Show NUM lines of surrounding source context for each diagnostic (default: 0).',
       '      Example:',
-      '        l --context 3 paper.tex'
+      '        l --context 3 paper.tex',
+      '',
+      '  --analyze-log [FILE]',
+      '      Analyze an existing LaTeX log file (or piped stdin when omitted or "-") using',
+      '      leeni\'s diagnostic engine without running TeX. Composes with --llm, --json,',
+      '      -cc/--compile, --emacs, --all, --explain, --context, -s/--score, and -W/--werror.',
+      '      Exits 0 on clean logs and 1 when errors (or --werror warnings) are found.',
+      '      Example:',
+      '        l --analyze-log build/paper.log paper.tex',
+      '        lualatex -interaction=nonstopmode paper.tex | l --analyze-log paper.tex',
+      '        lualatex -interaction=nonstopmode paper.tex | l --analyze-log --json - paper.tex'
     ].join("\n")
   end
 

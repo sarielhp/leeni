@@ -79,14 +79,15 @@ class TestDeepDiagnostics < Minitest::Test
       { text: 'Alert: inverted label', alert_type: :inverted_label, base_color: :red },
       { text: 'Unnumbered label', alert_type: :unnumbered_label, base_color: :red }
     ]
-    builder.stub(:extract_alerts, items) do
-      alerts, warnings, whatevers = builder.partition_diagnostics('', [])
+    diag = builder.diagnostics
+    diag.stub(:extract_alerts, items) do
+      alerts, warnings, whatevers = diag.partition_diagnostics('', [])
       assert_equal([:unnumbered_label], alerts.map { |item| item[:alert_type] })
       assert_equal(%i[type3_font inverted_label], warnings.map { |item| item[:alert_type] })
       assert(warnings.all? { |item| item[:tier] == 'warnings' && item[:base_color] == :yellow })
       assert_equal 'Warning: inverted label', warnings.last[:text]
       assert_empty whatevers
-      records = builder.collect_compile_records(errors: [], alerts: alerts, warnings: warnings, whatevers: [])
+      records = diag.collect_compile_records(errors: [], alerts: alerts, warnings: warnings, whatevers: [])
       assert_equal(%w[alerts warnings warnings], records.map { |record| record[:tier] })
     end
   end
@@ -300,7 +301,7 @@ class TestDeepDiagnostics < Minitest::Test
                   "(biblatex)                w-nfm-74\n" \
                   "(biblatex)                Please verify the spelling and rerun\n" \
                   '(biblatex)                LaTeX afterwards.'
-    condensed = builder.condense_package_warning(raw_warning.lines.map(&:strip).join(' '))
+    condensed = builder.diagnostics.condense_package_warning(raw_warning.lines.map(&:strip).join(' '))
     assert_equal "Package biblatex Warning: Entry 'w-nfm-74' not found in database.", condensed
   end
 end

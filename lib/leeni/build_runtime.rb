@@ -722,4 +722,21 @@ module LatexBuildRuntime
   def regenerable_bibliography?
     !bib_files_on_disk.empty? || !discover_bib_files.empty?
   end
+
+  public
+
+  def compile_mode? = @options && (@options[:compile] == true || @options[:llm] == true || @options[:json] == true)
+  def llm_mode? = @options && @options[:llm] == true
+  def json_mode? = @options && @options[:json] == true
+
+  def synced_diagnostics = @diagnostics.sync_from_builder!(self)
+  def count_errors_in_log(status, log_path) = synced_diagnostics.count_errors_in_log(status, log_path)
+  def extract_errors(content) = synced_diagnostics.extract_errors(content)
+  def analyze_output = synced_diagnostics.analyze_output
+  def report_errors(log_path, io: $stderr) = synced_diagnostics.report_errors(log_path, io: io)
+  def report_bibliography_failure(detail = '') = synced_diagnostics.report_bibliography_failure(detail)
+  def output_score(log_path, status) = synced_diagnostics.output_score(log_path, status)
+  def emit_json_preflight_failure(msg, category: :preflight_error) = synced_diagnostics.emit_json_preflight_failure(msg, category: category)
+  def document_sources = synced_diagnostics.document_sources
+  def pass_log_files = synced_diagnostics.pass_log_files
 end

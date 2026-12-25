@@ -75,6 +75,7 @@ module LatexBundler
     diagnostic_end_of_document.rb
     diagnostic_source_confinement.rb
     diagnostics.rb
+    diagnostic_engine.rb
     bbl_provenance.rb
     bib_manager.rb
     relatex_synctex.rb

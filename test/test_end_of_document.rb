@@ -22,8 +22,8 @@ class TestEndOfDocument < Minitest::Test
   TEX
 
   def errors_for(log)
-    b = LatexBuilder.new('main.tex', { color: false })
-    b.send(:flag_end_of_document_errors!, b.send(:extract_errors, log))
+    diag = LeeniDiagnosticEngine.new('main.tex', options: { color: false })
+    diag.send(:flag_end_of_document_errors!, diag.send(:extract_errors, log))
   end
 
   def in_project(&)

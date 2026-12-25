@@ -227,7 +227,7 @@ module LaTeXDiagnostics
     end
 
     def diagnostics_junk_dir
-      @junk_dir || (respond_to?(:resolve_junk_dir, true) ? resolve_junk_dir : 'junk')
+      @junk_dir || call_host(:resolve_junk_dir, default: 'junk')
     end
 
     def diagnostic_artifact_candidates(extension)
@@ -281,11 +281,12 @@ module LaTeXDiagnostics
     end
 
     def json_build_report
-      respond_to?(:build_report, true) ? build_report : nil
+      call_host(:build_report)
     end
 
     def resolve_target_pdf
-      return delivered_pdf if @bfilename && respond_to?(:delivered_pdf, true) && File.file?(delivered_pdf)
+      delivered = @bfilename && call_host(:delivered_pdf)
+      return delivered if delivered && File.file?(delivered)
       return "#{@bfilename}.pdf" if @bfilename && File.file?("#{@bfilename}.pdf")
 
       diagnostic_artifact_candidates('pdf').find { |f| File.file?(f) }

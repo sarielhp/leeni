@@ -92,10 +92,10 @@ class TestTexseRegressions < Minitest::Test
   # TeX.SE 367913: with main.aux already there, LuaTeX prints the Lua error on
   # the line of the files it opened, which were read as its file name.
   def test_lua_error_after_opened_files_gets_a_line_of_its_own
-    builder = LatexBuilder.new('main.tex', junk_dir: 'junk')
+    diag = LeeniDiagnosticEngine.new('main.tex', junk_dir: 'junk')
     log = "(./main.aux)[\\directlua]:1: unexpected symbol near '\\'.\nl.6 \\directlua{print(\"hello\")}\n"
     assert_equal "(./main.aux)\n[\\directlua]:1: unexpected symbol near '\\'.\nl.6 \\directlua{print(\"hello\")}\n",
-                 builder.send(:join_error_continuations, log)
+                 diag.send(:join_error_continuations, log)
   end
 
   # TeX.SE 30012: a blank line inside align* is the fault, at the line TeX

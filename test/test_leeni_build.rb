@@ -6,25 +6,25 @@ require_relative 'leeni_test_support'
 
 class TestLeeniBuild < LeeniTestBase
   def test_diagnostic_formatting_empty_line_str
-    builder = legacy_builder('sample.tex', emacs: false, color: true)
-    formatted = builder.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
+    diag = legacy_builder('sample.tex', emacs: false, color: true).diagnostics
+    formatted = diag.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
     refute_includes formatted, 'W:'
     assert_includes formatted, Rainbow(': ').yellow.bright.to_s
 
     Rainbow.enabled = false
-    mono_formatted = builder.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
+    mono_formatted = diag.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
     assert_equal ': ❕ LaTeX Warning: Label(s) may have changed.', mono_formatted
 
-    emacs_builder = legacy_builder('sample.tex', emacs: true)
-    emacs_formatted = emacs_builder.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
+    emacs_diag = legacy_builder('sample.tex', emacs: true).diagnostics
+    emacs_formatted = emacs_diag.send(:format_diagnostic_line, '', 'LaTeX Warning: Label(s) may have changed.', :yellow)
     assert_equal 'LaTeX Warning: Label(s) may have changed.', emacs_formatted
   end
 
   def test_line_number_colorization_left_and_inside
     Rainbow.enabled = true
-    builder = legacy_builder('sample.tex', emacs: false, color: true)
+    diag = legacy_builder('sample.tex', emacs: false, color: true).diagnostics
 
-    formatted = builder.send(:format_diagnostic_line, '42', 'Package hyperref Warning: on input line 42.', :yellow)
+    formatted = diag.send(:format_diagnostic_line, '42', 'Package hyperref Warning: on input line 42.', :yellow)
     cyan_bright_line = Rainbow('42').cyan.bright.to_s
     assert_includes formatted, cyan_bright_line
 
@@ -35,20 +35,20 @@ class TestLeeniBuild < LeeniTestBase
 
   def test_error_line_number_colorization
     Rainbow.enabled = true
-    builder = legacy_builder('sample.tex', emacs: false, color: true)
+    diag = legacy_builder('sample.tex', emacs: false, color: true).diagnostics
 
     err_lines = ['./sample.tex:42: Undefined control sequence.', 'l.42 \\badcommand']
-    formatted = builder.send(:format_error_block, err_lines, 42)
+    formatted = diag.send(:format_error_block, err_lines, 42)
     cyan_bright_line = Rainbow('42').cyan.bright.to_s
     assert_includes formatted, cyan_bright_line
   end
 
   def test_did_you_mean_rust_style_colorization
     Rainbow.enabled = true
-    builder = legacy_builder('sample.tex', emacs: false, color: true)
+    diag = legacy_builder('sample.tex', emacs: false, color: true).diagnostics
 
     catalog = { id: :undefined_control_sequence, hint: "Did you mean '\\alpha'?" }
-    pointer = builder.send(:render_pointer_line, 3, 5, 5, catalog)
+    pointer = diag.send(:render_pointer_line, 3, 5, 5, catalog)
 
     assert_includes pointer, Rainbow('Did you mean ').cyan.to_s
     assert_includes pointer, Rainbow("'\\alpha'").green.bright.bold.to_s
@@ -57,12 +57,12 @@ class TestLeeniBuild < LeeniTestBase
 
   def test_left_width_alignment
     Rainbow.enabled = false
-    builder = legacy_builder('sample.tex', emacs: false, color: false)
+    diag = legacy_builder('sample.tex', emacs: false, color: false).diagnostics
 
     # Testing formatting with width = 10 (as in 1071--1075)
-    f_range = builder.send(:format_diagnostic_line, '1071--1075', 'Overfull \\hbox ...', :magenta, width: 10)
-    f_short = builder.send(:format_diagnostic_line, '448', 'Overfull \\hbox ...', :magenta, width: 10)
-    f_empty = builder.send(:format_diagnostic_line, '', 'Warning without line', :yellow, width: 10)
+    f_range = diag.send(:format_diagnostic_line, '1071--1075', 'Overfull \\hbox ...', :magenta, width: 10)
+    f_short = diag.send(:format_diagnostic_line, '448', 'Overfull \\hbox ...', :magenta, width: 10)
+    f_empty = diag.send(:format_diagnostic_line, '', 'Warning without line', :yellow, width: 10)
 
     assert_match(/^1071--1075: ❕ Overfull/, f_range)
     assert_match(/^       448: ❕ Overfull/, f_short)
@@ -203,9 +203,9 @@ class TestLeeniBuild < LeeniTestBase
       )
     LOG
 
-    builder = legacy_builder('main.tex', {})
-    warnings = builder.send(:extract_warnings, log_content)
-    errors = builder.send(:extract_errors, log_content)
+    diag = legacy_builder('main.tex', {}).diagnostics
+    warnings = diag.send(:extract_warnings, log_content)
+    errors = diag.send(:extract_errors, log_content)
 
     ch1_warn = warnings.find { |w| w[:text].include?('sec:unknown') }
     assert ch1_warn
@@ -220,7 +220,7 @@ class TestLeeniBuild < LeeniTestBase
     assert_equal 1, errors.size
     assert_equal './main.tex', errors.first[:file]
 
-    out, = capture_io { builder.send(:print_diagnostics_body, warnings, errors) }
+    out, = capture_io { diag.send(:print_diagnostics_body, warnings, errors) }
     plain = strip_ansi(out)
     assert_includes plain, '── chapters/ch1.tex (1 warning) ──'
     assert_includes plain, '── chapters/ch2.tex (1 warning) ──'
@@ -229,8 +229,8 @@ class TestLeeniBuild < LeeniTestBase
     refute_match(/^\)/, plain)
     refute_includes plain, './'
 
-    builder_emacs = legacy_builder('main.tex', emacs: true)
-    out_emacs, = capture_io { builder_emacs.send(:print_diagnostics_body, warnings, errors) }
+    diag_emacs = legacy_builder('main.tex', emacs: true).diagnostics
+    out_emacs, = capture_io { diag_emacs.send(:print_diagnostics_body, warnings, errors) }
     assert_includes out_emacs, "(chapters/ch1.tex\n"
     assert_includes out_emacs, "(chapters/ch2.tex\n"
     assert_includes out_emacs, "(main.tex\n"
@@ -268,8 +268,8 @@ class TestLeeniBuild < LeeniTestBase
       )
     LOG
 
-    builder = legacy_builder('main.tex', {})
-    warnings = builder.send(:extract_warnings, log_content)
+    diag = legacy_builder('main.tex', {}).diagnostics
+    warnings = diag.send(:extract_warnings, log_content)
     assert_equal 2, warnings.size
     assert_equal './main.tex', warnings[0][:file]
     assert_equal "140\u{2026}", warnings[0][:line_str]

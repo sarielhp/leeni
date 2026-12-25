@@ -294,9 +294,10 @@ class TestLeeniBuildRuntime < LeeniTestBase
   def test_one_log_is_parsed_once_and_each_reader_gets_its_own_errors
     log = "./main.tex:3: Undefined control sequence.\nl.3 \\nosuchthing\n"
     builder = LatexBuilder.new('main.tex', { color: false })
+    diag = builder.diagnostics
     parsed = 0
-    parse = builder.method(:parse_errors)
-    builder.define_singleton_method(:parse_errors) do |content|
+    parse = diag.method(:parse_errors)
+    diag.define_singleton_method(:parse_errors) do |content|
       parsed += 1
       parse.call(content)
     end

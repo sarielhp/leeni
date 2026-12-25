@@ -21,7 +21,7 @@ class TestBoxAdvice < LeeniTestBase
       Dir.chdir(dir) do
         File.write('p.tex', source)
         builder = LatexBuilder.new('p.tex', { color: false }.merge(options))
-        builder.send(:advise_overfull_lines!, items, content)
+        builder.diagnostics.send(:advise_overfull_lines!, items, content)
         yield builder if block_given?
       end
     end
@@ -73,10 +73,10 @@ class TestBoxAdvice < LeeniTestBase
   def test_the_terminal_report_shows_the_hint_but_emacs_mode_does_not
     item = box('refs.bib', 3, bib_key: 'a').merge(line_str: '3')
     advise([item], XETEX + BIBLATEX) do |builder|
-      assert_match(/^ +▸ Hint: XeLaTeX and LuaLaTeX/, builder.send(:render_diagnostic_item, item, width: 1))
+      assert_match(/^ +▸ Hint: XeLaTeX and LuaLaTeX/, builder.diagnostics.send(:render_diagnostic_item, item, width: 1))
     end
     advise([item], XETEX + BIBLATEX, options: { emacs: true }) do |builder|
-      refute_includes builder.send(:render_diagnostic_item, item, width: 1), 'Hint'
+      refute_includes builder.diagnostics.send(:render_diagnostic_item, item, width: 1), 'Hint'
     end
   end
 

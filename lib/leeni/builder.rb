@@ -18,7 +18,7 @@ require_relative 'color'
 require_relative 'utils'
 require_relative 'build_workspace'
 require_relative 'compatibility'
-require_relative 'diagnostics'
+require_relative 'diagnostic_engine'
 require_relative 'brace_checker'
 require_relative 'document_sources'
 require_relative 'bib_manager'
@@ -27,12 +27,12 @@ require_relative 'index_pass'
 require_relative 'bib_missing'
 
 class LatexBuilder
-  include LaTeXDiagnostics
   include LatexBuildRuntime
   include LatexIndexPass
   include LatexBibMissing
 
-  attr_reader :options, :filename, :bfilename, :bdir, :engine_name, :biberr, :input_snapshots, :build_start_time
+  attr_reader :options, :filename, :bfilename, :bdir, :engine_name, :pdferr, :biberr,
+              :orig_stdout, :pass_started_at, :input_snapshots, :build_start_time, :diagnostics
 
   CACHE_ENV_KEYS = %w[
     LATEXOPTS LATEXOPTIONS TEXINPUTS PDFTEXINPUTS XETEXINPUTS LUATEXINPUTS
@@ -119,7 +119,7 @@ class LatexBuilder
     @biberrbase = 'err_bib'
     @biberr = "#{@junk_dir}/#{@biberrbase}"
     @bib_manager = LaTeXBibManager.new(self)
-    @explained_categories = {}
+    @diagnostics = LeeniDiagnosticEngine.for_builder(self)
   end
 
   def junk_dir

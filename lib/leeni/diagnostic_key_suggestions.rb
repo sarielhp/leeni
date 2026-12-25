@@ -58,7 +58,7 @@ module LaTeXDiagnostics
     end
 
     def defined_bib_keys
-      files = respond_to?(:bib_files_on_disk, true) ? bib_files_on_disk : Dir['*.bib']
+      files = call_host(:bib_files_on_disk) || Dir['*.bib']
       entries = files.flat_map { |bib| LaTeXUtils.safe_read(bib).scan(BIB_ENTRY_KEY) }
       entries.reject { |type, _| BIB_NON_ENTRIES.include?(type.downcase) }.map(&:last).uniq
     end

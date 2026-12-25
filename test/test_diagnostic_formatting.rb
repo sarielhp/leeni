@@ -15,7 +15,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_box_warning_cleaning
-    builder = LatexBuilder.new('main.tex', {})
+    builder = LeeniDiagnosticEngine.new('main.tex', options: {})
 
     # 1. Floating point rounding and redundancy stripping
     cleaned = builder.send(:clean_box_diagnostic, 'Overfull \hbox (54.46506pt too wide) detected at line 125', :alert)
@@ -35,7 +35,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_duplicate_ranges_collapsed
-    builder = LatexBuilder.new('main.tex', {})
+    builder = LeeniDiagnosticEngine.new('main.tex', options: {})
     lines = [
       'Overfull \hbox (50.97342pt too wide) in paragraph at lines 108--108',
       'l.108 \somecode'
@@ -48,7 +48,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_multiline_ranges_use_ellipsis
-    builder = LatexBuilder.new('main.tex', {})
+    builder = LeeniDiagnosticEngine.new('main.tex', options: {})
     lines = [
       'Overfull \hbox (22.19pt too wide) in paragraph at lines 136--137',
       'l.137 \somecode'
@@ -61,7 +61,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_monotonic_line_number_sorting
-    builder = LatexBuilder.new('main.tex', {})
+    builder = LeeniDiagnosticEngine.new('main.tex', options: {})
     # Items with unordered lines and differing severities (which previously caused jumps)
     items = [
       { file: 'chapter.tex', line: 304, line_str: '304', text: 'Alert: 44.05pt too wide', severity: 44.05, index: 2 },
@@ -78,7 +78,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_reference_and_citation_cleaning_and_deduplication
-    builder = LatexBuilder.new('main.tex', {})
+    builder = LeeniDiagnosticEngine.new('main.tex', options: {})
 
     # Reference cleaning
     raw_ref = "LaTeX Warning: Reference `lemma:test' on page 239 undefined on input line 219."
@@ -126,7 +126,7 @@ class TestDiagnosticFormatting < Minitest::Test
       File.write(File.join(dir, 'chap1.tex'), "\\section{A}\n\\label{sec:dup}\n")
       File.write(File.join(dir, 'chap2.tex'), "\\section{B}\n\\label{sec:dup}\n")
 
-      builder = LatexBuilder.new('main.tex', link: true)
+      builder = LeeniDiagnosticEngine.new('main.tex', options: { link: true })
       locs = [
         { file: File.join(dir, 'chap1.tex'), line: 2 },
         { file: File.join(dir, 'chap2.tex'), line: 2 }
@@ -159,7 +159,7 @@ class TestDiagnosticFormatting < Minitest::Test
       test_file = File.join(dir, 'test.tex')
       File.write(test_file, "line 1\nline 2\n")
 
-      builder = LatexBuilder.new(test_file, link: true)
+      builder = LeeniDiagnosticEngine.new(test_file, options: { link: true })
 
       # Line number prefix
       line_formatted = builder.send(:format_diagnostic_line, '455', 'Warning: test warning', :yellow, file: test_file)
@@ -203,14 +203,14 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_embedded_url_clean_osc8_by_default
-    builder = LatexBuilder.new('main.tex', link: true, color: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { link: true, color: true })
     url = 'https://example.com/guide'
     formatted = builder.send(:format_terminal_url, url, 'underfull \hbox')
     assert_equal "\e]8;;https://example.com/guide\e\\underfull \\hbox\e]8;;\e\\", formatted
   end
 
   def test_embedded_link_in_diagnostic_line_preserves_surrounding_base_color
-    builder = LatexBuilder.new('main.tex', link: true, color: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { link: true, color: true })
     orig_rainbow = Rainbow.enabled
     begin
       Rainbow.enabled = true
@@ -237,7 +237,7 @@ class TestDiagnosticFormatting < Minitest::Test
       File.write(File.join(dir, 'chap1.tex'), "\\section{A}\n\\label{sec:dup}\n")
       File.write(File.join(dir, 'chap2.tex'), "\\section{B}\n\\label{sec:dup}\n")
 
-      builder = LatexBuilder.new('main.tex', link: true, color: true)
+      builder = LeeniDiagnosticEngine.new('main.tex', options: { link: true, color: true })
       locs = [
         { file: File.join(dir, 'chap1.tex'), line: 2 },
         { file: File.join(dir, 'chap2.tex'), line: 2 }
@@ -253,7 +253,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_boxed_explanation_doc_url_styled_in_blue
-    builder = LatexBuilder.new('main.tex', link: true, color: true, explain: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { link: true, color: true, explain: true })
     orig_rainbow = Rainbow.enabled
     begin
       Rainbow.enabled = true
@@ -282,7 +282,7 @@ class TestDiagnosticFormatting < Minitest::Test
       content = (1..20).map { |i| "Line #{i}: content of line #{i}\n" }.join
       File.write(file, content)
 
-      builder = LatexBuilder.new(file, color: false, link: false, context_lines: 3)
+      builder = LeeniDiagnosticEngine.new(file, options: { color: false, link: false, context_lines: 3 })
       lines = builder.send(:render_context_snippet, file, 10, 3)
 
       assert_equal 7, lines.size
@@ -298,7 +298,7 @@ class TestDiagnosticFormatting < Minitest::Test
       content = (1..20).map { |i| "Line #{i}: content of line #{i}\n" }.join
       File.write(file, content)
 
-      builder = LatexBuilder.new(file, color: false, link: false, context_lines: 2)
+      builder = LeeniDiagnosticEngine.new(file, options: { color: false, link: false, context_lines: 2 })
       lines = builder.send(:render_context_snippet, file, 8, 2, target_line_end: 10)
 
       assert_equal 7, lines.size
@@ -318,7 +318,7 @@ class TestDiagnosticFormatting < Minitest::Test
       content = (1..10).map { |i| "Line #{i}: \\foo command here\n" }.join
       File.write(file, content)
 
-      builder = LatexBuilder.new(file, color: true, link: true, context_lines: 2)
+      builder = LeeniDiagnosticEngine.new(file, options: { color: true, link: true, context_lines: 2 })
       lines = builder.send(:render_context_snippet, file, 5, 2, col_pos: 8, token_len: 4)
 
       combined = lines.join("\n")
@@ -349,7 +349,7 @@ class TestDiagnosticFormatting < Minitest::Test
       content = (1..20).map { |i| "Line #{i}\n" }.join
       File.write(file, content)
 
-      builder = LatexBuilder.new(file, color: false, link: false, context_lines: 2)
+      builder = LeeniDiagnosticEngine.new(file, options: { color: false, link: false, context_lines: 2 })
       first = builder.send(:render_context_snippet, file, 10, 2)
       refute_empty first
       second = builder.send(:render_context_snippet, file, 10, 2)
@@ -365,7 +365,7 @@ class TestDiagnosticFormatting < Minitest::Test
       content = (1..30).map { |i| "Line #{i}\n" }.join
       File.write(file, content)
 
-      builder = LatexBuilder.new(file, color: false, link: false, context_lines: 2)
+      builder = LeeniDiagnosticEngine.new(file, options: { color: false, link: false, context_lines: 2 })
       range_lines = builder.send(:render_context_snippet, file, 10, 2, target_line_end: 15)
       refute_empty range_lines
       subsumed = builder.send(:render_context_snippet, file, 12, 2)
@@ -376,7 +376,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_option_1_tier_badges_under_all_mode
-    builder = LatexBuilder.new('main.tex', color: false, link: false, all: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, all: true })
 
     alert_item = { file: 'main.tex', line_str: '50', text: "Alert: label 'foo' duplicate", tier: 'alerts' }
     rendered_alert = builder.send(:render_diagnostic_item, alert_item, width: 4)
@@ -392,7 +392,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_category_normalization_strips_redundant_prefixes_with_badges
-    builder = LatexBuilder.new('main.tex', color: false, link: false, all: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, all: true })
 
     what_font = { file: 'main.tex', line_str: '116', text: "Warning: [font] Font shape 'foo' not available", tier: 'whatevers' }
     rendered = builder.send(:render_diagnostic_item, what_font, width: 4)
@@ -406,7 +406,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_diagnostic_message_terminal_wrapping_hanging_indent
-    builder = LatexBuilder.new('main.tex', color: false, link: false, all: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, all: true })
     saved_columns = ENV.fetch('COLUMNS', nil)
     ENV['COLUMNS'] = '70'
     begin
@@ -430,7 +430,7 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_summary_line_emojis_under_badges_mode
-    builder = LatexBuilder.new('main.tex', color: false, link: false, all: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, all: true })
     io = StringIO.new
     builder.send(:print_nonzero_summary, io, 0, 7, 21, 14, false, false, false)
     plain = io.string
@@ -438,23 +438,23 @@ class TestDiagnosticFormatting < Minitest::Test
   end
 
   def test_tier_badges_active_in_default_mode_and_disableable
-    builder = LatexBuilder.new('main.tex', color: false, link: false)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false })
     warn_item = { file: 'main.tex', line_str: '13', text: 'Warning: Unused option', tier: 'warnings' }
     rendered_default = builder.send(:render_diagnostic_item, warn_item, width: 4)
     assert_includes rendered_default, '13: ❕ Unused option'
 
-    builder_no_badges = LatexBuilder.new('main.tex', color: false, link: false, badges: false)
+    builder_no_badges = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, badges: false })
     rendered_disabled = builder_no_badges.send(:render_diagnostic_item, warn_item, width: 4)
     assert_includes rendered_disabled, '13: Warning: Unused option'
     refute_includes rendered_disabled, '❕'
   end
 
   def test_error_header_badge_formatting
-    builder = LatexBuilder.new('main.tex', color: false, link: false)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false })
     header = builder.send(:format_error_header, '! Undefined control sequence.', 'main.tex', 10, 10, 1, 0)
     assert_includes header, 'main.tex:10:1: 🛑 Undefined control sequence.'
 
-    builder_nb = LatexBuilder.new('main.tex', color: false, link: false, badges: false)
+    builder_nb = LeeniDiagnosticEngine.new('main.tex', options: { color: false, link: false, badges: false })
     header_nb = builder_nb.send(:format_error_header, '! Undefined control sequence.', 'main.tex', 10, 10, 1, 0)
     assert_includes header_nb, 'main.tex:10:1: Undefined control sequence.'
     refute_includes header_nb, '🛑'

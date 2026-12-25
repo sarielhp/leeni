@@ -437,22 +437,22 @@ class TestLeeniCLI < LeeniTestBase
   end
 
   def test_diagnostic_formatting_no_redundant_w
-    builder = legacy_builder('sample.tex', emacs: false, color: true)
-    formatted = builder.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.', :yellow)
+    diag = legacy_builder('sample.tex', emacs: false, color: true).diagnostics
+    formatted = diag.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.', :yellow)
     refute_includes formatted, 'W:'
     assert_includes formatted, Rainbow('42').cyan.bright.to_s
     assert_includes formatted, Rainbow(': ').yellow.bright.to_s
 
     # In plain/monochrome mode, verify plain 42: prefix with badge
     Rainbow.enabled = false
-    mono_formatted = builder.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.', :yellow)
+    mono_formatted = diag.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.', :yellow)
     refute_includes mono_formatted, 'W:'
     assert_equal '42: ❕ Package hyperref Warning: Token not allowed on input line 42.', mono_formatted
 
     # In emacs mode, verify line prefixes are completely suppressed
-    emacs_builder = legacy_builder('sample.tex', emacs: true)
-    emacs_formatted = emacs_builder.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.',
-                                         :yellow)
+    emacs_diag = legacy_builder('sample.tex', emacs: true).diagnostics
+    emacs_formatted = emacs_diag.send(:format_diagnostic_line, '42', 'Package hyperref Warning: Token not allowed on input line 42.',
+                                      :yellow)
     assert_equal 'Package hyperref Warning: Token not allowed on input line 42.', emacs_formatted
   end
 end

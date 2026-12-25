@@ -11,7 +11,7 @@ load File.expand_path('../leeni', __dir__)
 
 class TestEmacsAuctex < Minitest::Test
   def test_error_block_continuation_line_in_emacs_mode
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
     err_block = [
       './main.tex:10: Undefined control sequence.',
       'l.10 \\badcommand'
@@ -20,13 +20,13 @@ class TestEmacsAuctex < Minitest::Test
     assert_equal "./main.tex:10: Undefined control sequence.\nl.10 \\badcommand\n ", formatted
 
     # When emacs is false, no trailing space continuation line
-    plain_builder = LatexBuilder.new('main.tex', emacs: false, color: false)
+    plain_builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: false, color: false })
     plain_formatted = plain_builder.send(:format_error_block, err_block, 10)
     refute_match(/\n \z/, plain_formatted)
   end
 
   def test_error_block_includes_suggestion_in_emacs_mode
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
     err_block = [
       './main.tex:15: Undefined control sequence.',
       'l.15 \\QoutePExt'
@@ -43,7 +43,7 @@ class TestEmacsAuctex < Minitest::Test
   end
 
   def test_render_diagnostic_entry_emits_continuation_and_blank_line
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
     item = {
       file: './main.tex',
       line: 10,
@@ -62,7 +62,7 @@ class TestEmacsAuctex < Minitest::Test
   end
 
   def test_custom_alerts_formatted_as_latex_warning_for_auctex
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
 
     # Custom alert with line number
     alert_msg = 'Inverted \\label: \\label{sec:intro} appears before \\section'
@@ -86,7 +86,7 @@ class TestEmacsAuctex < Minitest::Test
   end
 
   def test_non_error_tiers_not_suppressed_when_errors_present_in_emacs_mode
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
     errors = [
       { file: './main.tex', line: 10, line_str: '10', text: 'err', err_block: ['./main.tex:10: err', 'l.10 \\foo'] }
     ]
@@ -108,7 +108,7 @@ class TestEmacsAuctex < Minitest::Test
   end
 
   def test_throttle_errors_disabled_in_emacs_mode
-    builder = LatexBuilder.new('main.tex', emacs: true)
+    builder = LeeniDiagnosticEngine.new('main.tex', options: { emacs: true })
     many_errors = (1..15).map do |i|
       { file: './main.tex', line: i, line_str: i.to_s, text: "err #{i}", err_block: ["./main.tex:#{i}: err", "l.#{i} \\cmd"] }
     end
@@ -125,7 +125,7 @@ class TestEmacsAuctex < Minitest::Test
       tex_file = File.join(dir, 'main.tex')
       File.write(tex_file, "\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n")
 
-      builder = LatexBuilder.new(tex_file, emacs: true)
+      builder = LeeniDiagnosticEngine.new(tex_file, options: { emacs: true })
       errors = [
         { file: tex_file, line: 10, line_str: '10', text: "#{tex_file}:10: Undefined control sequence.\nl.10 \\foo",
           err_block: ["#{tex_file}:10: Undefined control sequence.", 'l.10 \\foo'], catalog: { hint: "Did you mean '\\food'?" } },

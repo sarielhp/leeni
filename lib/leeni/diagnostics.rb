@@ -135,6 +135,21 @@ module LaTeXDiagnostics
     end
   end
 
+  UNSET_HOST_ARG = Object.new.freeze
+
+  # Explicit collaborator dispatch: when composed inside LeeniDiagnosticEngine,
+  # builder callbacks go through @host; standalone callers safely receive default.
+  def call_host(method, arg = UNSET_HOST_ARG, default: nil)
+    target = @host || self
+    return default unless target.respond_to?(method, true)
+
+    arg.equal?(UNSET_HOST_ARG) ? target.send(method) : target.send(method, arg)
+  end
+
+  def host_supports?(method)
+    @host ? @host.respond_to?(method, true) : respond_to?(method, true)
+  end
+
   def analyze_output
     pdferr = find_last_latex_log
     if @options[:score]
@@ -143,9 +158,9 @@ module LaTeXDiagnostics
     end
 
     analysis = analyze_log_content(LaTeXUtils.safe_read(pdferr))
-    return report_bib_missing if @options[:bib_missing] && analysis.error_count.zero?
+    return call_host(:report_bib_missing) if @options[:bib_missing] && analysis.error_count.zero?
 
-    revert_bib_missing_output! if @options[:bib_missing]
+    call_host(:revert_bib_missing_output!) if @options[:bib_missing]
     display_analyzed_diagnostics(analysis)
   end
 
@@ -268,7 +283,7 @@ module LaTeXDiagnostics
     all_records += alt_records unless tier_suppressed?(:alerts)
     all_records += wrn_records unless tier_suppressed?(:warnings)
     all_records += wht_records unless @options[:suppress_whatevers] == true
-    pdf_file = respond_to?(:delivered_pdf, true) ? delivered_pdf : "#{@bfilename}.pdf"
+    pdf_file = call_host(:delivered_pdf, default: "#{@bfilename}.pdf")
     result = LaTeXDiagnosticResult.new(
       build: json_build_report,
       success: !failed,
@@ -385,7 +400,7 @@ module LaTeXDiagnostics
              catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true }
     record = normalize_diagnostic(item, 'errors')
     result = LaTeXDiagnosticResult.new(
-      build: respond_to?(:json_build_report, true) ? json_build_report : {},
+      build: json_build_report || {},
       success: false,
       exit_code: 1,
       pdf_path: nil,

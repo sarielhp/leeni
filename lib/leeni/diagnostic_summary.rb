@@ -697,9 +697,9 @@ module LaTeXDiagnostics
     # and the tiers of the warnings.
     def analyze_failed_log(content)
       compiler_errors = flag_end_of_document_errors!(relocate_lost_floats!(extract_errors(content), content))
-      brace_errors = if respond_to?(:check_source_braces, true) &&
+      brace_errors = if host_supports?(:check_source_braces) &&
                         (compiler_errors.empty? || compiler_indicates_brace_error?(content))
-                       check_source_braces
+                       call_host(:check_source_braces, default: [])
                      else
                        []
                      end

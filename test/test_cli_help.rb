@@ -85,6 +85,9 @@ class TestCLIHelp < LeeniTestBase
       desc = spec.desc.respond_to?(:call) ? spec.desc.call : spec.desc
       refute_empty desc.to_s.strip, "Missing description for #{spec.long}"
       assert spec.explicit, "Savable option #{spec.long} must declare an explicit marker" if spec.config_key
+      if spec.long.start_with?('--no-')
+        assert(spec.value == true || spec.apply, "Fixed --no-* flag #{spec.long} must set value: true (OptionParser passes false)")
+      end
     end
   end
 end

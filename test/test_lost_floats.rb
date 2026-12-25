@@ -25,7 +25,7 @@ class TestLostFloats < Minitest::Test
   LOG
 
   def builder
-    LatexBuilder.new('main.tex', { color: false })
+    LeeniDiagnosticEngine.new('main.tex', options: { color: false })
   end
 
   def errors_of(log)

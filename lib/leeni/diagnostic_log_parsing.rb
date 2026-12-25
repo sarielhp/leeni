@@ -783,7 +783,7 @@ module LaTeXDiagnostics
       bib_companions = generate_bib_companions(raw_items)
       items = decluster_errors(raw_items) + bib_companions
       items.each { |i| i[:tier] = 'errors' }
-      flag_unregenerable_bbl(items.first) if respond_to?(:flag_unregenerable_bbl, true)
+      call_host(:flag_unregenerable_bbl, items.first)
       items
     end
   end

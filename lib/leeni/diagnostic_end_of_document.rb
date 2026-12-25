@@ -72,7 +72,7 @@ module LaTeXDiagnostics
     def end_hook_files
       main = @filename.to_s
       fls = File.join(diagnostics_junk_dir.to_s, "#{File.basename(main, '.tex')}.fls")
-      deps = respond_to?(:extract_fls_dependencies, true) ? extract_fls_dependencies(fls) : []
+      deps = call_host(:extract_fls_dependencies, fls, default: [])
       ([main] + deps.grep(/\.(?:tex|sty|cls)\z/)).uniq.select { |f| File.file?(f) }
     end
   end

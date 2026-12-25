@@ -20,9 +20,7 @@ class TestLogRecognisers < Minitest::Test
   }.freeze
 
   def builder(biberr = nil)
-    b = LatexBuilder.new('paper.tex', OPTIONS)
-    b.instance_variable_set(:@biberr, biberr)
-    b
+    LeeniDiagnosticEngine.new('paper.tex', options: OPTIONS, biberr: biberr)
   end
 
   def with_log(content)
@@ -266,7 +264,7 @@ class TestLogRecognisers < Minitest::Test
   end
 
   def test_werror_fails_on_warnings
-    b = LatexBuilder.new('paper.tex', OPTIONS.merge(werror: true))
+    b = LeeniDiagnosticEngine.new('paper.tex', options: OPTIONS.merge(werror: true))
     capture_io do
       assert_raises(LatexBuildRuntime::BuildFailed) { b.send(:summarize_and_check_werror, 0, 0, 1, 0) }
     end
@@ -274,8 +272,7 @@ class TestLogRecognisers < Minitest::Test
 
   def test_score_mode_still_honours_werror
     with_log("Overfull \\hbox (30.0pt too wide) in paragraph at lines 3--4\n") do |path, _c|
-      b = LatexBuilder.new('paper.tex', OPTIONS.merge(werror: true, score: true))
-      b.instance_variable_set(:@biberr, nil)
+      b = LeeniDiagnosticEngine.new('paper.tex', options: OPTIONS.merge(werror: true, score: true), biberr: nil)
       capture_io do
         assert_raises(LatexBuildRuntime::BuildFailed, 'l -s -W could not fail on warnings') do
           b.send(:output_score, path, 0)

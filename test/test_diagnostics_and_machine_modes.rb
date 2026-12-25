@@ -26,11 +26,11 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
     Dir.chdir(@dir) do
       File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
       b = legacy_builder('paper.tex', {})
-      assert b.send(:typeset_source_echo?, '[]\OT1/cmr/m/n/10 Foo:12: bar')
-      refute b.send(:latex_error_line?, '[]\OT1/cmr/m/n/10 Foo:12: bar')
-      refute b.send(:latex_error_line?, 'Package foo Warning: foo.tex:12: something happened')
-      refute b.send(:latex_error_line?, "  /usr/share/texlive/texmf/script.lua:42: in function 'bar'")
-      assert b.send(:latex_error_line?, '! Undefined control sequence.')
+      assert b.diagnostics.send(:typeset_source_echo?, '[]\OT1/cmr/m/n/10 Foo:12: bar')
+      refute b.diagnostics.send(:latex_error_line?, '[]\OT1/cmr/m/n/10 Foo:12: bar')
+      refute b.diagnostics.send(:latex_error_line?, 'Package foo Warning: foo.tex:12: something happened')
+      refute b.diagnostics.send(:latex_error_line?, "  /usr/share/texlive/texmf/script.lua:42: in function 'bar'")
+      assert b.diagnostics.send(:latex_error_line?, '! Undefined control sequence.')
     end
   end
 
@@ -49,7 +49,7 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
       assert_equal false, parsed['success']
       assert_equal 1, parsed['exit_code']
       assert_equal 1, parsed['summary']['errors']
-      refute b.send(:link_enabled?)
+      refute b.diagnostics.send(:link_enabled?)
     end
   end
 
@@ -102,7 +102,7 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
     Dir.chdir(@dir) do
       File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
       b = legacy_builder('paper.tex', { emacs: true })
-      alerts = b.send(:build_duplicate_label_alerts, 'sec:a', [{ file: 'paper.tex', line: 12 }], 0)
+      alerts = b.diagnostics.send(:build_duplicate_label_alerts, 'sec:a', [{ file: 'paper.tex', line: 12 }], 0)
       assert_includes alerts.first[:text], 'on input line 12'
 
       errors = [
@@ -111,7 +111,7 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
         { file: 'paper.tex', line: 9, catalog_id: :improper_hyphenation, text: 'p2' },
         { file: 'paper.tex', line: 9, catalog_id: :undefined_control_sequence, text: 'c2' }
       ]
-      kept = b.send(:suppress_hyphenation_cascades, errors)
+      kept = b.diagnostics.send(:suppress_hyphenation_cascades, errors)
       assert_equal(%w[p1 p2], kept.map { |e| e[:text] })
     end
   end
@@ -122,11 +122,12 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
     assert_match LaTeXDiagnostics::LOG_FILE_PATTERN, '(./frame.vrb'
     assert_match LaTeXDiagnostics::LOG_FILE_PATTERN, '(./helper.lua'
 
-    b = LatexBuilder.new('main.tex', {})
+    diag = LeeniDiagnosticEngine.new(LeeniDiagnosticEngine::BuildContext.new(filename: 'main.tex', bfilename: 'main', options: {}))
     stack = ['main.tex']
-    b.send(:track_log_file, '))))', stack)
+    diag.send(:track_log_file, '))))', stack)
     assert_equal ['main.tex'], stack, 'bottom @filename must never be popped'
-    b.send(:track_log_file, 'l.12 (./not_a_real_open.tex', stack)
+    diag.send(:track_log_file, 'l.12 (./not_a_real_open.tex', stack)
     assert_equal ['main.tex'], stack, 'l.N context lines must not alter file stack'
+    refute_includes LatexBuilder.included_modules, LaTeXDiagnostics
   end
 end

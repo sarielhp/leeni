@@ -147,10 +147,10 @@ class TestConvergenceLoop < Minitest::Test
       FileUtils.mkdir_p(File.dirname(base))
       %i[@log @loga @biberr].each { |v| builder.instance_variable_set(v, "junk/#{v.to_s.delete('@')}.txt") }
       [1, 2, 9, 10].each { |n| File.write("#{base}_#{n}", "pass #{n}") }
-      assert_equal "#{base}_10", builder.send(:find_last_latex_log)
+      assert_equal "#{base}_10", builder.diagnostics.send(:find_last_latex_log)
       builder.send(:clean_pass_logs)
       assert_empty builder.send(:pass_log_files)
-      assert_equal base, builder.send(:find_last_latex_log)
+      assert_equal base, builder.diagnostics.send(:find_last_latex_log)
     end
   end
 

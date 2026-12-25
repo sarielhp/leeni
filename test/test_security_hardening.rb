@@ -71,7 +71,7 @@ class TestSecurityHardening < LeeniTestBase
 
     Dir.chdir(@dir) do
       File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
-      diag = legacy_builder('paper.tex', { color: true, link: true })
+      diag = legacy_builder('paper.tex', { color: true, link: true }).diagnostics
       safe_link = diag.send(:format_terminal_link, 'paper.tex', '1', "bad\e]8;;https://evil.example/\e\\")
       refute_includes safe_link, 'https://evil.example/'
 

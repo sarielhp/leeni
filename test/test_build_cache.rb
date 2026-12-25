@@ -361,4 +361,48 @@ class TestBuildCache < Minitest::Test
       refute File.directory?(File.join(dir, '.junk')), 'clean-only must wipe .junk/'
     end
   end
+
+  def test_stat_cache_fast_path_skips_sha256_for_settled_unchanged_sources
+    in_cached_project('refs') do |builder, bib_path|
+      # Backdate source files >2s before saving state so they are outside the 1s racy window.
+      older = Time.now - 5
+      File.utime(older, older, 'paper.tex', bib_path)
+      write_pdf_and_state(builder, bib_path)
+
+      hashed = []
+      orig_sha = Digest::SHA256.method(:file)
+      sha_spy = lambda do |path|
+        hashed << path
+        orig_sha.call(path)
+      end
+      Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
+      assert_empty hashed, "Expected stat cache to skip SHA256, but hashed: #{hashed.inspect}"
+
+      # Touching a file without editing content falls back to SHA256 and stays up to date.
+      later = Time.now + 10
+      File.utime(later, later, 'paper.tex')
+      hashed.clear
+      Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
+      assert_includes hashed, 'paper.tex'
+
+      # Changing file size invalidates immediately without hashing.
+      File.write('paper.tex', "#{File.read('paper.tex')}extra\n")
+      hashed.clear
+      Digest::SHA256.stub(:file, sha_spy) { refute builder.send(:targets_up_to_date?) }
+      assert_empty hashed
+    end
+  end
+
+  def test_stat_cache_falls_back_to_sha256_within_racy_second
+    in_cached_project('refs') do |builder, _bib_path|
+      # Overwrite with exact same byte length and preserve original mtime inside the 1s racy window.
+      orig = File.read('paper.tex')
+      mtime = File.mtime('paper.tex')
+      File.write('paper.tex', orig.sub("\nx\n", "\ny\n"))
+      File.utime(mtime, mtime, 'paper.tex')
+
+      refute builder.send(:targets_up_to_date?),
+             'same-size edit within 1s racy window must fall back to SHA256 and invalidate'
+    end
+  end
 end

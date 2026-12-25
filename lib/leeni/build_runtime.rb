@@ -36,6 +36,7 @@ module LatexBuildRuntime
   # biblatex refusing a BibTeX .bbl.
   # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
   MAX_SEEDED_AUX = 16
+  RACY_STAT_WINDOW_NS = 1_000_000_000
   UNSAFE_TEX_FILENAME = /[{}\\%"\x00-\x1f]/
   # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
   BROKEN_PIPE_EXIT = /^\S+: fwrite: Broken pipe\s*$/
@@ -721,6 +722,30 @@ module LatexBuildRuntime
 
   def regenerable_bibliography?
     !bib_files_on_disk.empty? || !discover_bib_files.empty?
+  end
+
+  def stat_mtime_ns(stat) = (stat.mtime.tv_sec * 1_000_000_000) + stat.mtime.tv_nsec
+  def time_ns(time) = (time.tv_sec * 1_000_000_000) + time.tv_nsec
+
+  # Stat-cache fast path (racy-git safe): skips SHA256 when (mtime_ns, size)
+  # match and the file predates the saved state by at least 1s. A size mismatch
+  # invalidates immediately; a newer mtime or same-second file falls back to SHA256.
+  def source_file_unchanged?(path, meta, saved_at_ns)
+    return false unless meta.is_a?(Hash) && meta['sha'] && File.file?(path)
+
+    stat = File.stat(path)
+    saved_size = meta['size']
+    return false if saved_size && stat.size != saved_size
+
+    saved_mtime_ns = meta['mtime_ns']
+    if saved_size && saved_mtime_ns && saved_at_ns &&
+       stat_mtime_ns(stat) == saved_mtime_ns && (saved_at_ns - saved_mtime_ns) >= RACY_STAT_WINDOW_NS
+      return true
+    end
+
+    Digest::SHA256.file(path).hexdigest == meta['sha']
+  rescue SystemCallError
+    false
   end
 
   public

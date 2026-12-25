@@ -323,12 +323,13 @@ class LatexBuilder
     return false unless sources.is_a?(Hash) && !sources.empty?
 
     build_time = state['saved_at'] || File.mtime(state_file).to_i
+    saved_at_ns = state['saved_at_ns']
     root_files = Dir['*.tex'].select { |f| File.file?(f) } + discover_bib_files
     return false if root_files.any? do |f|
-      File.mtime(f).to_i > build_time && (!sources[f] || Digest::SHA256.file(f).hexdigest != sources[f]['sha'])
+      File.mtime(f).to_i > build_time && (!sources[f] || !source_file_unchanged?(f, sources[f], saved_at_ns))
     end
 
-    sources.all? { |path, meta| File.exist?(path) && meta['sha'] && Digest::SHA256.file(path).hexdigest == meta['sha'] }
+    sources.all? { |path, meta| source_file_unchanged?(path, meta, saved_at_ns) }
   end
 
   def log_activity_start(label, message, suffix: '', first: false)
@@ -545,11 +546,13 @@ class LatexBuilder
       return
     end
 
+    now = Time.now
     state = {
       'target' => "#{@bfilename}.pdf",
       'engine' => @engine_name,
       'signature' => build_signature,
-      'saved_at' => Time.now.to_i,
+      'saved_at' => now.to_i,
+      'saved_at_ns' => time_ns(now),
       'sources' => sources,
       'citations' => current_citation_keys
     }
@@ -593,7 +596,8 @@ class LatexBuilder
         tainted = true
       end
 
-      sources[dep] = { 'mtime' => File.mtime(dep).to_i, 'sha' => current_sha }
+      stat = File.stat(dep)
+      sources[dep] = { 'mtime' => stat.mtime.to_i, 'mtime_ns' => stat_mtime_ns(stat), 'size' => stat.size, 'sha' => current_sha }
     end
     [sources, tainted]
   end

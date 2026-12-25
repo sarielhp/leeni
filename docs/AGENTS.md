@@ -220,7 +220,7 @@ Always execute quality workflows through the provided scripts:
 - Runs `tools/commit`, followed by `tools/bump` (which runs `tools/gate --full`, tags, and pushes upstream), and automatically installs the binary to `~/bin/` (`tools/install`).
 - **Trigger**:
   ```bash
-  rtk proxy tools/release "Your release commit message"
+  tools/release "Your release commit message"
   ```
 
 ---
@@ -231,8 +231,7 @@ The following developer tools are pre-configured in the environment:
 
 | Tool | Location / Command | Purpose for AI Agents |
 | :--- | :--- | :--- |
-| **`rtk`** | `rtk` (in `PATH`) | **CLI output token compression proxy.** Prefix all shell commands with `rtk` (e.g. `rtk git status`, `rtk ./tools/gate`) to compress terminal output by 60–90%. |
-| **`ast-grep` (`sg`)** | `sg` (in `PATH`) | **Structural AST search & rewrite.** Use `rtk sg -p '<pattern>' -l ruby` instead of fragile regex searches. |
+| **`ast-grep` (`sg`)** | `sg` (in `PATH`) | **Structural AST search & rewrite.** Use `sg -p '<pattern>' -l ruby` instead of fragile regex searches. |
 | **`rubocop`** | `rubocop` (Ruby gem) | **Static analysis & formatting.** Lint and auto-correct Ruby code. |
 | **`ruby-lsp`** | `ruby-lsp` (Ruby gem) | **Shopify Language Server.** Fast symbol navigation, definitions, and code intelligence. |
 | **`repomix`** | `repomix` (in `PATH`) | **Repository context packer.** Generates token-optimized codebase snapshots for LLM prompts. |
@@ -242,7 +241,7 @@ The following developer tools are pre-configured in the environment:
 
 > [!NOTE]
 > **Sandboxing & Host Tool Access**:
-> Developer tools such as `rubocop`, `ruby-lsp`, `rainbow`, `minitest` (user gems in `~/.local/share/gem/`) and CLI binaries like `ast-grep`, `repomix`, `rtk` (in `~/.local/bin/`) reside on the host system.
+> Developer tools such as `rubocop`, `ruby-lsp`, `rainbow`, `minitest` (user gems in `~/.local/share/gem/`) and CLI binaries like `ast-grep` and `repomix` (in `~/.local/bin/`) reside on the host system.
 > In sandboxed agent environments (e.g. Bubblewrap or Antigravity default sandbox mode), paths outside the repository workspace are isolated, masking `~/.local/bin/` (except `agy`) and `~/.local/share/gem/`.
 > If a required pre-installed tool (such as `rubocop`) is reported missing or if pushing commits/tags upstream fails during `tools/check`, `tools/gate`, `tools/commit`, or `tools/release`, this is an artifact of sandbox filesystem/network isolation. Run the command outside the sandbox (`BypassSandbox: true`) where the host environment tools and network reside, rather than inspecting `tools/` source or attempting to reinstall gems.
 
@@ -275,13 +274,11 @@ When reviewing, refactoring, or evaluating changes to `leeni`, evaluate across t
 - **Autonomous Batching**:
   Combine code edits, test updates, and quality gate verification (`tools/gate`) within a single agent turn instead of requesting piecemeal confirmations.
 - **Fast Feedback**:
-  Execute `rtk ./tools/gate` for sub-second verification after making modifications.
-- **Token Efficiency**:
-  Always prefix shell commands with `rtk` (e.g. `rtk ./tools/gate`, `rtk rubocop`, `rtk ls`).
+  Execute `./tools/gate` for sub-second verification after making modifications.
 - **AST Pattern Refactoring**:
   Use `ast-grep` (`sg`) to inspect or transform method signatures and patterns:
   ```bash
-  rtk sg -p 'def $NAME($$$ARGS) $$$BODY end' -l ruby leeni
+  sg -p 'def $NAME($$$ARGS) $$$BODY end' -l ruby leeni
   ```
 - **Async Background Tasks & Reactive Wait**:
   `run_command` has a 10s synchronous timeout (`WaitMsBeforeAsync: 10000`). When a task runs in the background:

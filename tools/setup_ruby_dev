@@ -147,7 +147,6 @@ module RubyDevSetup
 
       check_ast_grep(check_only, verbose)
       check_repomix(check_only, verbose)
-      check_rtk(check_only, verbose)
       check_pdftotext
       puts ''
     end
@@ -208,24 +207,6 @@ module RubyDevSetup
       end
 
       puts installed ? "#{GREEN}DONE#{RESET}" : "#{RED}FAILED (Install via 'npm install -g repomix')#{RESET}"
-    end
-
-    def self.check_rtk(check_only, verbose)
-      name = 'rtk'
-      desc = 'CLI token compression proxy'
-      if RubyDevSetup.command_available?('rtk')
-        puts "  [#{GREEN}OK#{RESET}] #{BOLD}#{name}#{RESET} (#{desc})"
-        return
-      end
-
-      if check_only
-        puts "  [#{YELLOW}MISSING#{RESET}] #{BOLD}#{name}#{RESET} (#{desc})"
-      else
-        print "  [..] Installing #{BOLD}#{name}#{RESET}... "
-        installed = false
-        installed = RubyDevSetup.run_cmd(%w[cargo install rtk-cli], verbose: verbose) if RubyDevSetup.command_available?('cargo')
-        puts installed ? "#{GREEN}DONE#{RESET}" : "#{YELLOW}SKIPPED (Install via 'cargo install rtk-cli' or place in PATH)#{RESET}"
-      end
     end
 
     def self.check_pdftotext

@@ -754,6 +754,19 @@ module LatexBuildRuntime
   def llm_mode? = @options && @options[:llm] == true
   def json_mode? = @options && @options[:json] == true
 
+  def cached_diagnostics_wanted?
+    return @options[:all] || @options[:werror] || @options[:final] if llm_mode?
+
+    diagnostics_requested?
+  end
+
+  def backfill_diagnostics_snapshot_if_missing!
+    return if LeeniDiagnosticsSnapshot.skip?(@options, @junk_dir)
+    return if LeeniDiagnosticsSnapshot.exist?(@junk_dir, @filename)
+
+    synced_diagnostics.backfill_snapshot_from_log!
+  end
+
   def synced_diagnostics = @diagnostics.sync_from_builder!(self)
   def count_errors_in_log(status, log_path) = synced_diagnostics.count_errors_in_log(status, log_path)
   def extract_errors(content) = synced_diagnostics.extract_errors(content)

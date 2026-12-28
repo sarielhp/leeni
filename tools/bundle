@@ -31,6 +31,7 @@ module LatexBundler
     option_specs.rb
     config.rb
     project_record.rb
+    diagnostics_snapshot.rb
     quarantine.rb
     log_promoter.rb
     tex_trees.rb
@@ -85,6 +86,7 @@ module LatexBundler
     bib_missing.rb
     builder.rb
     log_analyzer.rb
+    diagnostics_viewer.rb
     bib_extractor.rb
     bib_fix.rb
     packaging_shared.rb

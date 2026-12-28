@@ -642,8 +642,6 @@ module LaTeXDiagnostics
     # --json no JSON at all. It is reported like a failed pass instead, at the
     # line naming the database when the tool says which one it could not open.
     def report_bibliography_failure(detail)
-      return unless compile_mode?
-
       file, line = locate_bibliography_failure(detail) || [@filename, 0]
       text = "Bibliography run failed: #{detail.empty? ? 'see the bibliography log' : detail}"
       item = Leeni::DiagnosticItem.new(
@@ -653,6 +651,9 @@ module LaTeXDiagnostics
       )
       analysis = Leeni::DiagnosticAnalysis.new(errors: [item], alerts: [], warnings: [], whatevers: [],
                                                error_count: 1, brace_errors: [])
+      write_diagnostics_snapshot(analysis, failed: true)
+      return unless compile_mode?
+
       report_compile_mode_errors(analysis, '', io: $stderr)
     end
 
@@ -677,6 +678,8 @@ module LaTeXDiagnostics
       raw = LaTeXUtils.safe_read(loga)
       content = LaTeXUtils.filter_subcommand_noise(raw)
       analysis = analyze_failed_log(content)
+      log_tail = analysis.errors.empty? ? content.to_s.lines.last(10).join : nil
+      write_diagnostics_snapshot(analysis, failed: true, log_tail: log_tail)
       return report_compile_mode_errors(analysis, content, io: io) if compile_mode?
 
       errors = analysis.errors

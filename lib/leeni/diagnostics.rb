@@ -7,6 +7,7 @@
 # 4-tier categorization (Errors, Alerts, Warnings, Whatevers), and scoring.
 # ==============================================================================
 
+require_relative 'diagnostics_snapshot'
 require_relative 'diagnostic_record'
 require_relative 'error_catalog'
 require_relative 'box_context'
@@ -159,10 +160,85 @@ module LaTeXDiagnostics
     end
 
     analysis = analyze_log_content(LaTeXUtils.safe_read(pdferr))
+    write_diagnostics_snapshot(analysis)
     return call_host(:report_bib_missing) if @options[:bib_missing] && analysis.error_count.zero?
 
     call_host(:revert_bib_missing_output!) if @options[:bib_missing]
     display_analyzed_diagnostics(analysis)
+  end
+
+  def write_diagnostics_snapshot(analysis, failed: false, status: nil, log_tail: nil)
+    build_dir = diagnostics_junk_dir
+    return if LeeniDiagnosticsSnapshot.skip?(@options, build_dir)
+
+    project_dir = LeeniBuildWorkspace.project_root('.')
+    records_by_tier = snapshot_records_by_tier(analysis, project_dir, failed: failed)
+    succeeded = snapshot_succeeded?(analysis, records_by_tier, failed: failed)
+    payload = LeeniDiagnosticsSnapshot.build_payload(
+      project_dir: project_dir, main_file: @filename, build_dir: build_dir,
+      engine: call_host(:engine_name) || json_build_report&.dig(:engine),
+      pdf_path: snapshot_pdf_path(succeeded),
+      status: status || (succeeded ? 'ok' : 'failed'),
+      success: succeeded, exit_code: succeeded ? 0 : 1,
+      final_profile: @options && @options[:final] == true,
+      sources: snapshot_sources, records_by_tier: records_by_tier, log_tail: log_tail
+    )
+    LeeniDiagnosticsSnapshot.write!(build_dir: build_dir, main_file: @filename, payload: payload)
+  rescue StandardError
+    nil
+  end
+
+  def backfill_snapshot_from_log!
+    log_path = find_last_latex_log
+    return unless log_path && File.file?(log_path)
+
+    analysis = analyze_log_content(LaTeXUtils.safe_read(log_path))
+    write_diagnostics_snapshot(analysis, status: 'up_to_date')
+  end
+
+  def snapshot_records_by_tier(analysis, project_dir, failed: false)
+    by_tier = RECORD_TIERS.to_h do |tier|
+      [tier, Array(analysis[tier]).map { |item| snapshot_record(item, tier.to_s, project_dir) }]
+    end
+    by_tier[:errors] = [snapshot_record_from_hash(unclassified_failure_record, project_dir)] if failed && by_tier[:errors].empty?
+    by_tier
+  end
+
+  def snapshot_record(item, tier, project_dir)
+    rec = normalize_diagnostic(item, tier)
+    rel_file, abs_path = resolve_diagnostic_paths(item, project_dir)
+    rec[:file] = rel_file
+    rec[:abs_path] = abs_path
+    rec[:category] = rec[:category].to_s if rec[:category]
+    rec.compact
+  end
+
+  def snapshot_record_from_hash(rec, project_dir)
+    out = rec.dup
+    rel_file, abs_path = resolve_diagnostic_paths({ file: out[:file] }, project_dir)
+    out[:file] = rel_file
+    out[:abs_path] = abs_path
+    out[:category] = out[:category].to_s if out[:category]
+    out.compact
+  end
+
+  def snapshot_succeeded?(analysis, records_by_tier, failed:)
+    has_errors = failed || records_by_tier[:errors].any? || analysis.error_count.to_i.positive?
+    has_werror = @options && @options[:werror] == true &&
+                 (records_by_tier[:alerts].any? || records_by_tier[:warnings].any?)
+    !(has_errors || has_werror)
+  end
+
+  def snapshot_pdf_path(succeeded)
+    return nil unless succeeded
+
+    pdf = call_host(:delivered_pdf, default: "#{@bfilename}.pdf")
+    pdf && File.exist?(pdf) ? pdf : nil
+  end
+
+  def snapshot_sources
+    files = document_sources&.project_files
+    files.nil? || files.empty? ? [@filename] : files
   end
 
   # Everything analyze_output decides about the log of a finished build,
@@ -455,6 +531,7 @@ module LaTeXDiagnostics
 
     errors = [analysis.error_count, analysis.errors.size].max
     errors = 1 if errors.zero? && status.to_i.positive?
+    write_diagnostics_snapshot(analysis, failed: errors.positive?)
     alerts = analysis.alerts.sum { |i| i[:item_count] || 1 }
     warnings = analysis.warnings.sum { |i| i[:item_count] || 1 }
     whatevers = analysis.whatevers.sum { |i| i[:item_count] || 1 }

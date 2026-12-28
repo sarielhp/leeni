@@ -265,7 +265,17 @@ module LaTeXHelpManual
       '      Example:',
       '        l --analyze-log build/paper.log paper.tex',
       '        lualatex -interaction=nonstopmode paper.tex | l --analyze-log paper.tex',
-      '        lualatex -interaction=nonstopmode paper.tex | l --analyze-log --json - paper.tex'
+      '        lualatex -interaction=nonstopmode paper.tex | l --analyze-log --json - paper.tex',
+      '',
+      '  --diagnostics',
+      '      Show saved diagnostics from the last build without recompiling. Composes with',
+      '      --json, --llm, -cc/--compile, -s/--score, --emacs, -a/--all, -x/--explain,',
+      '      --errors-only, and -W/--werror. Exits 0 if clean/succeeded, 1 if the last build',
+      '      failed (or --werror triggers), and 3 if no saved diagnostics exist.',
+      '      Example:',
+      '        l --diagnostics',
+      '        l --diagnostics -a -x paper.tex',
+      '        l --diagnostics --json paper.tex'
     ].join("\n")
   end
 

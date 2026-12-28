@@ -57,6 +57,7 @@ require_relative 'lib/leeni/diagnostics'
 require_relative 'lib/leeni/diagnostic_engine'
 require_relative 'lib/leeni/builder'
 require_relative 'lib/leeni/log_analyzer'
+require_relative 'lib/leeni/diagnostics_viewer'
 require_relative 'lib/leeni/packager'
 require_relative 'lib/leeni/arxiv'
 require_relative 'lib/leeni/bib_extractor'
@@ -118,6 +119,7 @@ module LatexCLI
       dispatch_config_actions(options, argv)
       configure_environment(options)
       exit LeeniLogAnalyzer.run(argv, options) if options[:analyze_log]
+      exit LeeniDiagnosticsViewer.run(argv, options) if options[:diagnostics_only]
       execute_targets(argv, options)
     rescue SignalException => e
       handle_interrupt(options, e)
@@ -419,7 +421,7 @@ module LatexCLI
       suppress_warnings: cfg['suppress_warnings'] == true,
       suppress_alerts: cfg['suppress_alerts'] == true,
       alert_as_warning: Array(cfg['alert_as_warning']),
-      all: false, explain: false, deps: false,
+      all: false, explain: false, deps: false, diagnostics_only: false,
       context_lines: cfg['context_lines'] || 0,
       main_file: cfg['main_file'],
       exclude_main_tex: cfg['exclude_main_tex'] || LaTeXUtils::DEFAULT_EXCLUDE_MAIN_PATTERNS,
@@ -629,6 +631,7 @@ module LatexCLI
   def self.determine_links_enabled(options)
     return options[:link] unless options[:link].nil?
     return false if options[:emacs] || ENV['INSIDE_EMACS']
+    return false if ENV['ZED_TERM'] == 'true'
     return false if %w[dumb unknown].include?(ENV['TERM'])
     return false if ENV['NO_COLOR'] && !ENV['NO_COLOR'].empty?
     return false unless $stdout.tty?

@@ -124,7 +124,10 @@ module LeeniOptionSpecs
     spec(:diag, '--analyze-log',
          'Analyze an existing LaTeX log file (or stdin with "-" / piped input) without compiling',
          arg: '[FILE]', key: :analyze_log, no_trailing_newline: true, clashes_with_config_save: true,
-         apply: ->(o, v) { o[:analyze_log] = v || '-' })
+         apply: ->(o, v) { o[:analyze_log] = v || '-' }),
+    spec(:diag, '--diagnostics',
+         'Show saved diagnostics from the last build without recompiling',
+         key: :diagnostics_only, no_trailing_newline: true, clashes_with_config_save: true)
   ].freeze
 
   BUNDLE_SPECS = [
@@ -271,7 +274,13 @@ module LeeniOptionSpecs
        figs_archive_unused: '--figs-archive-unused' }.freeze].freeze,
     [:arxiv, '--arxiv',
      { zip: '--zip', bib_extract: '--bib-extract', figs_archive_unused: '--figs-archive-unused' }.freeze].freeze,
-    [:figs_archive_unused, '--figs-archive-unused', { zip: '--zip' }.freeze].freeze
+    [:figs_archive_unused, '--figs-archive-unused', { zip: '--zip' }.freeze].freeze,
+    [:diagnostics_only, '--diagnostics',
+     { analyze_log: '--analyze-log', clean_only: '--clean-only', make_indep: '--make-indep',
+       zip: '--zip', zip_alone: '--zip-alone', arxiv: '--arxiv', sandbox: '--sandbox',
+       bib_extract: '--bib-extract', bib_fix: '--bib-fix', bib_missing: '--bib-missing',
+       figs_archive_unused: '--figs-archive-unused', gitignore_init: '--gitignore-init',
+       meta_only: '--meta' }.freeze].freeze
   ].freeze
 
   def self.by_group(group)

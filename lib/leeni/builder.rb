@@ -226,22 +226,16 @@ class LatexBuilder
   end
 
   def handle_cached_up_to_date_build
-    if @options[:bib_missing]
-      report_bib_missing
-    elsif @options[:vscode_lw]
-      junk_pdf = File.join(@junk_dir, "#{@bfilename}.pdf")
-      puts "Output written on #{junk_pdf} (1 page)."
-      analyze_output
-    elsif json_mode?
-      analyze_output
-    elsif llm_mode?
-      analyze_output if @options[:all] || @options[:werror] || @options[:final]
-    elsif compile_mode?
-      analyze_output if diagnostics_requested?
-    else
-      puts "      #{Rainbow("All targets (#{@bfilename}.pdf) are up-to-date.").green} (Use 'l -f' to force rebuild)"
-      analyze_output if diagnostics_requested?
+    return report_bib_missing if @options[:bib_missing]
+
+    if @options[:vscode_lw]
+      puts "Output written on #{File.join(@junk_dir, "#{@bfilename}.pdf")} (1 page)."
+      return analyze_output
     end
+    return analyze_output if json_mode?
+
+    puts "      #{Rainbow("All targets (#{@bfilename}.pdf) are up-to-date.").green} (Use 'l -f' to force rebuild)" unless compile_mode?
+    cached_diagnostics_wanted? ? analyze_output : backfill_diagnostics_snapshot_if_missing!
   end
 
   def clean_pass_logs

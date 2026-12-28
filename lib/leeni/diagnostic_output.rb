@@ -142,7 +142,8 @@ module LaTeXDiagnostics
 
     def normalize_diagnostic(item, tier)
       cat = item[:category] || item.dig(:catalog, :category) || (respond_to?(:diagnostic_category, true) ? diagnostic_category(item) : nil)
-      {
+      url = diagnostic_doc_url(cat)
+      record = {
         file: item[:unplaced] ? nil : compile_display_file(item),
         line: item[:unplaced] ? nil : normalized_line(item),
         col: normalized_col(item),
@@ -154,6 +155,50 @@ module LaTeXDiagnostics
         index: item[:index] || 0,
         repeat_count: item[:repeat_count] || 1
       }.merge(box_fields(item))
+      record[:doc_url] = url if url
+      record
+    end
+
+    def diagnostic_doc_url(category)
+      return nil if category.nil?
+
+      cat = category.to_sym
+      return nil if cat == :generic
+
+      expl = DIAGNOSTIC_EXPLANATIONS[cat] || LaTeXErrorCatalog.find_by_id(cat)
+      expl && expl[:doc_url]
+    end
+
+    def resolve_diagnostic_paths(item, project_dir)
+      return [nil, nil] if item[:unplaced]
+
+      raw = raw_diagnostic_file(item)
+      canon_project = LeeniBuildWorkspace.project_root(project_dir)
+      abs_path = resolve_diagnostic_abs_path(raw, canon_project)
+      prefix = "#{canon_project}/"
+      rel_file = abs_path&.start_with?(prefix) ? abs_path.delete_prefix(prefix) : raw.delete_prefix('./')
+      [rel_file, abs_path]
+    end
+
+    def raw_diagnostic_file(item)
+      raw = (item[:file] || @filename).to_s
+      return @filename.to_s if raw.empty? || raw == '.'
+
+      if File.extname(raw) == '.pdf' || %w[./bibliography bibliography].include?(raw)
+        @filename.to_s
+      else
+        raw
+      end
+    end
+
+    def resolve_diagnostic_abs_path(raw_file, canon_project)
+      return nil if raw_file.to_s.empty?
+
+      candidate = File.expand_path(raw_file, canon_project)
+      return LeeniBuildWorkspace.canonical_path(candidate) if File.exist?(candidate)
+
+      found = LaTeXErrorCatalog.find_source_file(raw_file)
+      found ? LeeniBuildWorkspace.canonical_path(found) : nil
     end
 
     BOX_HEADER_KINDS = [

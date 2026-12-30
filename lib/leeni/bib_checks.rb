@@ -19,8 +19,9 @@ require_relative 'bibkit_fixer'
 
 module LatexBibChecks
   CACHE_FILE = '.bib_checks.json'
-  CACHE_FORMAT = 3
+  CACHE_FORMAT = 4
   KEYS_CACHE_FILE = '.bib_keys.json'
+  RACY_WINDOW_NS = 2_100_000_000
 
   # The bibliography files the paper names: Biber's datasources from the
   # .bcf, else BibTeX's \bibdata from the .aux.
@@ -116,25 +117,47 @@ module LatexBibChecks
     keys.to_set
   end
 
+  def self.bib_stamp(stat)
+    mtime_ns = (stat.mtime.tv_sec * 1_000_000_000) + stat.mtime.tv_nsec
+    ctime_ns = (stat.ctime.tv_sec * 1_000_000_000) + stat.ctime.tv_nsec
+    [stat.size, mtime_ns, ctime_ns, stat.ino]
+  end
+
+  def self.fresh_cache_entry?(entry, stamp, now_ns)
+    return false unless entry.is_a?(Hash) && entry['stamp'] == stamp
+
+    checked_at = entry['checked_at_ns']
+    return false unless checked_at.is_a?(Integer) && now_ns >= checked_at
+
+    (checked_at - stamp[1]) >= RACY_WINDOW_NS
+  end
+
+  def self.now_ns
+    now = Time.now
+    (now.tv_sec * 1_000_000_000) + now.tv_nsec
+  end
+
   def self.cached_keys(cache, path)
     stat = File.stat(path)
-    stamp = [stat.size, stat.mtime.to_f]
+    stamp = bib_stamp(stat)
+    checked_at = now_ns
     entry = cache[path]
-    return entry['keys'] if entry && entry['stamp'] == stamp
+    return entry['keys'] if fresh_cache_entry?(entry, stamp, checked_at)
 
     keys = Bibkit::BibFile.load(path).entries.map { |e| e.key.dup.force_encoding('UTF-8').scrub }
-    cache[path] = { 'stamp' => stamp, 'keys' => keys }
+    cache[path] = { 'stamp' => stamp, 'checked_at_ns' => checked_at, 'keys' => keys }
     keys
   end
 
   def self.cached_problems(cache, path)
     stat = File.stat(path)
-    stamp = [stat.size, stat.mtime.to_f]
+    stamp = bib_stamp(stat)
+    checked_at = now_ns
     entry = cache[path]
-    return entry['problems'] if entry && entry['stamp'] == stamp
+    return entry['problems'] if fresh_cache_entry?(entry, stamp, checked_at)
 
     problems = Bibkit::BibFile.load(path).problems.map { |p| [p.line, p.message] }
-    cache[path] = { 'stamp' => stamp, 'problems' => problems }
+    cache[path] = { 'stamp' => stamp, 'checked_at_ns' => checked_at, 'problems' => problems }
     problems
   end
 

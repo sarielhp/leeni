@@ -71,6 +71,6 @@ module LatexIndexPass
     return true unless File.file?(ind)
     return Digest::SHA256.file(idx).hexdigest != state['idx_sha'] if state.is_a?(Hash) && state['idx_sha']
 
-    File.mtime(idx) > File.mtime(ind)
+    File.mtime(idx) >= File.mtime(ind)
   end
 end

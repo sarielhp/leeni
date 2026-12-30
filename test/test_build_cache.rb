@@ -405,4 +405,39 @@ class TestBuildCache < Minitest::Test
              'same-size edit within 1s racy window must fall back to SHA256 and invalidate'
     end
   end
+
+  def test_stat_cache_handles_fat_window_preserved_mtime_rollback_and_new_root_file
+    in_cached_project('refs') do |builder, bib_path|
+      older = Time.now - 10
+      File.utime(older, older, 'paper.tex', bib_path)
+      write_pdf_and_state(builder, bib_path)
+
+      # FAT 2s window: saved_at_ns - mtime_ns == 1.5s must NOT trust stat cache
+      mtime_ns = builder.send(:stat_mtime_ns, File.stat('paper.tex'))
+      meta = { 'size' => File.size('paper.tex'), 'mtime_ns' => mtime_ns,
+               'ctime_ns' => builder.send(:stat_ctime_ns, File.stat('paper.tex')),
+               'ino' => File.stat('paper.tex').ino, 'sha' => Digest::SHA256.file('paper.tex').hexdigest }
+      refute builder.send(:stat_cache_hit?, File.stat('paper.tex'), meta, mtime_ns + 1_500_000_000, mtime_ns + 5_000_000_000)
+
+      # Clock rollback: now_ns < saved_at_ns must NOT trust stat cache
+      refute builder.send(:stat_cache_hit?, File.stat('paper.tex'), meta, mtime_ns + 5_000_000_000, mtime_ns + 4_000_000_000)
+
+      # Legacy entry missing ino/ctime_ns must NOT trust stat cache
+      refute builder.send(:stat_cache_hit?, File.stat('paper.tex'), meta.except('ino'), mtime_ns + 5_000_000_000,
+                          mtime_ns + 6_000_000_000)
+
+      # Same-size edit with preserved mtime outside 2.1s updates ctime/ino -> must invalidate
+      orig = File.read('paper.tex')
+      File.write('paper.tex', orig.sub("\nx\n", "\ny\n"))
+      File.utime(older, older, 'paper.tex')
+      refute builder.send(:targets_up_to_date?)
+
+      # Restore paper.tex and add a new untracked root .tex file with mtime > saved_at_ns
+      File.write('paper.tex', orig)
+      File.utime(older, older, 'paper.tex')
+      write_pdf_and_state(builder, bib_path)
+      File.write('extra.tex', "\\section{Extra}\n")
+      refute builder.send(:targets_up_to_date?)
+    end
+  end
 end

@@ -319,12 +319,11 @@ class LatexBuilder
 
     build_time = state['saved_at'] || File.mtime(state_file).to_i
     saved_at_ns = state['saved_at_ns']
+    now_ns = time_ns(Time.now)
     root_files = Dir['*.tex'].select { |f| File.file?(f) } + discover_bib_files
-    return false if root_files.any? do |f|
-      File.mtime(f).to_i > build_time && (!sources[f] || !source_file_unchanged?(f, sources[f], saved_at_ns))
-    end
+    return false if root_files.any? { |f| untracked_root_file_newer?(f, sources, build_time, saved_at_ns) }
 
-    sources.all? { |path, meta| source_file_unchanged?(path, meta, saved_at_ns) }
+    sources.all? { |path, meta| source_file_unchanged?(path, meta, saved_at_ns, now_ns) }
   end
 
   def log_activity_start(label, message, suffix: '', first: false)
@@ -573,28 +572,6 @@ class LatexBuilder
     deps << @filename if File.exist?(@filename)
     discover_bib_files.each { |b| deps << b }
     deps.uniq
-  end
-
-  def inspect_source_snapshots(deps)
-    tainted = false
-    sources = {}
-    deps.each do |dep|
-      next unless File.file?(dep)
-
-      current_sha = Digest::SHA256.file(dep).hexdigest
-      current_mtime = File.mtime(dep).to_f
-
-      if @input_snapshots && @input_snapshots[dep]
-        snap = @input_snapshots[dep]
-        tainted = true if snap[:sha] && snap[:sha] != current_sha
-      elsif @build_start_time && current_mtime >= @build_start_time.to_f
-        tainted = true
-      end
-
-      stat = File.stat(dep)
-      sources[dep] = { 'mtime' => stat.mtime.to_i, 'mtime_ns' => stat_mtime_ns(stat), 'size' => stat.size, 'sha' => current_sha }
-    end
-    [sources, tainted]
   end
 
   def build_signature

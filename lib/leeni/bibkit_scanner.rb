@@ -65,6 +65,8 @@ module Bibkit
       @file = file
       @scanner = StringScanner.new(@text)
       @problems = []
+      @last_rbrace = :unset
+      @last_quote = :unset
     end
 
     def run
@@ -190,27 +192,36 @@ module Bibkit
 
     def scan_braced
       start = @scanner.pos
+      @last_rbrace = @text.rindex('}') if @last_rbrace == :unset
+      unbalanced_value(start, 'unbalanced braces') if @last_rbrace.nil? || @last_rbrace < start
+
       depth = 0
       loop do
-        @scanner.skip_until(/[{}]/) or fail!('unbalanced braces')
+        unbalanced_value(start, 'unbalanced braces') unless @scanner.skip_until(/[{}]/)
         depth += @scanner.matched == '{' ? 1 : -1
         break if depth.zero?
       end
-      check_runaway(start)
     end
 
     def scan_quoted
       start = @scanner.pos
       @scanner.getch
+      @last_quote = @text.rindex('"') if @last_quote == :unset
+      unbalanced_value(start, 'unterminated quoted value') if @last_quote.nil? || @last_quote < @scanner.pos
+
       depth = 0
       loop do
-        @scanner.skip_until(/[{}"]/) or fail!('unterminated quoted value')
+        unbalanced_value(start, 'unterminated quoted value') unless @scanner.skip_until(/[{}"]/)
         break if @scanner.matched == '"' && depth.zero?
 
         depth += { '{' => 1, '}' => -1 }.fetch(@scanner.matched, 0)
-        fail!('unbalanced braces in a quoted value') if depth.negative?
+        unbalanced_value(start, 'unbalanced braces in a quoted value') if depth.negative?
       end
+    end
+
+    def unbalanced_value(start, message)
       check_runaway(start)
+      fail!(message)
     end
 
     # A value that swallowed the start of the next entry lost its closing
@@ -241,13 +252,16 @@ module Bibkit
     end
 
     def skip_balanced_to(closer)
-      depth = 0
+      brace_depth = 0
+      paren_depth = 0
+      track_parens = closer == ')'
       loop do
         @scanner.skip_until(/[{}()]/) or fail!('unterminated block')
         ch = @scanner.matched
-        return if ch == closer && depth.zero?
+        return if ch == closer && brace_depth.zero? && paren_depth.zero?
 
-        depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
+        brace_depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
+        paren_depth += { '(' => 1, ')' => -1 }.fetch(ch, 0) if track_parens
       end
     end
 

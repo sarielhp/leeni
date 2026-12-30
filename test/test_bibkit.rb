@@ -81,6 +81,34 @@ class TestBibkitScanner < Minitest::Test
     assert_includes items.map(&:key), 'good'
     refute_empty problems
   end
+
+  def test_comment_nested_parens_do_not_leak_entries
+    items, problems = scan("@comment(a (b) @article{evil, title={E}})\n")
+    assert_equal [:comment], items.map(&:kind)
+    assert_empty problems
+
+    brace_items, brace_probs = scan("@comment{a (b @article{evil, title={E}}}\n")
+    assert_equal [:comment], brace_items.map(&:kind)
+    assert_empty brace_probs
+  end
+
+  def test_balanced_multiline_value_with_at_line_is_kept
+    ["@article{k, title = {line one\n@foo{bar} line two}}\n",
+     "@article{k, title = \"line one\n@foo{bar} line two\"}\n"].each do |src|
+      items, problems = scan(src)
+      assert_equal ['k'], items.map(&:key), src
+      assert_empty problems, src
+    end
+  end
+
+  def test_repeated_unclosed_braces_finish_in_linear_time
+    require 'timeout'
+    Timeout.timeout(1) do
+      items, problems = scan("@a{k,f={\n" * 5000)
+      assert_empty items
+      refute_empty problems
+    end
+  end
 end
 
 class TestBibkitCollection < Minitest::Test

@@ -120,7 +120,7 @@ class LaTeXBibManager
   end
 
   def bib_files_exist_for_bibdata?(aux_contents)
-    targets = aux_contents.scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.map(&:strip)
+    targets = aux_contents.scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.map(&:strip)
     return true if targets.empty?
 
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
@@ -301,7 +301,7 @@ class LaTeXBibManager
   def extract_aux_bib_files(aux_contents = nil)
     files = []
     sources = aux_contents ? [aux_contents] : current_aux_files.map { |aux| LaTeXUtils.safe_read(aux) }
-    sources.each { |content| content.scan(/\\bibdata\{([^}]+)\}/) { |m| collect_bib_candidates(m.first, files) } }
+    sources.each { |content| content.scan(LaTeXUtils::AUX_BIBDATA) { |m| collect_bib_candidates(m.first, files) } }
     files
   end
 
@@ -398,7 +398,7 @@ class LaTeXBibManager
   end
 
   BIBTEX_STYLE_USED = /^The style file: (\S+)$/
-  AUX_BIBSTYLE = /\\bibstyle\{([^}]+)\}/
+  AUX_BIBSTYLE = LaTeXUtils::AUX_BIBSTYLE
 
   # True when the document now asks for another \bibliographystyle than the
   # one the last BibTeX run used (its .blg names it). The hashes of the run's

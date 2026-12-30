@@ -176,13 +176,38 @@ module LaTeXUtils
 
   # The first % after an even number of backslashes.
   def self.latex_comment_start(line)
+    unescaped_char_index(line, '%')
+  end
+
+  def self.preceding_backslash_count(line, idx)
+    cursor = idx
+    cursor -= 1 while cursor.positive? && line[cursor - 1] == '\\'
+    idx - cursor
+  end
+
+  def self.unescaped_char_index(line, char)
     index = -1
-    while (index = line.index('%', index + 1))
-      cursor = index
-      cursor -= 1 while cursor.positive? && line[cursor - 1] == '\\'
-      return index if (index - cursor).even?
+    while (index = line.index(char, index + 1))
+      return index if preceding_backslash_count(line, index).even?
     end
     nil
+  end
+
+  def self.unescaped_char_indices(line, char)
+    indices = []
+    index = -1
+    while (index = line.index(char, index + 1))
+      indices << index if preceding_backslash_count(line, index).even?
+    end
+    indices
+  end
+
+  AUX_BIBDATA = /\\bibdata\{([^}]+)\}/
+  AUX_BIBSTYLE = /\\bibstyle\{([^}]+)\}/
+
+  def self.scrub_utf8(text)
+    str = text.to_s
+    str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
   end
 
   def self.compatible_engine(engine, path)

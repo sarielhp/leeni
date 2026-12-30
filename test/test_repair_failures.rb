@@ -431,7 +431,7 @@ class TestRepairFailures < Minitest::Test
       def packager.discover_figure_sources(_figs) = []
 
       def packager.stage_and_create_zip(zip_name, *_args)
-        candidate = send(:archive_candidate_path, zip_name)
+        candidate = LaTeXPackagingShared.archive_candidate_path(zip_name)
         File.write(candidate, 'unverified candidate')
         candidate
       end

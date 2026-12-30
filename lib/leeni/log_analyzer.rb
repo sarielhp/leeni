@@ -64,7 +64,7 @@ module LeeniLogAnalyzer
         return [2, nil]
       end
       raw = stdin.read.to_s
-      return ['-', raw.force_encoding('UTF-8').scrub]
+      return ['-', LaTeXUtils.scrub_utf8(raw)]
     end
 
     expanded = File.expand_path(source)

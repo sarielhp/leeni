@@ -324,8 +324,8 @@ module LaTeXDiagnostics
         [col_idx, len]
       elsif clean_token && (idx = LaTeXErrorCatalog.cs_index(source_line, clean_token))
         [idx, clean_token.length]
-      elsif (cat_id == :misplaced_alignment_tab && (idx = source_line.index(/(?<!\\)&/))) ||
-            (cat_id == :missing_dollar && (idx = source_line.index(/(?<!\\)\$/)))
+      elsif (cat_id == :misplaced_alignment_tab && (idx = LaTeXUtils.unescaped_char_index(source_line, '&'))) ||
+            (cat_id == :missing_dollar && (idx = LaTeXUtils.unescaped_char_index(source_line, '$')))
         [idx, 1]
       else
         [nil, 1]

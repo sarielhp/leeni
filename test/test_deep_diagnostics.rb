@@ -339,4 +339,15 @@ class TestDeepDiagnostics < Minitest::Test
       end
     end
   end
+
+  def test_unescaped_char_parity_and_scrub_utf8
+    assert_nil LaTeXUtils.unescaped_char_index('a\&b', '&')
+    assert_equal 3, LaTeXUtils.unescaped_char_index('a\\\\&b', '&')
+    assert_equal [2, 7], LaTeXUtils.unescaped_char_indices('\\\\&a\&b&', '&')
+    assert_equal [2, 7], LaTeXUtils.unescaped_char_indices('\\\\$a\$b$', '$')
+    valid = 'ok'
+    assert_same valid, LaTeXUtils.scrub_utf8(valid)
+    bad = "a\xFFb".dup.force_encoding(Encoding::UTF_8)
+    assert LaTeXUtils.scrub_utf8(bad).valid_encoding?
+  end
 end

@@ -26,15 +26,10 @@ module LaTeXDiagnostics
     BIB_WARNING_PATTERN = /^Warning--|^Repeated entry---|^WARN\s+-\s/i
     BIBTEX_ERROR_SUMMARY = /\(There (?:was|were) \d+ error message/i
 
-    def scrub_bib_utf8(text)
-      str = text.to_s
-      str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
-    end
-
     # BibTeX's "(There was 1 error message)" is no error when every error it
     # counted is a repeated entry, which leeni reports as an alert.
     def bib_error_lines(content)
-      safe = scrub_bib_utf8(content)
+      safe = LaTeXUtils.scrub_utf8(content)
       lines = safe.each_line.grep(BIB_ERROR_PATTERN)
       LatexBibChecks.only_repeated_entries?(safe) ? lines.grep_v(BIBTEX_ERROR_SUMMARY) : lines
     end
@@ -88,7 +83,7 @@ module LaTeXDiagnostics
     # copy it kept and the one it skipped; the file is shown relative to the
     # project when inside it, and the line links to the real location.
     def biber_duplicate_item(text, index)
-      m = scrub_bib_utf8(text).match(BIBER_DUPLICATE)
+      m = LaTeXUtils.scrub_utf8(text).match(BIBER_DUPLICATE)
       return nil unless m
 
       key, path = m.captures
@@ -123,7 +118,7 @@ module LaTeXDiagnostics
       missing_keys = []
 
       warn_items.reject! do |w|
-        txt = scrub_bib_utf8(w[:raw_text] || w[:text])
+        txt = LaTeXUtils.scrub_utf8(w[:raw_text] || w[:text])
         matched = false
         MISSING_DB_ENTRY_PATTERNS.each do |pat|
           next unless (m = txt.match(pat))

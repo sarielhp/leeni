@@ -274,7 +274,7 @@ class LatexArxivPackager
       return false
     end
 
-    candidate = archive_candidate_path(zip_filename)
+    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
     FileUtils.rm_f(candidate)
     LaTeXPackagingShared.drop_nested_archives!(stage_dir)
     zip_out, status = Dir.chdir(stage_dir) do
@@ -287,11 +287,6 @@ class LatexArxivPackager
     false
   ensure
     FileUtils.rm_f(candidate) if candidate && !valid && File.file?(candidate)
-  end
-
-  def archive_candidate_path(zip_filename)
-    absolute = File.expand_path(zip_filename)
-    File.join(File.dirname(absolute), ".#{File.basename(absolute, '.zip')}.tmp.#{Process.pid}.zip")
   end
 
   def metadata_candidate_path(meta_filename)
@@ -499,7 +494,7 @@ class LatexArxivPackager
   end
 
   def arxiv_normalize_name(value)
-    utf8 = value.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+    utf8 = LaTeXUtils.scrub_utf8(value)
     utf8.unicode_normalize(:nfkd).gsub(/\p{Mn}/, '').unicode_normalize(:nfkc).downcase
         .gsub(/[^\p{L}\p{N}]+/, ' ').strip.gsub(/\s+/, ' ')
   end

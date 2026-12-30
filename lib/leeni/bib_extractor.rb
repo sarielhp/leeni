@@ -234,7 +234,7 @@ class LaTeXBibExtractor
     return unless File.file?(aux_path)
 
     aux_content = LaTeXUtils.safe_read(aux_path)
-    bibdata = aux_content.scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.map(&:strip)
+    bibdata = aux_content.scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.map(&:strip)
     target_base = File.basename(target_name, '.bib')
     return if bibdata.include?(target_base)
 

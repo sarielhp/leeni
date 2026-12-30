@@ -121,8 +121,8 @@ module LaTeXPackagingShared
   def bibliography_sources(bfilename, junk_dir)
     names = recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
     aux = LaTeXUtils.glob_under(junk_dir, '**/*.aux').map { |f| LaTeXUtils.safe_read(f) }.join("\n")
-    names += aux.scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.map { |s| with_ext(s, '.bib') }
-    names += aux.scan(/\\bibstyle\{([^}]+)\}/).flatten.map { |s| with_ext(s, '.bst') }
+    names += aux.scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.map { |s| with_ext(s, '.bib') }
+    names += aux.scan(LaTeXUtils::AUX_BIBSTYLE).flatten.map { |s| with_ext(s, '.bst') }
     names += LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.blg"))
                        .scan(/(?:Found BibTeX data source|Looking for bibtex file)\s+'([^']+)'|Database file #\d+:\s*(\S+)/)
                        .flatten.compact
@@ -145,6 +145,11 @@ module LaTeXPackagingShared
 
     ["the shipped #{root} was written for #{written_by_biber ? 'biblatex' : 'BibTeX'}, but the document " \
      "#{loaded ? 'loads' : 'does not load'} biblatex; rebuild with l -c before submitting"]
+  end
+
+  def archive_candidate_path(zip_filename)
+    absolute = File.expand_path(zip_filename)
+    File.join(File.dirname(absolute), ".#{File.basename(absolute, '.zip')}.tmp.#{Process.pid}.zip")
   end
 
   def realpath_or(path, fallback)

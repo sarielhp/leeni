@@ -176,7 +176,7 @@ module LaTeXBoxContext
   def self.dollar_spans(text)
     return [] if text.include?('$$')
 
-    marks = text.enum_for(:scan, /(?<!\\)\$/).map { Regexp.last_match.begin(0) }
+    marks = LaTeXUtils.unescaped_char_indices(text, '$')
     return [] if marks.size.odd?
 
     marks.each_slice(2).map { |open_pos, close_pos| [open_pos + 1, text[(open_pos + 1)...close_pos]] }

@@ -312,7 +312,9 @@ module LaTeXErrorCatalog
     env_stack = []
     idx.downto(0) do |i|
       raw_line = lines[i]
-      raw_line = raw_line.split(/(?<!\\)&/, 2).first if i == idx && raw_line =~ /(?<!\\)&/
+      if i == idx && (amp = LaTeXUtils.unescaped_char_index(raw_line, '&'))
+        raw_line = raw_line[0...amp]
+      end
       tags = parse_env_tags(raw_line)
       tags.reverse_each do |type, name|
         found = process_env_tag(env_stack, type, name)
@@ -376,8 +378,8 @@ module LaTeXErrorCatalog
     dollars = []
     (start_idx..end_idx).each do |l_idx|
       line = LaTeXUtils.strip_latex_comments(lines[l_idx]).gsub('$$', '  ')
-      line.enum_for(:scan, /(?<!\\)\$/).each do
-        col = Regexp.last_match.begin(0) + 1
+      LaTeXUtils.unescaped_char_indices(line, '$').each do |idx|
+        col = idx + 1
         rest = line[col..] || ''
         curr = rest.match(/\A(\d+(?:[.,]\d+)?)/)
         dollars << { line_idx: l_idx, file_line: l_idx + 1, col: col, currency: curr ? curr[1] : nil }
@@ -645,7 +647,7 @@ module LaTeXErrorCatalog
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 
-    pos = lines[idx].index(/(?<!\\)&/)
+    pos = LaTeXUtils.unescaped_char_index(lines[idx], '&')
     pos ? pos + 1 : nil
   rescue StandardError
     nil

@@ -393,7 +393,7 @@ class LatexIndependizer
 
   # BibTeX finds styles in the current directory, not through \input@path.
   def plan_bst(plan)
-    style = aux_text[/\\bibstyle\{([^}]+)\}/, 1]&.strip
+    style = aux_text[LaTeXUtils::AUX_BIBSTYLE, 1]&.strip
     return if style.nil? || style.include?('/') || File.file?("#{style}.bst")
 
     out, status = Open3.capture2e('kpsewhich', '--', "#{style}.bst")

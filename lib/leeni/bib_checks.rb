@@ -26,12 +26,11 @@ module LatexBibChecks
   # The bibliography files the paper names: Biber's datasources from the
   # .bcf, else BibTeX's \bibdata from the .aux.
   def self.bibliography_sources(junk_dir, bfilename)
-    bcf = LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.bcf"))
-    names = bcf.scan(%r{<bcf:datasource[^>]*>([^<]+)</bcf:datasource>}).flatten
+    names = LaTeXPackagingShared.recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
     if names.empty?
       aux_files = ([File.join(junk_dir, "#{bfilename}.aux")] + LaTeXUtils.glob_under(junk_dir, '**/*.aux')).uniq
       names = aux_files.select { |f| File.file?(f) }.flat_map do |aux_path|
-        LaTeXUtils.safe_read(aux_path).scan(/\\bibdata\{([^}]*)\}/).flatten.flat_map { |list| list.split(',') }
+        LaTeXUtils.safe_read(aux_path).scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |list| list.split(',') }
       end
     end
     names.map(&:strip).reject(&:empty?).uniq
@@ -65,7 +64,9 @@ module LatexBibChecks
   end
 
   def self.inside_project?(path)
-    File.realpath(path).start_with?("#{File.realpath('.')}/")
+    LeeniPlatform.inside?(File.realpath(path), File.realpath('.'))
+  rescue SystemCallError
+    false
   end
 
   # [[file, key, line], ...] for every <key>_leeni_alt_N entry in the paper's
@@ -144,7 +145,7 @@ module LatexBibChecks
     entry = cache[path]
     return entry['keys'] if fresh_cache_entry?(entry, stamp, checked_at)
 
-    keys = Bibkit::BibFile.load(path).entries.map { |e| e.key.dup.force_encoding('UTF-8').scrub }
+    keys = Bibkit::BibFile.load(path).entries.map { |e| LaTeXUtils.scrub_utf8(e.key) }
     cache[path] = { 'stamp' => stamp, 'checked_at_ns' => checked_at, 'keys' => keys }
     keys
   end

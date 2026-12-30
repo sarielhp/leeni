@@ -87,7 +87,7 @@ module LatexDraftPasses
   # The document's own sources: what the last build read (.fls), plus what the
   # main file reaches through \input, \include and \subfile. Comments are dropped.
   def draft_source_texts
-    @draft_source_texts ||= draft_source_files.map { |file| LaTeXUtils.safe_read(file).gsub(/(?<!\\)%.*$/, '') }
+    @draft_source_texts ||= draft_source_files.map { |file| LaTeXUtils.strip_latex_comments(LaTeXUtils.safe_read(file)) }
   end
 
   def draft_source_files
@@ -104,7 +104,7 @@ module LatexDraftPasses
       next if found.include?(file) || !File.file?(file)
 
       found << file
-      LaTeXUtils.safe_read(file).gsub(/(?<!\\)%.*$/, '').scan(INPUT_USE) { |m| queue << tex_input_path(m.first) }
+      LaTeXUtils.strip_latex_comments(LaTeXUtils.safe_read(file)).scan(INPUT_USE) { |m| queue << tex_input_path(m.first) }
     end
     found
   end

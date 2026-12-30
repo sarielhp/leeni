@@ -75,7 +75,7 @@ class LatexPackager
       return false
     end
 
-    candidate = archive_candidate_path(zip_filename)
+    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
     return false unless zip_directory(sandbox.paper_dir, candidate, zip_filename, '*.synctex.gz', '*.bak')
 
     File.rename(candidate, zip_filename)
@@ -197,7 +197,7 @@ class LatexPackager
     end
 
     LaTeXUtils.glob_under(junk_dir, '**/*.aux').each do |f|
-      LaTeXUtils.safe_read(f).scan(/\\bibdata\{([^}]+)\}/).flatten.flat_map { |s| s.split(',') }.each do |stem|
+      LaTeXUtils.safe_read(f).scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.each do |stem|
         cand = "#{stem.strip}.bib"
         candidates << cand if File.file?(cand)
       end
@@ -211,7 +211,7 @@ class LatexPackager
 
     bcf_file = File.join(junk_dir, "#{@bfilename}.bcf")
     if File.file?(bcf_file)
-      LaTeXUtils.safe_read(bcf_file).scan(%r{<bcf:datasource[^>]*>([^<]+)</bcf:datasource>}).flatten.each do |ds|
+      LaTeXPackagingShared.recorded_bcf_datasources(bcf_file).each do |ds|
         candidates << ds if File.file?(ds)
       end
     end
@@ -262,7 +262,7 @@ class LatexPackager
   # BibTeX reruns in the sandbox, so a .bst kept next to the paper must travel.
   def local_bib_styles
     styles = LaTeXUtils.glob_under(junk_dir, '**/*.aux').flat_map do |aux|
-      LaTeXUtils.safe_read(aux).scan(/\\bibstyle\{([^}]+)\}/).flatten
+      LaTeXUtils.safe_read(aux).scan(LaTeXUtils::AUX_BIBSTYLE).flatten
     end
     styles.uniq.map { |style| "#{style.strip}.bst" }.select { |bst| File.file?(bst) }
   end
@@ -289,18 +289,13 @@ class LatexPackager
   end
 
   def stage_and_create_zip(zip_filename)
-    candidate = archive_candidate_path(zip_filename)
+    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
     succeeded = LeeniTmp.mktmpdir('zip-stage') do |stage_dir|
       stage_into(stage_dir) && zip_directory(stage_dir, candidate, zip_filename)
     end
     succeeded ? candidate : false
   ensure
     FileUtils.rm_f(candidate) if candidate && !succeeded && File.file?(candidate)
-  end
-
-  def archive_candidate_path(zip_filename)
-    absolute = File.expand_path(zip_filename)
-    File.join(File.dirname(absolute), ".#{File.basename(absolute, '.zip')}.tmp.#{Process.pid}.zip")
   end
 
   def copy_target_outputs(stage_dir)

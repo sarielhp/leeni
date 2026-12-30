@@ -20,7 +20,7 @@ require_relative 'bibkit_collection'
 
 module Bibkit
   ALT_TAG = '_leeni_alt_'
-  ALT_KEY = /^[ \t]*@[ \t]*[A-Za-z][\w-]*[ \t]*[{(][ \t]*([^,\s{}()=]+_leeni_alt_\d+)/
+  ALT_KEY = /^[ \t]*@[ \t]*[A-Za-z][\w-]*[ \t]*[{(][ \t]*([^,\s{}()=]+_leeni_alt_\d+)(?=[,\s{}()=])/
   BLOCK_PREFIX = /\A@\s*[A-Za-z][\w-]*\s*[{(]\s*/
   MONTHS = %w[jan feb mar apr may jun jul aug sep oct nov dec].to_set.freeze
 
@@ -74,9 +74,17 @@ module Bibkit
 
     def self.balanced?(text)
       depth = 0
-      text.each_char do |ch|
+      i = 0
+      while i < text.length
+        ch = text[i]
+        if ch == '\\'
+          i += 2
+          next
+        end
         depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
         return false if depth.negative?
+
+        i += 1
       end
       depth.zero?
     end
@@ -171,9 +179,11 @@ module Bibkit
     # winner from a preferred source drops the rest. A variant another one
     # covers is no conflict: the richer one stands in its place.
     def choose(hits)
-      return Addition.new(hits.first, []) if hits.first.preferred
+      pref = hits.find(&:preferred)
+      return Addition.new(pref, []) if pref
 
-      unique = hits.uniq { |h| Compare.signature(h.item) }
+      clean_first = hits.each_with_index.sort_by { |h, idx| [h.item.problems.empty? ? 0 : 1, idx] }.map(&:first)
+      unique = clean_first.uniq { |h| Compare.signature(h.item) }
       maximal = unique.each_with_index.reject do |v, v_idx|
         unique.each_with_index.any? do |r, r_idx|
           next false if r.equal?(v)
@@ -238,18 +248,30 @@ module Bibkit
 
     def plan_preambles
       items = (@plan.entries + @plan.strings).flat_map { |a| a.hits.map(&:item) }
-      queue = items.flat_map(&:commands).map(&:b).uniq
-      seen = Set.new
+      needed = items.flat_map(&:commands).map(&:b).uniq
+      covered = local_commands.dup
       added = Set.new
-      until queue.empty?
-        command = queue.shift
-        next if !seen.add?(command) || local_commands.include?(command)
+      until needed.empty?
+        command = needed.shift
+        next if covered.include?(command)
 
-        hit = @collection.preambles_defining(command).first
+        hit = pick_preamble_for(command, needed + [command])
         next unless hit && added.add?(hit.item.object_id)
 
         @plan.preambles << hit
-        queue.concat(hit.item.commands.map(&:b))
+        cmds = hit.item.commands.map(&:b)
+        covered.merge(cmds)
+        needed.concat(cmds).uniq!
+      end
+    end
+
+    def pick_preamble_for(command, needed)
+      candidates = @collection.preambles_defining(command)
+      return nil if candidates.empty?
+
+      candidates.max_by do |cand|
+        cmds = cand.item.commands.map(&:b)
+        [(cmds & needed).size, -cmds.size]
       end
     end
 

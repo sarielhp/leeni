@@ -214,4 +214,34 @@ class TestBibkitFixer < Minitest::Test
     plan = fx.plan(missing_keys: %w[clash])
     assert_empty plan.conflicts
   end
+
+  def test_bibkit_fixer_fuzz2_regressions
+    # alternatives_in requires a delimiter after _leeni_alt_<n>
+    assert_empty Bibkit.alternatives_in("@article{foo_leeni_alt_2x, title={T}}\n")
+
+    # Compare.balanced? ignores escaped braces
+    assert_equal Bibkit::Compare.comparable('{a \\} b}'), Bibkit::Compare.comparable('"a \\} b"')
+
+    # choose keeps clean duplicate over problematic earlier hit, and honors non-first preferred hit
+    dirty = Bibkit::BibFile.new("@article{a, title={T} extra}\n", 'd.bib')
+    clean = Bibkit::BibFile.new("@article{a, title={T}}\n", 'c.bib')
+    col1 = Bibkit::Collection.new([[dirty, false], [clean, false]])
+    chosen = Bibkit::Fixer.new([], col1).plan(missing_keys: ['a']).entries.first
+    assert_empty chosen.hit.item.problems
+
+    pref = Bibkit::BibFile.new("@article{a, title={Pref}}\n", 'p.bib')
+    col2 = Bibkit::Collection.new([[clean, false], [pref, true]])
+    pref_plan = Bibkit::Fixer.new([], col2).plan(missing_keys: ['a'])
+    assert_empty pref_plan.conflicts
+    assert pref_plan.entries.first.hit.preferred
+
+    # Overlapping preambles pick the covering preamble instead of duplicating \x
+    p1 = Bibkit::BibFile.new("@preamble{\"\\newcommand{\\x}{1}\"}\n", 'p1.bib')
+    p2 = Bibkit::BibFile.new("@preamble{\"\\newcommand{\\x}{1}\\newcommand{\\y}{2}\"}\n", 'p2.bib')
+    ent = Bibkit::BibFile.new("@article{a, title={\\x \\y}}\n", 'a.bib')
+    pcol = Bibkit::Collection.new([[p1, false], [p2, false], [ent, false]])
+    fx = Bibkit::Fixer.new([], pcol)
+    rendered = fx.render('', fx.plan(missing_keys: ['a']))
+    assert_equal 1, rendered.scan('\\newcommand{\\x}').size
+  end
 end

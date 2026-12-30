@@ -18,6 +18,7 @@ require_relative 'build_workspace'
 
 module LeeniDiagnosticsSnapshot
   FORMAT = 1
+  MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
   PREFIX = 'diagnostics.'
   TIERS = %i[errors alerts warnings whatevers].freeze
   EXCLUDING_OPTIONS = %i[
@@ -41,7 +42,10 @@ module LeeniDiagnosticsSnapshot
   end
 
   def exist?(build_dir, main_file)
-    !build_dir.nil? && !build_dir.to_s.empty? && File.file?(path(build_dir, main_file))
+    return false if build_dir.nil? || build_dir.to_s.empty?
+
+    p = path(build_dir, main_file)
+    !File.symlink?(p) && File.file?(p)
   end
 
   def skip?(options, build_dir)
@@ -55,7 +59,10 @@ module LeeniDiagnosticsSnapshot
   def read(build_dir, main_file)
     return nil unless exist?(build_dir, main_file)
 
-    data = JSON.parse(File.read(path(build_dir, main_file)))
+    p = path(build_dir, main_file)
+    return nil if File.size(p) > MAX_SNAPSHOT_BYTES
+
+    data = JSON.parse(File.read(p))
     valid_snapshot?(data) ? data : nil
   rescue JSON::ParserError, SystemCallError
     nil

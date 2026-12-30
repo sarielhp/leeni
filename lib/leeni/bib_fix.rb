@@ -99,7 +99,9 @@ class LatexBibFix
 
     text = File.binread(@target_file)
     backup = backup_path_for(@target_file)
-    FileUtils.cp(@target_file, backup)
+    return fail_with("Refusing to write backup through symbolic link: #{backup}") if File.symlink?(backup)
+
+    LeeniPlatform.atomic_copy(@target_file, backup)
     LeeniPlatform.atomic_write(@target_file, @fixer.render(text, plan))
     puts Rainbow("==> Updated #{@target_file} (previous version: #{backup})").green.bright
     @changed = true

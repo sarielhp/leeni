@@ -39,7 +39,7 @@ module LatexBuildRuntime
   # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
   MAX_SEEDED_AUX = 16
   RACY_STAT_WINDOW_NS = 1_000_000_000
-  UNSAFE_TEX_FILENAME = /[{}\\%"\x00-\x1f]/
+  UNSAFE_TEX_FILENAME = /[{}\\%"#\x00-\x1f]/
   # XeTeX on Windows once the PDF driver stops reading: "xelatex.exe: fwrite: Broken pipe".
   BROKEN_PIPE_EXIT = /^\S+: fwrite: Broken pipe\s*$/
   BBL_NOT_FROM_BIBLATEX = /File '[^']+\.bbl' not created by biblatex/
@@ -210,7 +210,7 @@ module LatexBuildRuntime
     return unless File.exist?(root_aux) && !File.exist?(junk_aux)
 
     FileUtils.mkdir_p(@junk_dir)
-    FileUtils.cp(root_aux, junk_aux, preserve: true)
+    LeeniPlatform.atomic_copy(root_aux, junk_aux, preserve_mtime: true)
   end
 
   def remove_root_auxiliary_files
@@ -226,9 +226,9 @@ module LatexBuildRuntime
 
     if File.exist?(root_bbl) && LaTeXUtils.bbl_has_entries?(root_bbl)
       FileUtils.mkdir_p(@junk_dir)
-      FileUtils.cp(root_bbl, junk_bbl, preserve: true) if newer_root_bbl?(root_bbl, junk_bbl)
-    elsif restore_root_bbl?(root_bbl, junk_bbl)
-      FileUtils.cp(junk_bbl, root_bbl, preserve: true)
+      LeeniPlatform.atomic_copy(root_bbl, junk_bbl, preserve_mtime: true) if newer_root_bbl?(root_bbl, junk_bbl)
+    elsif restore_root_bbl?(root_bbl, junk_bbl) && !File.symlink?(root_bbl)
+      LeeniPlatform.atomic_copy(junk_bbl, root_bbl, preserve_mtime: true)
     end
   end
 
@@ -244,7 +244,7 @@ module LatexBuildRuntime
   # An empty .bbl, not a missing one: the engine would read the working-tree copy.
   def regenerate_bbl_from_scratch(junk_bbl)
     FileUtils.mkdir_p(@junk_dir)
-    File.binwrite(junk_bbl, '')
+    LeeniPlatform.atomic_write(junk_bbl, '')
   end
 
   def restore_root_bbl?(root_bbl, junk_bbl)
@@ -555,7 +555,7 @@ module LatexBuildRuntime
   def stale_bibliography_kind(first, content)
     ext = File.extname(first[:file].to_s)
     return :aux if ext == '.aux' && recorded_biblatex_load == false && content.include?(LaTeXBibManager::BIBLATEX_AUX_MARKER)
-    return :bbl if first[:text].to_s.match?(BBL_NOT_FROM_BIBLATEX) && recorded_biblatex_load && !bib_files_on_disk.empty?
+    return :bbl if first[:text].to_s.match?(BBL_NOT_FROM_BIBLATEX) && recorded_biblatex_load && regenerable_bibliography?
     return nil unless first[:bib_entry] || ext == '.bbl'
 
     :bbl if bib_files_newer_than_bbl? || foreign_format_bbl?(first)

@@ -206,8 +206,8 @@ class LaTeXBibExtractor
 
   def backup_existing_target!(target_name)
     bak_file = "#{target_name}.bak"
-    bak_file = "#{target_name}.#{Time.now.strftime('%Y%m%d_%H%M%S')}.bak" if File.exist?(bak_file)
-    FileUtils.cp(target_name, bak_file)
+    bak_file = "#{target_name}.#{Time.now.strftime('%Y%m%d_%H%M%S')}.bak" if File.exist?(bak_file) || File.symlink?(bak_file)
+    LeeniPlatform.atomic_copy(target_name, bak_file)
     warn Rainbow("==> Notice: Existing '#{target_name}' backed up to: #{bak_file}").yellow
   end
 

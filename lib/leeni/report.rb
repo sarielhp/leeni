@@ -85,7 +85,7 @@ module LeeniReport
 
     BUILD_FILE_PATTERNS.flat_map { |pat| Dir.glob(pat, File::FNM_DOTMATCH, base: build_dir) }.uniq.sort.each do |rel|
       src = File.join(build_dir, rel)
-      next unless File.file?(src) && File.size(src) <= MAX_FILE_BYTES
+      next if File.symlink?(src) || !File.file?(src) || File.size(src) > MAX_FILE_BYTES
 
       FileUtils.mkdir_p(dest)
       FileUtils.cp(src, File.join(dest, rel))
@@ -176,7 +176,7 @@ module LeeniReport
     FileUtils.mkdir_p(root)
     name = "#{File.basename(target, '.tex')}-#{Time.now.strftime('%Y%m%d-%H%M%S')}.zip"
     zip = File.join(root, name)
-    out, status = Dir.chdir(stage) { Open3.capture2e('zip', '-q', '-r', zip, *files) }
+    out, status = Dir.chdir(stage) { Open3.capture2e('zip', '-q', '-r', zip, '--', *files) }
     raise "zip failed: #{out.strip}" unless status.success?
 
     zip

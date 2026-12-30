@@ -3,6 +3,7 @@
 
 require_relative 'test_env'
 require 'minitest/autorun'
+require 'uri'
 require_relative '../lib/leeni/color'
 require_relative '../lib/leeni/compile_format'
 

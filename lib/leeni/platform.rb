@@ -13,18 +13,21 @@
 require 'fileutils'
 require 'open3'
 require 'securerandom'
-require 'uri'
 
 module LeeniPlatform
-  # Built from the class: the ready-made URI::RFC2396_PARSER constant is
-  # missing from older uri libraries (0.12.2, in Ruby 3.2.3).
-  URI_PARSER = ::URI::RFC2396_Parser.new
-
   module_function
 
-  # file:// URI of `path`, made absolute and percent-escaped.
+  # file:// URI of `path`, made absolute and RFC 3986/8089 percent-encoded by byte
+  # (safe on invalid UTF-8, escapes `?`/`#`, and adds the third `/` for Windows drives).
   def file_uri(path)
-    "file://#{URI_PARSER.escape(File.expand_path(path.to_s))}"
+    abs = File.expand_path(path.to_s).tr('\\', '/')
+    drive = abs.sub!(/\A([A-Za-z]:)/, '') ? Regexp.last_match(1) : ''
+    encoded = abs.split('/', -1).map do |seg|
+      seg.b.gsub(/[^A-Za-z0-9\-._~]/) { |c| format('%%%02X', c.ord) }
+    end.join('/')
+    encoded = "/#{encoded}" unless encoded.start_with?('/')
+    prefix = drive.empty? ? '' : "/#{drive}"
+    "file://#{prefix}#{encoded}"
   end
 
   def windows?
@@ -136,9 +139,17 @@ module LeeniPlatform
   end
 
   # True if any existing component from `base` down to `rel` is a symbolic link.
+  # Anchors at `/` (or Windows drive root) when `rel` is absolute.
   def symlink_in_path?(rel, base: '.')
-    parts = rel.to_s.split(%r{[/\\]}).reject { |part| part.empty? || part == '.' }
-    current = base.to_s
+    raw = rel.to_s
+    current, rest = if raw.match?(%r{\A([A-Za-z]:)[/\\]})
+                      [Regexp.last_match(1), raw[2..]]
+                    elsif raw.start_with?('/', '\\')
+                      [File::SEPARATOR, raw]
+                    else
+                      [base.to_s, raw]
+                    end
+    parts = rest.split(%r{[/\\]}).reject { |part| part.empty? || part == '.' }
     parts.any? do |part|
       current = current == '.' ? part : File.join(current, part)
       File.symlink?(current)

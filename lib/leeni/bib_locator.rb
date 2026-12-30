@@ -47,7 +47,7 @@ class LaTeXBibLocator
   def collect_bib_files
     files = []
     files.concat(collect_from_blg) if @bfilename
-    files.concat(Dir.glob(File.join(@search_dir, '{,refs/,bib/}*.bib')))
+    files.concat(LaTeXUtils.glob_under(@search_dir, '{,refs/,bib/}*.bib'))
     files.concat(collect_from_bibinputs)
     files.select { |f| File.file?(f) }.uniq
   end

@@ -206,11 +206,11 @@ module LaTeXConfig
   JSONC
 
   def self.ensure_global_config_exists!
-    return if File.exist?(GLOBAL_CONFIG_FILE)
+    return if File.exist?(GLOBAL_CONFIG_FILE) || File.symlink?(GLOBAL_CONFIG_FILE)
 
     FileUtils.mkdir_p(CONFIG_DIR)
     content = File.file?(LEGACY_GLOBAL_CONFIG_FILE) ? File.read(LEGACY_GLOBAL_CONFIG_FILE) : DEFAULT_CONFIG_TEMPLATE
-    File.binwrite(GLOBAL_CONFIG_FILE, content)
+    LeeniPlatform.atomic_write(GLOBAL_CONFIG_FILE, content)
   rescue StandardError
     # Silently ignore if unable to create in restricted environments
   end
@@ -224,12 +224,12 @@ module LaTeXConfig
 
   def self.create_local_template!(dir = '.')
     local_path = File.join(dir, '.l.jsonc')
-    if File.exist?(local_path)
+    if File.exist?(local_path) || File.symlink?(local_path)
       warn " -- Local config already exists: #{local_path}"
       return
     end
 
-    File.binwrite(local_path, DEFAULT_CONFIG_TEMPLATE)
+    LeeniPlatform.atomic_write(local_path, DEFAULT_CONFIG_TEMPLATE)
     puts "Created local configuration file: #{local_path}"
   end
 
@@ -268,6 +268,8 @@ module LaTeXConfig
 
   def self.write_vscode_tasks!(vscode_dir)
     tasks_file = File.join(vscode_dir, 'tasks.json')
+    raise Errno::ELOOP, "Refusing to write VS Code config through symlink: #{tasks_file}" if File.symlink?(tasks_file)
+
     data = File.file?(tasks_file) ? parse_jsonc(File.read(tasks_file)) : {}
     data = {} unless data.is_a?(Hash)
     data['version'] ||= '2.0.0'
@@ -275,7 +277,7 @@ module LaTeXConfig
     tasks = raw_tasks.reject { |t| t.is_a?(Hash) && [VSCODE_TASK_LABEL, 'Build LaTeX (latex_it)'].include?(t['label']) }
     tasks << default_vscode_task
     data['tasks'] = tasks
-    File.binwrite(tasks_file, "#{JSON.pretty_generate(data)}\n")
+    LeeniPlatform.atomic_write(tasks_file, "#{JSON.pretty_generate(data)}\n")
     tasks_file
   end
 
@@ -291,6 +293,8 @@ module LaTeXConfig
 
   def self.write_vscode_settings!(vscode_dir)
     settings_file = File.join(vscode_dir, 'settings.json')
+    raise Errno::ELOOP, "Refusing to write VS Code config through symlink: #{settings_file}" if File.symlink?(settings_file)
+
     data = File.file?(settings_file) ? parse_jsonc(File.read(settings_file)) : {}
     data = {} unless data.is_a?(Hash)
 
@@ -306,7 +310,7 @@ module LaTeXConfig
     data['latex-workshop.latex.autoBuild.cleanAndRetry.enabled'] = false
     data['latex-workshop.view.pdf.viewer'] ||= 'tab'
 
-    File.binwrite(settings_file, "#{JSON.pretty_generate(data)}\n")
+    LeeniPlatform.atomic_write(settings_file, "#{JSON.pretty_generate(data)}\n")
     settings_file
   end
 
@@ -491,8 +495,9 @@ module LaTeXConfig
       end
     else
       json_val = json_scalar(val)
-      update_jsonc_key(content, section, "{ \"#{key}\": #{json_val} }").sub(/"(\{\s*\\"#{Regexp.escape(key)}\\".*\})"/,
-                                                                            "{ \"#{key}\": #{json_val} }")
+      update_jsonc_key(content, section, "{ \"#{key}\": #{json_val} }").sub(/"(\{\s*\\"#{Regexp.escape(key)}\\".*\})"/) do
+        "{ \"#{key}\": #{json_val} }"
+      end
     end
   end
 

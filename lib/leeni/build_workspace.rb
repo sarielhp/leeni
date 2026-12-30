@@ -141,7 +141,7 @@ module LeeniBuildWorkspace
     expanded = File.expand_path(value, dir)
     real_expanded = canonical_path(expanded)
     root = project_root(dir)
-    symlinked = LeeniPlatform.absolute_path?(value) ? File.symlink?(expanded) : LeeniPlatform.symlink_in_path?(value, base: dir)
+    symlinked = LeeniPlatform.symlink_in_path?(LeeniPlatform.absolute_path?(value) ? expanded : value, base: dir)
     if symlinked || ancestor_or_root?(expanded, root) || ancestor_or_root?(real_expanded, root)
       abort 'leeni: build directory cannot be the project directory, a symlink, or an ancestor'
     end

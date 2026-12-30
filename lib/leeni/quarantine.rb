@@ -82,20 +82,35 @@ module LeeniQuarantine
   def copy_tree(src_dir, dest_dir, budget)
     return unless File.directory?(src_dir)
 
+    real_root = File.realpath(src_dir)
     Dir.glob('**/*', base: src_dir).sort.each do |rel|
       src = File.join(src_dir, rel)
-      next unless File.file?(src)
+      next if File.symlink?(src) || !File.file?(src)
       next if SKIPPED_IN_CASE.any? { |ext| rel.end_with?(ext) }
+      next unless inside_real_root?(src, real_root)
 
       copy_within_budget(src, File.join(dest_dir, rel), budget)
     end
   end
 
   def copy_files(base_dir, rels, dest_dir, budget)
+    return unless File.directory?(base_dir)
+
+    real_root = File.realpath(base_dir)
     rels.each do |rel|
       src = File.join(base_dir, rel)
-      copy_within_budget(src, File.join(dest_dir, rel), budget) if File.file?(src)
+      next if File.symlink?(src) || !File.file?(src)
+      next unless inside_real_root?(src, real_root)
+
+      copy_within_budget(src, File.join(dest_dir, rel), budget)
     end
+  end
+
+  def inside_real_root?(path, real_root)
+    real = File.realpath(path)
+    real == real_root || LeeniPlatform.inside?(real, real_root)
+  rescue SystemCallError
+    false
   end
 
   def copy_within_budget(src, dest, budget)

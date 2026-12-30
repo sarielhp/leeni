@@ -265,8 +265,8 @@ class LaTeXBibManager
     return unless previous
 
     backup = "#{root_bbl}.bak"
-    FileUtils.cp(previous, backup, preserve: true) unless options[:no_export]
-    FileUtils.cp(previous, File.join(junk_dir, File.basename(backup)), preserve: true)
+    LeeniPlatform.atomic_copy(previous, backup, preserve_mtime: true) unless options[:no_export] || File.symlink?(backup)
+    LeeniPlatform.atomic_copy(previous, File.join(junk_dir, File.basename(backup)), preserve_mtime: true)
   end
 
   # The old timestamp stays: a restored .bbl must still look older than the .bib
@@ -277,7 +277,7 @@ class LaTeXBibManager
     junk_backup = File.join(junk_dir, "#{bfilename}.bbl.bak")
     root_backup = "#{bfilename}.bbl.bak"
     source = [junk_backup, root_backup, previous].find { |cand| cand && File.file?(cand) }
-    FileUtils.cp(source, junk_bbl, preserve: true) if source && source != junk_bbl
+    LeeniPlatform.atomic_copy(source, junk_bbl, preserve_mtime: true) if source && source != junk_bbl
   end
 
   def discover_bib_files(aux_contents = nil)

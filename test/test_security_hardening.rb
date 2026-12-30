@@ -148,4 +148,78 @@ class TestSecurityHardening < LeeniTestBase
       assert_equal "TOP-SECRET\n", File.read(@secret)
     end
   end
+
+  def test_file_uri_handles_invalid_utf8_query_and_windows_drives
+    bad_utf8 = File.join(@dir, "caf\xe9.tex".b)
+    uri = LeeniPlatform.file_uri(bad_utf8)
+    assert uri.start_with?('file:///')
+    assert_includes uri, '%E9'
+
+    query_uri = LeeniPlatform.file_uri(File.join(@dir, 'a b?c#d.tex'))
+    assert_includes query_uri, 'a%20b%3Fc%23d.tex'
+
+    return unless LeeniPlatform.windows?
+
+    assert LeeniPlatform.file_uri('C:/Users/me/doc.tex').start_with?('file:///C:/')
+  end
+
+  def test_symlink_in_absolute_path_and_workspace_resolve
+    link_dir = File.join(@outside, 'link_to_dir')
+    File.symlink(@dir, link_dir)
+    assert LeeniPlatform.symlink_in_path?(File.join(link_dir, 'sub'))
+    assert_raises(SystemExit) do
+      capture_io { LeeniBuildWorkspace.resolve(@dir, File.join(link_dir, 'sub')) }
+    end
+  end
+
+  def test_backups_configs_and_unsafe_hash_filename
+    Dir.chdir(@dir) do
+      junk = File.join(@dir, 'junk')
+      FileUtils.mkdir_p(junk)
+      prev_bbl = File.join(junk, 'paper.bbl')
+      File.write(prev_bbl, '\\bibitem{a} A')
+      File.symlink(@secret, File.join(@dir, 'paper.bbl.bak'))
+      builder = legacy_builder('paper.tex', {})
+      builder.instance_variable_set(:@junk_dir, junk)
+      bib = LaTeXBibManager.new(builder)
+      bib.send(:preserve_bibliography_backup, prev_bbl, 'paper.bbl')
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+
+      File.symlink(@secret, File.join(@dir, '.l.jsonc'))
+      capture_io { LaTeXConfig.create_local_template!(@dir) }
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+
+      vscode = File.join(@dir, '.vscode')
+      FileUtils.mkdir_p(vscode)
+      File.symlink(@secret, File.join(vscode, 'settings.json'))
+      assert_raises(Errno::ELOOP) { LaTeXConfig.write_vscode_settings!(vscode) }
+      assert_equal "TOP-SECRET\n", File.read(@secret)
+
+      updated = LaTeXConfig.update_nested_jsonc_key("{\n  \"engine\": \"xelatex\"\n}\n", 'zip', 'dir', 'C:\\Users\\me')
+      assert_equal 'C:\\Users\\me', LaTeXConfig.parse_jsonc(updated)['zip']['dir']
+
+      assert_match LatexBuildRuntime::UNSAFE_TEX_FILENAME, 'my_#1.tex'
+    end
+  end
+
+  def test_copy_tree_confined_quarantine_and_snapshot_guards
+    styles = File.join(@dir, 'styles')
+    FileUtils.mkdir_p(styles)
+    File.write(File.join(styles, 'ok.sty'), "% ok\n")
+    File.symlink('..', File.join(styles, 'loop'))
+    dest = File.join(@outside, 'dest')
+    LaTeXPackagingShared.copy_tree_confined(styles, dest, File.realpath(@dir))
+    assert_path_exists File.join(dest, 'ok.sty')
+
+    File.symlink(@secret, File.join(@dir, 'evil.tex'))
+    qdest = File.join(@outside, 'qdest')
+    budget = { left: 1024, skipped: [] }
+    LeeniQuarantine.copy_tree(@dir, qdest, budget)
+    LeeniQuarantine.copy_files(@dir, ['evil.tex'], qdest, budget)
+    refute_path_exists File.join(qdest, 'evil.tex')
+
+    snap = LeeniDiagnosticsSnapshot.path(@dir, 'paper.tex')
+    File.symlink(@secret, snap)
+    assert_nil LeeniDiagnosticsSnapshot.read(@dir, 'paper.tex')
+  end
 end

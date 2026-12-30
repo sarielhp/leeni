@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'set'
 
 module LaTeXPackagingShared
   module_function
@@ -50,9 +51,12 @@ module LaTeXPackagingShared
 
   # Recursively copies `src` to `dest`, verifying every nested entry's realpath
   # stays inside `real_cwd` so symlinks inside a bundled directory cannot leak
-  # host files into a zip archive.
-  def copy_tree_confined(src, dest, real_cwd)
+  # host files into a zip archive, and guarding against symlink loops.
+  def copy_tree_confined(src, dest, real_cwd, visited = Set.new)
     return FileUtils.cp(src, dest) unless File.directory?(src)
+
+    real_src = realpath_or(src, nil)
+    return unless real_src && visited.add?(real_src)
 
     FileUtils.mkdir_p(dest)
     Dir.children(src).sort.each do |entry|
@@ -60,8 +64,10 @@ module LaTeXPackagingShared
       real_child = realpath_or(child, nil)
       next unless real_child && (real_child == real_cwd || LeeniPlatform.inside?(real_child, real_cwd))
 
-      copy_tree_confined(child, File.join(dest, entry), real_cwd)
+      copy_tree_confined(child, File.join(dest, entry), real_cwd, visited)
     end
+  ensure
+    visited.delete(real_src) if real_src
   end
 
   # The bibliography pass copies styles/ into the build directory, and TeX

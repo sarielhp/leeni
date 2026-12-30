@@ -1,0 +1,50 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative 'test_env'
+require 'minitest/autorun'
+require 'open3'
+require 'rbconfig'
+
+# Enforces that lib/leeni/tex_lex.rb stays a zero-dependency, bottom-layer
+# module that loads and runs standalone without any other internal leeni code.
+class TestTexLex < Minitest::Test
+  REPO_ROOT = File.expand_path('..', __dir__)
+  TEX_LEX_PATH = File.join(REPO_ROOT, 'lib', 'leeni', 'tex_lex.rb')
+  LIB_DIR = File.join(REPO_ROOT, 'lib', 'leeni')
+
+  def test_tex_lex_has_no_requires
+    source = File.read(TEX_LEX_PATH)
+    code_lines = source.lines.reject { |line| line.lstrip.start_with?('#') }
+    refute code_lines.any? { |line| line.match?(/\brequire(?:_relative)?\b/) },
+           'lib/leeni/tex_lex.rb must not require any internal or external file'
+  end
+
+  def test_tex_lex_loads_and_runs_standalone_in_fresh_process
+    script = <<~'RUBY'
+      tex_lex = ARGV.fetch(0)
+      lib_dir = ARGV.fetch(1)
+      require tex_lex
+      loaded = $LOADED_FEATURES.select { |f| f.start_with?(lib_dir + File::SEPARATOR) }
+      raise "unexpected internal loads: #{loaded.inspect}" unless loaded == [tex_lex]
+      raise 'bad parity' unless LeeniTexLex.unescaped_char_indices('\\\\&a\&b&', '&') == [2, 7]
+      raise 'bad comment' unless LeeniTexLex.latex_comment_start('a\%b\\\\%c') == 6
+      raise 'bad strip keep' unless LeeniTexLex.strip_latex_comments("% c\nx\n", keep_comment_only_lines: true) == "\nx\n"
+      raise 'bad strip drop' unless LeeniTexLex.strip_latex_comments("% c\nx\n", keep_comment_only_lines: false) == "x\n"
+      print 'OK'
+    RUBY
+
+    out, err, status = Open3.capture3(RbConfig.ruby, '-e', script, TEX_LEX_PATH, LIB_DIR)
+    assert status.success?, "standalone tex_lex failed: #{err}"
+    assert_equal 'OK', out
+  end
+
+  def test_scrub_utf8_and_required_keyword
+    require TEX_LEX_PATH
+    valid = 'ok'
+    assert_same valid, LeeniTexLex.scrub_utf8(valid)
+    bad = "a\xFFb".dup.force_encoding(Encoding::UTF_8)
+    assert LeeniTexLex.scrub_utf8(bad).valid_encoding?
+    assert_raises(ArgumentError) { LeeniTexLex.strip_latex_comments('x % y') }
+  end
+end

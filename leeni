@@ -28,6 +28,7 @@ require 'tmpdir'
 require 'uri'
 
 require_relative 'lib/leeni/version'
+require_relative 'lib/leeni/tex_lex'
 require_relative 'lib/leeni/color'
 require_relative 'lib/leeni/compatibility'
 require_relative 'lib/leeni/option_specs'

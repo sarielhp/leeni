@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require 'set'
+require_relative 'tex_lex'
 
 module LaTeXFlattener
   LITERAL_ENV_OPEN = /\\begin\{(?<env>verbatim\*?|Verbatim|BVerbatim|LVerbatim|lstlisting|minted|comment)\}/
@@ -26,7 +27,7 @@ module LaTeXFlattener
 
     while (m = LITERAL_TOKEN.match(content, pos))
       start = m.begin(0)
-      if preceding_backslash_count(content, start).odd?
+      if LeeniTexLex.preceding_backslash_count(content, start).odd?
         pos = start + 1
         next
       end
@@ -218,11 +219,11 @@ module LaTeXFlattener
     while (m = COMMENT_OR_CONDITIONAL.match(chunk, pos))
       idx = m.begin(0)
       output << chunk[pos...idx]
-      if m[0] == '%' && preceding_backslash_count(chunk, idx).even?
+      if m[0] == '%' && LeeniTexLex.preceding_backslash_count(chunk, idx).even?
         eol = chunk.index("\n", idx) || chunk.length
         output << chunk[idx...eol]
         pos = eol
-      elsif m[0] == CONDITIONAL_MACRO && preceding_backslash_count(chunk, idx).even?
+      elsif m[0] == CONDITIONAL_MACRO && LeeniTexLex.preceding_backslash_count(chunk, idx).even?
         stop = host_conditional_end(chunk, idx, re, matches)
         pos = stop || emit_literal_macro(output, CONDITIONAL_MACRO, idx)
       else
@@ -290,7 +291,7 @@ module LaTeXFlattener
   def self.skip_blanks_and_comments(text, index)
     loop do
       index = skip_blanks(text, index)
-      break unless text[index] == '%' && preceding_backslash_count(text, index).even?
+      break unless text[index] == '%' && LeeniTexLex.preceding_backslash_count(text, index).even?
 
       index = text.index("\n", index) || text.length
     end
@@ -372,7 +373,7 @@ module LaTeXFlattener
       cidx = inline_comment_index(line)
       code = cidx ? line[0...cidx] : line
       pos = code.index('\begin{document}')
-      return offset + pos if pos && preceding_backslash_count(code, pos).even?
+      return offset + pos if pos && LeeniTexLex.preceding_backslash_count(code, pos).even?
 
       offset += line.length
     end
@@ -386,11 +387,11 @@ module LaTeXFlattener
     while (match = COMMENT_OR_BIB.match(chunk, pos))
       idx = m_start = match.begin(0)
       out << chunk[pos...idx]
-      if match[0] == '%' && preceding_backslash_count(chunk, idx).even?
+      if match[0] == '%' && LeeniTexLex.preceding_backslash_count(chunk, idx).even?
         eol = chunk.index("\n", idx) || chunk.length
         out << chunk[idx...eol]
         pos = eol
-      elsif match[1] && preceding_backslash_count(chunk, m_start).even? && !definition_target?(chunk, m_start)
+      elsif match[1] && LeeniTexLex.preceding_backslash_count(chunk, m_start).even? && !definition_target?(chunk, m_start)
         finish, arg = bib_call_extent(chunk, match.end(0), braced: match[1] != 'printbibliography')
         replacement = bib_call_replacement(match[1], arg, biblatex: biblatex, preamble: preamble)
         out << (replacement || chunk[m_start...finish])
@@ -471,19 +472,9 @@ module LaTeXFlattener
     output
   end
 
-  def self.preceding_backslash_count(line, idx)
-    count = 0
-    k = idx - 1
-    while k >= 0 && line[k] == '\\'
-      count += 1
-      k -= 1
-    end
-    count
-  end
-
   URL_MACROS = %w[\\url{ \\nolinkurl{ \\path{ \\href{].freeze
 
-  def self.matching_url_macro(line, idx, bs_count = preceding_backslash_count(line, idx))
+  def self.matching_url_macro(line, idx, bs_count = LeeniTexLex.preceding_backslash_count(line, idx))
     return nil unless bs_count.even?
 
     URL_MACROS.find { |m| line[idx, m.length] == m }

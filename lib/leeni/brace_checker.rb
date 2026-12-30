@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require_relative 'diagnostic_record'
+require_relative 'tex_lex'
 
 class LaTeXBraceChecker
   VERBATIM_ENVS = %w[
@@ -127,16 +128,6 @@ class LaTeXBraceChecker
     ["#{raw_line[start, last_bs - start]}#{' ' * m[0].length}", (last_bs - start) + m[0].length]
   end
 
-  def self.even_backslashes_before?(line, pos)
-    count = 0
-    idx = pos - 1
-    while idx >= 0 && line[idx] == '\\'
-      count += 1
-      idx -= 1
-    end
-    count.even?
-  end
-
   def self.check_invisible_characters(path)
     return [] unless File.file?(path)
 
@@ -191,7 +182,7 @@ class LaTeXBraceChecker
 
       line.scan(EMPTY_CITATION_PATTERN) do
         match = Regexp.last_match
-        next unless even_backslashes_before?(line, match.begin(0))
+        next unless LeeniTexLex.preceding_backslash_count(line, match.begin(0)).even?
 
         alerts << empty_citation_alert(path, line_no, match[1], match[2])
       end
@@ -260,7 +251,7 @@ class LaTeXBraceChecker
   def self.scan_line_for_labels(line, line_no, path, float_stack, alerts)
     line.scan(LABEL_TOKEN_PATTERN) do
       match = Regexp.last_match
-      next unless even_backslashes_before?(line, match.begin(0))
+      next unless LeeniTexLex.preceding_backslash_count(line, match.begin(0)).even?
 
       handle_label_token(match, line_no, path, float_stack, alerts)
     end

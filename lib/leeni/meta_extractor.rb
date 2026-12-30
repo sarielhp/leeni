@@ -9,6 +9,7 @@
 
 require 'open3'
 require_relative 'platform'
+require_relative 'tex_lex'
 
 module LaTeXMetaExtractor
   ARXIV_ABSTRACT_SYMBOLS = {
@@ -81,21 +82,6 @@ module LaTeXMetaExtractor
     }
   end
 
-  def self.preceding_backslash_count(text, idx)
-    count = 0
-    k = idx - 1
-    while k >= 0 && text[k] == '\\'
-      count += 1
-      k -= 1
-    end
-    count
-  end
-
-  def self.sanitize_utf8(text)
-    str = text.to_s
-    str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
-  end
-
   # Maps each unescaped '{' offset to the index of its matching '}'.
   def self.build_brace_matches(text)
     matches = {}
@@ -142,7 +128,7 @@ module LaTeXMetaExtractor
   end
 
   def self.find_macro_content(text, macro_name)
-    text = sanitize_utf8(text)
+    text = LeeniTexLex.scrub_utf8(text)
     pattern = /\\#{Regexp.escape(macro_name)}(?:\[[^\]]*\])?\s*\{/
     idx = text.index(pattern)
     return nil unless idx
@@ -275,7 +261,7 @@ module LaTeXMetaExtractor
   end
 
   def self.extract_title(content)
-    raw = find_macro_content(strip_tex_comments(sanitize_utf8(content)), 'title')
+    raw = find_macro_content(strip_tex_comments(LeeniTexLex.scrub_utf8(content)), 'title')
     return 'Untitled' if raw.nil? || raw.strip.empty?
 
     clean = clean_latex_formatting(raw)
@@ -311,7 +297,7 @@ module LaTeXMetaExtractor
   # \newcommand{\DrorThanks}[1]{\thanks{Google; #1}}: name => [argc, has_opt].
   def self.author_note_wrappers(definitions)
     notes = /\\(?:#{AUTHOR_NOTE_MACROS.join('|')})(?![A-Za-z])/
-    source = strip_tex_comments(sanitize_utf8(definitions))
+    source = strip_tex_comments(LeeniTexLex.scrub_utf8(definitions))
     matches = build_brace_matches(source)
     wrappers = {}
     source.scan(MACRO_DEFINITION) do
@@ -357,7 +343,7 @@ module LaTeXMetaExtractor
   end
 
   def self.extract_author_blocks(content)
-    content = strip_tex_comments(sanitize_utf8(content))
+    content = strip_tex_comments(LeeniTexLex.scrub_utf8(content))
     matches = build_brace_matches(content)
     raw_blocks = []
     content.scan(/\\author(?:\[[^\]]*\])?\s*\{/) do
@@ -413,7 +399,7 @@ module LaTeXMetaExtractor
     raw = abstract_source(content)
     return '' if raw.nil?
 
-    raw = strip_latex_comments(raw)
+    raw = LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false)
     raw.gsub!(/\\begin\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\end\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\item\s*/, '- ')
@@ -432,7 +418,7 @@ module LaTeXMetaExtractor
     raw = abstract_source(content)
     return '' if raw.nil?
 
-    raw = strip_latex_comments(raw)
+    raw = LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false)
     raw.gsub!(/\\begin\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\end\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\item\s*/, '- ')
@@ -450,7 +436,7 @@ module LaTeXMetaExtractor
   end
 
   def self.abstract_source(content)
-    content = strip_latex_comments(sanitize_utf8(content))
+    content = LeeniTexLex.strip_latex_comments(LeeniTexLex.scrub_utf8(content), keep_comment_only_lines: false)
     if content =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
       Regexp.last_match(1)
     elsif (idx = content.index(/\\abstract\s*\{/))
@@ -483,20 +469,6 @@ module LaTeXMetaExtractor
     end
     result = result.gsub(/[\u0300-\u036f]/, '')
     result.encode(Encoding::US_ASCII, invalid: :replace, undef: :replace, replace: '')
-  end
-
-  def self.strip_latex_comments(text)
-    text.gsub(/\r\n?/, "\n").lines.map do |line|
-      comment_at = LaTeXUtils.latex_comment_start(line)
-      next line unless comment_at
-
-      prefix = line[0...comment_at]
-      if prefix.strip.empty?
-        ''
-      else
-        prefix + (line.end_with?("\n") ? "\n" : '')
-      end
-    end.join
   end
 
   def self.extract_page_count(pdf_path, log_path)

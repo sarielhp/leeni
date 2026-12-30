@@ -13,6 +13,7 @@ require 'io/console'
 require 'pathname'
 require_relative 'build_workspace'
 require_relative 'platform'
+require_relative 'tex_lex'
 require_relative 'project_record'
 require_relative 'tex_trees'
 require_relative 'log_promoter'
@@ -161,53 +162,30 @@ module LaTeXUtils
   end
 
   def self.strip_latex_comments(content)
-    return '' if content.nil? || content.empty?
-    return content.dup unless content.match?(/[%\r]/)
-
-    content.gsub(/\r\n?/, "\n").lines.map do |line|
-      comment_at = latex_comment_start(line)
-      if comment_at
-        line[0...comment_at] + (line.end_with?("\n") ? "\n" : '')
-      else
-        line
-      end
-    end.join
+    LeeniTexLex.strip_latex_comments(content, keep_comment_only_lines: true)
   end
 
-  # The first % after an even number of backslashes.
   def self.latex_comment_start(line)
-    unescaped_char_index(line, '%')
+    LeeniTexLex.latex_comment_start(line)
   end
 
   def self.preceding_backslash_count(line, idx)
-    cursor = idx
-    cursor -= 1 while cursor.positive? && line[cursor - 1] == '\\'
-    idx - cursor
+    LeeniTexLex.preceding_backslash_count(line, idx)
   end
 
   def self.unescaped_char_index(line, char)
-    index = -1
-    while (index = line.index(char, index + 1))
-      return index if preceding_backslash_count(line, index).even?
-    end
-    nil
+    LeeniTexLex.unescaped_char_index(line, char)
   end
 
   def self.unescaped_char_indices(line, char)
-    indices = []
-    index = -1
-    while (index = line.index(char, index + 1))
-      indices << index if preceding_backslash_count(line, index).even?
-    end
-    indices
+    LeeniTexLex.unescaped_char_indices(line, char)
   end
 
   AUX_BIBDATA = /\\bibdata\{([^}]+)\}/
   AUX_BIBSTYLE = /\\bibstyle\{([^}]+)\}/
 
   def self.scrub_utf8(text)
-    str = text.to_s
-    str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
+    LeeniTexLex.scrub_utf8(text)
   end
 
   def self.compatible_engine(engine, path)

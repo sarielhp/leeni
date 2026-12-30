@@ -13,9 +13,19 @@
 require 'fileutils'
 require 'open3'
 require 'securerandom'
+require 'uri'
 
 module LeeniPlatform
+  # Built from the class: the ready-made URI::RFC2396_PARSER constant is
+  # missing from older uri libraries (Ruby 3.2 ships 0.12.2).
+  URI_PARSER = ::URI::RFC2396_Parser.new
+
   module_function
+
+  # file:// URI of `path`, made absolute and percent-escaped.
+  def file_uri(path)
+    "file://#{URI_PARSER.escape(File.expand_path(path.to_s))}"
+  end
 
   def windows?
     Gem.win_platform?

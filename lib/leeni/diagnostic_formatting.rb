@@ -42,8 +42,7 @@ module LaTeXDiagnostics
       real_file = LaTeXErrorCatalog.find_source_file(file) || file
       return safe_display unless File.exist?(real_file)
 
-      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
-      uri = "file://#{abs_path}##{target_line}"
+      uri = "#{LeeniPlatform.file_uri(real_file)}##{target_line}"
       styled = safe_display
       if @options[:color] != false
         styled = Rainbow(styled).send(color).bright.to_s if color && defined?(Rainbow)
@@ -444,7 +443,7 @@ module LaTeXDiagnostics
       nil
     end
 
-    def format_snippet_line_gutter(cur_line, g_len, is_target, color_enabled, links_active, abs_path)
+    def format_snippet_line_gutter(cur_line, g_len, is_target, color_enabled, links_active, uri)
       marker = if is_target
                  color_enabled ? Rainbow('>').red.bright.to_s : '>'
                else
@@ -453,7 +452,7 @@ module LaTeXDiagnostics
       num_str = cur_line.to_s.rjust(g_len)
       link_num = if color_enabled
                    styled = is_target ? Rainbow(num_str).red.bright.to_s : Rainbow(num_str).cyan.to_s
-                   links_active ? "\e]8;;file://#{abs_path}##{cur_line}\e\\#{styled}\e]8;;\e\\" : styled
+                   links_active ? "\e]8;;#{uri}##{cur_line}\e\\#{styled}\e]8;;\e\\" : styled
                  else
                    num_str
                  end
@@ -476,7 +475,7 @@ module LaTeXDiagnostics
 
     def build_snippet_lines(code_lines, start_line, target_line, target_end, end_line, real_file:, color_enabled:, col_pos:, token_len:,
                             catalog:, root_col:)
-      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(real_file.to_s))
+      uri = LeeniPlatform.file_uri(real_file)
       g_len = [end_line.to_s.length, 3].max
       links_active = color_enabled && link_enabled?
       lines = []
@@ -484,7 +483,7 @@ module LaTeXDiagnostics
       code_lines.each_with_index do |cline, idx|
         cur_line = start_line + idx
         is_target = cur_line.between?(target_line, target_end)
-        gutter = format_snippet_line_gutter(cur_line, g_len, is_target, color_enabled, links_active, abs_path)
+        gutter = format_snippet_line_gutter(cur_line, g_len, is_target, color_enabled, links_active, uri)
         lines << "#{gutter} #{cline.chomp}"
         append_snippet_pointer_or_hint(lines, g_len, col_pos, token_len, catalog, root_col) if cur_line == target_line
       end

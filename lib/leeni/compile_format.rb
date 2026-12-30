@@ -7,7 +7,6 @@
 # (Emacs compilation-mode, Vim/Neovim, VS Code, CI log matchers).
 # ==============================================================================
 
-require 'uri'
 require_relative 'utils'
 
 module LaTeXCompileFormat
@@ -34,8 +33,7 @@ module LaTeXCompileFormat
 
     if link
       loc_text = color ? Rainbow(raw_loc).cyan.bold.to_s : raw_loc
-      abs_path = ::URI::RFC2396_PARSER.escape(File.expand_path(file.to_s))
-      uri = "file://#{abs_path}##{loc_str}"
+      uri = "#{LeeniPlatform.file_uri(file)}##{loc_str}"
       "\e]8;;#{uri}\e\\#{loc_text}\e]8;;\e\\"
     elsif color
       file_str = Rainbow(safe_file).bold.to_s

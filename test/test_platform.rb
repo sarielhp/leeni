@@ -31,6 +31,19 @@ class TestPlatform < Minitest::Test
     end
   end
 
+  def test_file_uri_is_absolute_and_escaped
+    skip 'POSIX paths' if Gem.win_platform?
+    assert_equal 'file:///a%20b/%C3%A9%25.tex', LeeniPlatform.file_uri('/a b/é%.tex')
+    assert_equal LeeniPlatform.file_uri(File.expand_path('x.tex')), LeeniPlatform.file_uri('x.tex')
+  end
+
+  # URI::RFC2396_PARSER exists only in newer uri libraries: with Ruby 3.2 it
+  # crashed every report that had terminal links.
+  def test_sources_avoid_the_newer_uri_parser_constant
+    sources = Dir[File.expand_path('../lib/leeni/*.rb', __dir__)] << File.expand_path('../leeni', __dir__)
+    assert_empty(sources.select { |f| File.read(f).match?(/URI::RFC2396_PARSER\.|= *:*URI::RFC2396_PARSER/) })
+  end
+
   def test_path_key_folds_case_on_windows_only
     assert_equal 'C:/Users/x', LeeniPlatform.path_key('C:/Users/x') unless Gem.win_platform?
     as_windows { assert_equal LeeniPlatform.path_key('c:/Users/x'), LeeniPlatform.path_key('C:/USERS/x') }

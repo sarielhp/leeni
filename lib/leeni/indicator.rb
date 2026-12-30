@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'color'
+
 class LaTeXIndicator
   @mutex = Mutex.new
   @cv = ConditionVariable.new

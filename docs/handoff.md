@@ -1,6 +1,6 @@
 # Handoff: Diagnostic Oracles and Real-World Corpora
 
-Last updated 2026-11-20. Read this before resuming work on leeni's diagnostics
+Last updated 2026-12-30. Read this before resuming work on leeni's diagnostics
 or its test corpora.
 
 ## Goal
@@ -13,13 +13,30 @@ judged against TeX.
 
 ## State
 
-- Released: 1.0.102, which includes all the TeX.SE work through batch 10
-  (branch `texse-tool` merged into master). Installed locally.
-- STOPPED on 2026-11-20 after batch 21 by the stopping rule below: batches 20
-  and 21 gave no recurring mechanism. Batches 11-19 are fixed (after 1.0.102,
-  local commits, not released; error corpus cases 81-89). Unbatched failing
-  documents remain (fetched for batch 21); resume only to recheck after a
-  TeX Live update or for a new class of fault.
+- Released: **1.1.5** (2026-12-30), pushed and installed locally at
+  `/home/sariel/bin/leeni`. Full gate passed (3,618 methods compliant, 231
+  files RuboCop clean, 100/100 test files).
+- 2026-12-30 (1.1.4–1.1.5): completed three read-only DeepSeek adversarial
+  fuzzing waves (parsers, config/error_limit, flattener, meta_extractor,
+  document_sources, bbl_provenance, diagnostic_alerts, diagnostic_bib_messages,
+  bibkit, brace_checker, jsonc_editor, log_files/parsing) and Tier 1 complexity
+  cleanups (dead JSONC/lock-path helpers removed, shared `AUX_BIBDATA`/
+  `AUX_BIBSTYLE`/`scrub_utf8`/backslash-parity helpers in `utils.rb`,
+  `archive_candidate_path` and `recorded_bcf_datasources` consolidated in
+  `packaging_shared.rb`, `LeeniPlatform.inside?` in `bib_checks.rb`, explicit
+  `require_relative 'color'` in `indicator.rb`).
+- 2026-12-30 corpus re-check on **1.1.5** vs. 1.1.3 baselines — **zero
+  regressions**:
+  - `compare_corpus` (`own_sample`, 40 papers): `stricter=7`,
+    `no_reference_pdf=3`, 0 missed errors, `text=1.0` on clean builds (no change).
+  - `fault_corpus -p 2` (`texfix`, 24 tasks): 0 flags, 0 worse than TeX (0 → 0).
+  - `texse_corpus run` (`batch-21`, 100 docs): `differs=16` (16 → 16,
+    `gained=[]`, `lost=[]`).
+- Previous TeX.SE milestone: released in 1.0.102 through batch 10 (branch
+  `texse-tool` merged into master); STOPPED on 2026-11-20 after batch 21 by the
+  stopping rule below (batches 20 and 21 gave no recurring mechanism). Unbatched
+  failing documents remain; resume only to recheck after a TeX Live update or
+  for a new class of fault.
 - Stopping rule agreed on 2026-11-20 (long tail reached: a fix round now
   changes under 1% of the corpus, but each fix adds code, and three caused
   regressions that only the full run caught): from batch 18, fix only

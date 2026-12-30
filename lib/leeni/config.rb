@@ -623,15 +623,6 @@ module LaTeXConfig
     out.join
   end
 
-  def self.last_jsonc_code_index(content)
-    state = { in_string: false, escaped: false, pending_comma: nil, last_code_end: nil }
-    out = []
-    i = 0
-    len = content.length
-    i = scan_jsonc_char(content, i, len, out, state) while i < len
-    state[:last_code_end]
-  end
-
   def self.scan_jsonc_char(content, i, len, out, state)
     c = content[i]
     if state[:in_string]

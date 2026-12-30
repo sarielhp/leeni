@@ -8,23 +8,16 @@ require_relative 'leeni_test_support'
 # atomic copies, bibliography discovery, pass capture and trace, the progress
 # indicator, .bbl synchronisation and interrupt handling.
 class TestLeeniBuildRuntime < LeeniTestBase
-  def test_path_hash_and_project_tmp_file
+  def test_lock_path_is_stable_per_project_dir
     Dir.mktmpdir do |dir1|
       Dir.mktmpdir do |dir2|
-        b1 = legacy_builder(File.join(dir1, 'main.tex'), {})
-        b2 = legacy_builder(File.join(dir2, 'main.tex'), {})
-
-        refute_equal b1.send(:path_hash), b2.send(:path_hash)
-
-        lock1 = b1.send(:project_tmp_file, 'build.lock')
-        lock2 = b2.send(:project_tmp_file, 'build.lock')
+        lock1 = LeeniBuildWorkspace.lock_path(dir1)
+        lock2 = LeeniBuildWorkspace.lock_path(dir2)
 
         refute_equal lock1, lock2
         assert_equal File.join(Dir.tmpdir, LeeniTmp.user_name, 'leeni', 'locks'), File.dirname(lock1)
         assert_includes lock1, '_build.lock'
-
-        b1_other = legacy_builder(File.join(dir1, 'other.tex'), {})
-        assert_equal lock1, b1_other.send(:project_tmp_file, 'build.lock')
+        assert_equal lock1, LeeniBuildWorkspace.lock_path(dir1)
       end
     end
   end
@@ -37,7 +30,7 @@ class TestLeeniBuildRuntime < LeeniTestBase
       builder.send(:with_lock) do
         executed = true
         # While locked, another process or thread attempting non-blocking lock should fail
-        lock_file = builder.send(:project_tmp_file, 'build.lock')
+        lock_file = LeeniBuildWorkspace.lock_path(dir)
         assert File.exist?(lock_file)
 
         File.open(lock_file, File::RDWR) do |f2|

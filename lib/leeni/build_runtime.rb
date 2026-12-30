@@ -52,30 +52,6 @@ module LatexBuildRuntime
 
   private
 
-  def canonical_build_dir
-    target_dir = @bdir ? File.expand_path(@bdir) : Dir.pwd
-    File.realpath(target_dir)
-  rescue StandardError
-    target_dir
-  end
-
-  def path_hash
-    @path_hash ||= Digest::SHA256.hexdigest(canonical_build_dir)[0..15]
-  end
-
-  # The lock directory name is predictable; LeeniTmp refuses a directory
-  # another user could control, otherwise a malicious lock-file symlink could
-  # redirect the truncating open performed by with_lock.
-  def project_tmp_dir
-    @project_tmp_dir ||= LeeniTmp.dir('locks')
-  end
-
-  def project_tmp_file(suffix)
-    return File.join(project_tmp_dir, "#{path_hash}_#{suffix}") if suffix == 'build.lock'
-
-    File.join(project_tmp_dir, "#{path_hash}_#{@bfilename}_#{suffix}")
-  end
-
   def with_lock(&)
     return yield unless @options[:lock]
 

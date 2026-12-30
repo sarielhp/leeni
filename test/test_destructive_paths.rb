@@ -273,13 +273,13 @@ class TestDestructivePaths < Minitest::Test
       FileUtils.mkdir_p(open_dir)
       File.chmod(0o777, open_dir)
       with_tmpdir_env(dir) do
-        LatexBuilder.new('paper.tex', build_options).send(:project_tmp_dir)
+        LeeniTmp.dir('locks')
         assert_equal 0o700, File.stat(open_dir).mode & 0o777, 'an open lock directory stayed open'
 
         FileUtils.rm_rf(open_dir)
         File.symlink(dir, open_dir)
         assert_raises(SystemExit, 'a symlinked lock directory was accepted') do
-          capture_io { LatexBuilder.new('paper.tex', build_options).send(:project_tmp_dir) }
+          capture_io { LeeniTmp.dir('locks') }
         end
       end
     end
@@ -295,11 +295,10 @@ class TestDestructivePaths < Minitest::Test
 
   def test_private_lock_directory_is_accepted
     Dir.mktmpdir('leeni_tmpdir_ok_test') do |dir|
-      builder = LatexBuilder.new('paper.tex', build_options)
       original = ENV.fetch('TMPDIR', nil)
       begin
         ENV['TMPDIR'] = dir
-        path = builder.send(:project_tmp_dir)
+        path = LeeniTmp.dir('locks')
         assert File.directory?(path)
         assert_equal 0o700, File.stat(path).mode & 0o777 unless Gem.win_platform?
       ensure

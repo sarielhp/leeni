@@ -526,4 +526,39 @@ class TestLogRecognisers < Minitest::Test
       refute_includes LaTeXUtils.filter_subcommand_noise(content), '[leeni]'
     end
   end
+
+  def test_diagnostic_log_parsing_fuzz2_regressions
+    # 1. Warning prose ':12:' must not invent a line number; 'on input line N' wins
+    w_prose = builder.send(:extract_warnings, "Package foo Warning: ratio 3:12:4 is bad.\n")
+    assert_equal 0, w_prose.first[:line]
+    w_input = builder.send(:extract_warnings, "Package foo Warning: line 5 is bad on input line 9.\n")
+    assert_equal 9, w_input.first[:line]
+
+    # 2. Multi-line package warning continuation containing ':12:' is not truncated
+    w_cont = builder.send(:extract_warnings, "Package foo Warning: see\n(foo) url:12: info\n(foo) on input line 7.\n")
+    assert_equal 7, w_cont.first[:line]
+    assert_includes w_cont.first[:text], 'url:12: info'
+
+    # 3. parse_errors skips (pkg) continuation lines when tracking file stack
+    log_cont = "(./sub.tex\nPackage foo Warning: see\n(foo) continuation with ) odd\n! Undefined control sequence.\nl.5 \\foo\n)\n"
+    assert_equal './sub.tex', builder.send(:parse_errors, log_cont).first[:file]
+
+    # 4. collect_error_block stops at quoted file-open line ("my file.tex"
+    log_quoted = "! Undefined control sequence.\n(\"my file.tex\"\n! Undefined control sequence.\nl.5 \\foo\n)\n"
+    errs_q = builder.send(:parse_errors, log_quoted)
+    assert_equal 2, errs_q.size
+    assert_equal 'my file.tex', errs_q.last[:file]
+
+    # 5. Wrapped 79-char Overfull/Underfull header recovers line span
+    wrapped = "Overfull \\vbox (12.34567pt too high) has occurred while \\output is active at li\nnes 12345--123456\n"
+    box = builder.send(:extract_warnings, wrapped).first
+    assert_equal 12_345, box[:line]
+    assert_equal 123_456, box[:line_end]
+
+    # 6. LUA_ERROR_AFTER_TEXT does not split warnings; quoted Lua frame folds
+    w_lua = "Package foo Warning: bad [\\directlua]:1: token on input line 7.\n"
+    assert_empty builder.send(:parse_errors, w_lua)
+    lua_log = "[\\directlua]:1: error message\nstack traceback:\n[string \"my chunk\"]:1: in main chunk\n"
+    assert_equal 1, builder.send(:parse_errors, lua_log).size
+  end
 end

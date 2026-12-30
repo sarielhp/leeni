@@ -7,52 +7,17 @@
 # Part of LaTeXDiagnostics (lib/leeni/diagnostics.rb), which includes it.
 # ==============================================================================
 
+require_relative 'diagnostic_log_files'
+
 module LaTeXDiagnostics
   # Reading the engine log: file tracking, warning and error extraction, bibliography companions.
   module LogParsing
+    include LogFiles
+
     # Where TeX says a box problem happened; the message keeps only the problem.
     BOX_LOCATION_SUFFIX = /\s*(?:detected at line \d+|in paragraph at lines \d+(?:--\d+)?|in alignment at lines \d+(?:--\d+)?)\.?/
     UNDEFINED_REFERENCE_WARNING =
       /LaTeX Warning: (?:Hyper reference|Reference)\s+[`'"](.+?)[`'"](?:\s+on page (\d+))?\s+undefined(?:\s+on input line \d+)?\.?/i
-
-    def track_log_file(line, file_stack)
-      return if skip_log_file_tracking?(line)
-
-      pos = -1
-      while (pos = line.index(/[()]/, pos + 1))
-        if line[pos] == ')'
-          file_stack.pop if file_stack.size > 1
-        elsif (m = line[pos..].match(LOG_FILE_PATTERN))
-          file_stack.push(m[1] || m[2])
-          pos += m[0].length - 1
-        else
-          file_stack.push(nil)
-        end
-      end
-    end
-
-    def skip_log_file_tracking?(line)
-      line =~ WARNING_LINE_PATTERN ||
-        line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ ||
-        line =~ /^Missing character:/ || line =~ /^(?:LIT_LBL|BIB_ENTRY|LEENI_FLOAT_IN_BOX):/ ||
-        line =~ /^l\.\d+\b/ || line =~ /^<(?:argument|inserted text|to be read again|recently read|read \d+)>/ ||
-        line.match?(%r{^\s*(?:\[\])?\\[A-Z][A-Z0-9]*/\S+\s})
-    end
-
-    def current_log_file(file_stack)
-      file_stack.reverse_each.find { |f| !f.nil? } || @filename
-    end
-
-    def diagnostic_boundary_line?(line)
-      return true if line.strip.empty? || line =~ /^(?:BIB_ENTRY|LIT_LBL|LEENI_FLOAT_IN_BOX):/ ||
-                     line =~ WARNING_LINE_PATTERN ||
-                     line =~ /^(?:Overfull|Underfull)/ || line =~ /^\[\d+\]/ ||
-                     line =~ /^!\s+/ || line =~ /^.+:\d+:/ ||
-                     line =~ /^Runaway argument\?/ || line =~ /^\s*\)/ ||
-                     line =~ %r{^\s*\((?:\.[\\/]|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
-
-      false
-    end
 
     def clean_box_diagnostic(box_line, prefix_type = :warning)
       prefix = case prefix_type
@@ -204,7 +169,7 @@ module LaTeXDiagnostics
         file_name = Regexp.last_match(1)
         line_no = Regexp.last_match(2).to_i
         line_str = Regexp.last_match(2)
-      elsif clean =~ /(?:at|on|in)?\s*(?:input\s+)?lines?\s*(\d+)/i || clean =~ /:(\d+):/
+      elsif clean =~ /\bon\s+input\s+lines?\s*(\d+)/i || clean =~ /(?:at|on|in)?\s*(?:input\s+)?lines?\s*(\d+)/i
         line_no = Regexp.last_match(1).to_i
         line_str = Regexp.last_match(1)
       end
@@ -234,6 +199,14 @@ module LaTeXDiagnostics
       LaTeXBibLocator.locate(bib_key, nil, @bfilename, Dir.pwd, junk_dir: diagnostics_junk_dir)
     end
 
+    def resolve_box_line_span(box_line, extra_lines)
+      line_no, line_str, line_end = parse_box_line_span(box_line)
+      wrapped_cont = line_end.nil? && extra_lines.first&.match?(/\A(?:\d|--|nes?\b|es?\b|s?\b)/i)
+      return [line_no, line_str, line_end] unless line_no.zero? || wrapped_cont
+
+      parse_box_line_span("#{box_line}#{extra_lines.join}")
+    end
+
     def parse_box_warning(lines, i, file_stack, verbose, bib_key: nil)
       l = lines[i]
       start_idx = i
@@ -247,7 +220,7 @@ module LaTeXDiagnostics
         i += 1
       end
 
-      line_no, line_str, line_end = parse_box_line_span(box_line)
+      line_no, line_str, line_end = resolve_box_line_span(box_line, extra_lines)
       file_name = current_log_file(file_stack)
       severity = extract_box_severity(box_line)
       if (loc = locate_bib_box(bib_key))
@@ -351,7 +324,7 @@ module LaTeXDiagnostics
     # LuaTeX prints a Lua error right after the files it opened on that line
     # ("(./main.aux)[\directlua]:1: ..."); the error gets a line of its own, or
     # the files would be read as its file name.
-    LUA_ERROR_AFTER_TEXT = /(?<=[^\n])(?=\[\\directlua\]:\d+: |\[string "[^"\n]*"\]:\d+: )/
+    LUA_ERROR_AFTER_TEXT = /(?<=\))(?=\[\\directlua\]:\d+: |\[string "[^"\n]*"\]:\d+: )/
     def join_error_continuations(content)
       content.gsub(ERROR_CONTINUATION) { "#{Regexp.last_match(1)} " }.gsub(LUA_ERROR_AFTER_TEXT, "\n")
     end
@@ -359,7 +332,7 @@ module LaTeXDiagnostics
     # A frame of a Lua stack traceback ("[\directlua]:7: in main chunk.")
     # belongs to the Lua error above it (TeX.SE 489395, 563794); a frame with
     # no error above it (require("ffi") failing, 456816) stands for one.
-    LUA_TRACEBACK_FRAME = /\A\s*\S+:\d+: in (?:main chunk|function|upvalue|local|global|field|method|for iterator|\?)|\A\s*stack traceback:/
+    LUA_TRACEBACK_FRAME = /\A\s*(?:\[string "[^"\n]*"\]|\S+):\d+: in (?:main chunk|function|upvalue|local|global|field|method|for iterator|\?)|\A\s*stack traceback:/
 
     def error_line_match(line)
       return [false, nil] if typeset_source_echo?(line) || line.match?(FATAL_ABORT_PATTERN) || line.match?(WARNING_LINE_PATTERN)
@@ -390,7 +363,7 @@ module LaTeXDiagnostics
                  curr =~ /^!\s+\S+/ || curr =~ /^Runaway argument\?/ ||
                  curr =~ WARNING_LINE_PATTERN ||
                  curr =~ /^(?:Overfull|Underfull) \\(?:hbox|vbox)/ ||
-                 curr =~ /^\s*\)/ || curr =~ %r{^\s*\((?:\.[\\/]|#{LOG_FILE_DRIVE}[a-zA-Z0-9_\-./]+?\.(?:tex|sty|cls|aux|bbl|bib))}
+                 curr =~ /^\s*\)/ || file_open_line?(curr)
 
         err_block << curr
         i += 1
@@ -447,7 +420,12 @@ module LaTeXDiagnostics
 
     def parse_error_at(lines, i, file_stack, bib, errors)
       line = lines[i]
-      track_log_file(line, file_stack)
+      if line.match?(WARNING_LINE_PATTERN)
+        bib[:in_warning] = true
+      elsif !(bib[:in_warning] && line.match?(PKG_WARNING_CONT))
+        bib[:in_warning] = false
+        track_log_file(line, file_stack)
+      end
       if line =~ /^BIB_ENTRY:\s*(\S+)/
         bib[:key] = Regexp.last_match(1)
         bib[:file] = current_log_file(file_stack)

@@ -68,6 +68,7 @@ module LatexBundler
     compile_format.rb
     presenters.rb
     diagnostic_formatting.rb
+    diagnostic_log_files.rb
     diagnostic_log_parsing.rb
     diagnostic_source_location.rb
     diagnostic_output.rb

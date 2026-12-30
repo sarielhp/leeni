@@ -22,19 +22,21 @@ module LaTeXDiagnostics
 
       lines.each do |line|
         track_log_file(line, file_stack)
-        next unless line =~ /LIT_LBL:(\d+):.*\\newlabel\s*\{([^}]+)\}/
+        next unless line =~ /LIT_LBL:(\d+):/
 
         line_no = Regexp.last_match(1).to_i
-        raw_key = Regexp.last_match(2).strip
-        next if internal_label_key?(raw_key)
+        line.scan(/\\newlabel\s*\{([^}]+)\}/) do |match|
+          raw_key = match[0].strip
+          next if internal_label_key?(raw_key)
 
-        label_locs[raw_key] << { file: current_log_file(file_stack), line: line_no }
+          label_locs[raw_key] << { file: current_log_file(file_stack), line: line_no }
+        end
       end
       label_locs
     end
 
     def resolve_duplicate_label_locations(label_key, label_locs)
-      locs = label_key ? label_locs[label_key] : []
+      locs = label_key ? Array(label_locs[label_key]) : []
       return locs unless locs.empty?
 
       label_key ? find_source_label_definitions(label_key) : []
@@ -70,8 +72,13 @@ module LaTeXDiagnostics
       end
     end
 
+    def extract_multiply_defined_label_key(text)
+      text[/Label\s+`(.+?)'\s+multiply defined/i, 1] ||
+        text[/Label\s+[`'"]?([^`'"\s]+)[`'"]?\s+multiply defined/i, 1]
+    end
+
     def build_fallback_label_alert(text, file_name, base_index)
-      key = text[/Label\s+[`'"]?([^`'"\s]+)[`'"]?\s+multiply defined/i, 1]
+      key = extract_multiply_defined_label_key(text)
       clean_text = if @options[:emacs]
                      text
                    elsif key
@@ -100,16 +107,16 @@ module LaTeXDiagnostics
 
       alerts = []
       file_stack = [@filename]
-      seen_duplicate_keys = []
+      seen_duplicate_keys = {}
 
       lines.each_with_index do |line, i|
         track_log_file(line, file_stack)
         next unless line.include?('multiply defined') && line.include?('LaTeX Warning')
 
-        label_key = line[/Label\s+[`'"]?([^`'"\s]+)[`'"]?\s+multiply defined/i, 1]
-        next if internal_label_key?(label_key) || (label_key && seen_duplicate_keys.include?(label_key))
+        label_key = extract_multiply_defined_label_key(line)
+        next if internal_label_key?(label_key) || (label_key && seen_duplicate_keys.key?(label_key))
 
-        seen_duplicate_keys << label_key if label_key
+        seen_duplicate_keys[label_key] = true if label_key
         locs = resolve_duplicate_label_locations(label_key, label_locs)
         if locs.empty?
           alerts.concat(build_fallback_label_alert(line.strip, current_log_file(file_stack), i))
@@ -123,14 +130,20 @@ module LaTeXDiagnostics
     def find_source_label_definitions(label_key)
       candidates = collect_source_candidates
       locs = []
-      ref_pattern = /\\(?:page|auto|eq|c|C|name)?ref\*?\{[^}]*\b#{Regexp.escape(label_key)}\b[^}]*\}/
+      escaped = Regexp.escape(label_key)
+      ref_pattern = /\\(?:page|auto|eq|c|C|name)?ref\*?\{[^}]*(?<=[{,\s])#{escaped}(?=[},\s])[^}]*\}/
 
       candidates.each do |file|
         next unless File.file?(file)
 
-        content = File.read(file, encoding: 'UTF-8', invalid: :replace, undef: :replace)
+        content = begin
+          File.read(file, encoding: 'UTF-8', invalid: :replace, undef: :replace)
+        rescue SystemCallError
+          next
+        end
         content.lines.each_with_index do |line_text, idx|
-          clean = line_text.sub(/(?<!\\)%.*$/, '')
+          comment_at = LaTeXUtils.latex_comment_start(line_text)
+          clean = comment_at ? line_text[0...comment_at] : line_text
           next unless clean.include?(label_key)
 
           stripped = clean.gsub(ref_pattern, '')

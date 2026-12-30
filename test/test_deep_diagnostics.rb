@@ -304,4 +304,39 @@ class TestDeepDiagnostics < Minitest::Test
     condensed = builder.diagnostics.condense_package_warning(raw_warning.lines.map(&:strip).join(' '))
     assert_equal "Package biblatex Warning: Entry 'w-nfm-74' not found in database.", condensed
   end
+
+  def test_alerts_and_bib_messages_fuzz3_regressions
+    diag = LatexBuilder.new('main.tex', {}).diagnostics
+    # C03: multiple \newlabel on one LIT_LBL line
+    locs = diag.collect_runtime_label_locations(["LIT_LBL:12:\\newlabel{first}{{1}{1}}\\newlabel{second}{{2}{1}}\n"])
+    assert_equal %w[first second], locs.keys.sort
+    # C06: missing key in plain Hash
+    assert_equal [], diag.resolve_duplicate_label_locations('missing_key_xyz', {})
+    # C12: spaces and apostrophes in multiply-defined label keys
+    assert_equal 'my key', diag.extract_multiply_defined_label_key("LaTeX Warning: Label `my key' multiply defined.")
+    assert_equal "it's", diag.extract_multiply_defined_label_key("LaTeX Warning: Label `it's' multiply defined.")
+    # C15/C40: invalid UTF-8 bytes
+    bad = "bad\xFFline\n".dup.force_encoding(Encoding::UTF_8)
+    assert_equal [], diag.extract_label_alerts(bad)
+    assert_equal [], diag.bib_error_lines(bad)
+    assert_nil diag.biber_duplicate_item(bad, 0)
+    # C45/C48/C51/C54: Biber duplicate with apostrophe, NUL path, missing bib path, missing entry apostrophe
+    assert_nil diag.biber_duplicate_item("Duplicate entry key: 'k' in file 'a\0b.bib'", 0)
+    dup = diag.biber_duplicate_item("Duplicate entry key: 'it's' in file 'missing_fuzz3.bib'", 0)
+    refute_nil dup
+    assert_includes dup[:text], "it's"
+    assert_equal 'missing_fuzz3.bib', diag.display_bib_path('missing_fuzz3.bib')
+    warns = [{ file: 'main.blg', line: 0, text: "WARN - I didn't find a database entry for 'it's'" }]
+    diag.consolidate_missing_bib_entries!(warns)
+    assert_includes warns.first[:text], "it's"
+    # C17/C18/C19: source label definitions with trailing dot, escaped %, and unreadable file
+    Dir.mktmpdir('leeni_alerts_fuzz3') do |dir|
+      tex = File.join(dir, 'main.tex')
+      File.write(tex, "\\ref{sec:1.}\n\\label{sec:1.}\ntext\\\\% \\label{sec:1.}\ntext\\% \\label{sec:1.}\n")
+      d = LatexBuilder.new(tex, {}).diagnostics
+      d.stub(:collect_source_candidates, [tex]) do
+        assert_equal([2, 4], d.find_source_label_definitions('sec:1.').map { |l| l[:line] })
+      end
+    end
+  end
 end

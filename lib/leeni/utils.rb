@@ -342,6 +342,7 @@ module LaTeXUtils
   # inject clickable OSC 8 links, OSC 52 clipboard writes, or CSI overrides.
   def self.sanitize_terminal_text(str, single_line: false)
     s = str.to_s.dup
+    s = s.force_encoding(Encoding::UTF_8).scrub unless s.valid_encoding?
     s.gsub!(/\e\][^\a\e]*(?:\a|\e\\)/, '')
     s.gsub!(%r{\e\[[0-?]*[ -/]*[@-~]}, '')
     s.gsub!(/\e[PX^_].*?(?:\e\\|\z)/m, '')

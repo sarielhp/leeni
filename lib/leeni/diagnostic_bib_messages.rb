@@ -26,11 +26,17 @@ module LaTeXDiagnostics
     BIB_WARNING_PATTERN = /^Warning--|^Repeated entry---|^WARN\s+-\s/i
     BIBTEX_ERROR_SUMMARY = /\(There (?:was|were) \d+ error message/i
 
+    def scrub_bib_utf8(text)
+      str = text.to_s
+      str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
+    end
+
     # BibTeX's "(There was 1 error message)" is no error when every error it
     # counted is a repeated entry, which leeni reports as an alert.
     def bib_error_lines(content)
-      lines = content.each_line.grep(BIB_ERROR_PATTERN)
-      LatexBibChecks.only_repeated_entries?(content) ? lines.grep_v(BIBTEX_ERROR_SUMMARY) : lines
+      safe = scrub_bib_utf8(content)
+      lines = safe.each_line.grep(BIB_ERROR_PATTERN)
+      LatexBibChecks.only_repeated_entries?(safe) ? lines.grep_v(BIBTEX_ERROR_SUMMARY) : lines
     end
 
     def count_bib_messages
@@ -58,7 +64,7 @@ module LaTeXDiagnostics
       return unless @biberr && File.exist?(@biberr)
 
       content = LaTeXUtils.safe_read(@biberr)
-      errors = bib_error_lines(content)
+      errors = bib_error_lines(content).to_h { |l| [l, true] }
       content.each_line.with_index do |bl, bidx|
         if (dup = biber_duplicate_item(bl, 100_000 + bidx))
           warn_items << dup
@@ -68,7 +74,7 @@ module LaTeXDiagnostics
           formatted = format_diagnostic_line(line_str, bl.strip, :yellow, file: bib_file)
           warn_items << Leeni::DiagnosticItem.new(file: bib_file, line: line_str.to_i, line_str: line_str, text: bl.strip,
                                                   formatted: formatted, index: 100_000 + bidx)
-        elsif errors.include?(bl)
+        elsif errors.key?(bl)
           formatted = @options[:emacs] ? bl.strip : highlight_line_numbers(bl.strip, :red, bright: true)
           err_items << Leeni::DiagnosticItem.new(file: './bibliography', line: 0, text: bl.strip, base_color: :red,
                                                  formatted: formatted, index: 100_000 + bidx)
@@ -76,23 +82,25 @@ module LaTeXDiagnostics
       end
     end
 
-    BIBER_DUPLICATE = /Duplicate entry key: '([^']+)' in file '([^']+)'/
+    BIBER_DUPLICATE = /Duplicate entry key: '(.+?)' in file '([^']+)'/
 
     # Biber names the file by absolute path and neither line. Bibkit finds the
     # copy it kept and the one it skipped; the file is shown relative to the
     # project when inside it, and the line links to the real location.
     def biber_duplicate_item(text, index)
-      m = text.match(BIBER_DUPLICATE)
+      m = scrub_bib_utf8(text).match(BIBER_DUPLICATE)
       return nil unless m
 
       key, path = m.captures
+      return nil if path.include?("\0")
+
       lines = File.file?(path) ? Bibkit::BibFile.load(path).entries_for(key).map(&:line) : []
       line_str = lines[1].to_s
       msg = "Duplicate entry key '#{key}'#{": Biber skips this copy and uses the one on line #{lines[0]}" if lines.size > 1}"
       file = display_bib_path(path)
       Leeni::DiagnosticItem.new(file: file, line: lines[1].to_i, line_str: line_str, text: msg,
                                 formatted: format_diagnostic_line(line_str, msg, :yellow, file: file), index: index)
-    rescue SystemCallError
+    rescue SystemCallError, ArgumentError
       nil
     end
 
@@ -100,12 +108,14 @@ module LaTeXDiagnostics
       root = "#{File.realpath('.')}/"
       real = File.realpath(path)
       real.start_with?(root) ? real.delete_prefix(root) : path
+    rescue SystemCallError, ArgumentError
+      path
     end
 
     MISSING_DB_ENTRY_PATTERNS = [
-      /WARN\s+-\s+I didn't find a database entry for '([^']+)'/i,
+      /WARN\s+-\s+I didn't find a database entry for '(.+)'(?:\s|$)/i,
       /Warning--I didn't find a database entry for "([^"]+)"/i,
-      /Package biblatex Warning: Entry '([^']+)' not found in database/i,
+      /Package biblatex Warning: Entry '(.+)' not found in database/i,
       /Package biblatex Warning: The following entr(?:y|ies) could not be found in the database:\s*([^\n\r]+)/i
     ].freeze
 
@@ -113,12 +123,12 @@ module LaTeXDiagnostics
       missing_keys = []
 
       warn_items.reject! do |w|
-        txt = (w[:raw_text] || w[:text]).to_s
+        txt = scrub_bib_utf8(w[:raw_text] || w[:text])
         matched = false
         MISSING_DB_ENTRY_PATTERNS.each do |pat|
           next unless (m = txt.match(pat))
 
-          raw_keys = m[1].split(/[,\s]+/).map { |k| k.gsub(/['"]/, '').strip }.reject(&:empty?)
+          raw_keys = m[1].split(/[,\s]+/).map { |k| k.sub(/\A['"]+/, '').sub(/['"]+\z/, '').strip }.reject(&:empty?)
           missing_keys.concat(raw_keys)
           matched = true
           break

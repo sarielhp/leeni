@@ -25,12 +25,12 @@ require_relative 'tmp_space'
 module LeeniErrorLimit
   DEFAULT = 20
   RESTORED_MARK = '.aux_restored'
-  MARKER = /^leeni: LaTeX pass stopped after (\d+) errors?\r?$/
+  MARKER = /^leeni: LaTeX pass stopped after (\d+) errors?\r?$/n
 
   module_function
 
   # The number of errors after which the pass that wrote this log was stopped, or nil.
-  def stopped_after(log) = log.to_s[MARKER, 1]&.to_i
+  def stopped_after(log) = log.to_s.b[MARKER, 1]&.to_i
 
   def error_word(count) = count == 1 ? 'error' : 'errors'
 
@@ -55,7 +55,7 @@ module LeeniErrorLimit
     # Two things make an error: its first line, and the "l.<line>" context TeX
     # prints below it. A document can typeset or \typeout text like the first
     # line; without the second it never counts or stops a pass.
-    ERROR_HEAD = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: (?!warning\b|\(see\b))/in
+    ERROR_HEAD = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: (?!warnings?\b|\(see\b))/in
     ERROR_CONTEXT = /\Al\.\d+ /n
     LEAD_IN = /\ARunaway argument\?/n
     EXCLUDED_HEAD = /\A(?:! Emergency stop\.|==> Fatal error occurred|!  ==> Fatal error)/n
@@ -80,19 +80,45 @@ module LeeniErrorLimit
 
     # Reads STREAM into OUTPUT until it ends or the limit is passed; then yields
     # (to kill the engine) and cuts OUTPUT where the first error too many begins.
-    def read(stream, output)
+    def read(stream, output, &)
+      stopped = false
       loop do
         chunk = LeeniPlatform.retry_eintr { stream.readpartial(65_536) }
-        output << chunk
+        append_bytes(output, chunk)
         next unless feed(chunk)
 
-        yield
-        marker = "leeni: LaTeX pass stopped after #{@limit} #{LeeniErrorLimit.error_word(@limit)}"
-        output.replace("#{output.byteslice(0, @cut)}\n#{marker}\n")
+        stopped = true
         break
       end
+    rescue EOFError
+      stopped = flush
     rescue IOError, Errno::EIO, Errno::EPIPE, Errno::ECONNRESET
       nil
+    ensure
+      finish_stopped(output, &) if stopped
+    end
+
+    def append_bytes(output, chunk)
+      bin = chunk.b
+      output.force_encoding(Encoding::BINARY) if output.encoding != Encoding::BINARY && !bin.ascii_only? && !output.ascii_only?
+      output << bin
+    end
+
+    def finish_stopped(output)
+      yield
+      marker = "leeni: LaTeX pass stopped after #{@limit} #{LeeniErrorLimit.error_word(@limit)}"
+      output.replace("#{output.byteslice(0, @cut)}\n#{marker}\n")
+    end
+
+    # Processes any trailing line lacking a newline at EOF.
+    def flush
+      return false if @partial.empty?
+
+      line = @partial
+      @partial = ''.b
+      scan(line)
+      @offset += line.bytesize
+      stopped?
     end
 
     # Returns true once the limit is passed.
@@ -135,10 +161,8 @@ module LeeniErrorLimit
     end
 
     def handle_error_head(line)
-      if @ignore && line.match?(@ignore)
-        @lead_in = @head_offset = nil
-        return
-      end
+      return if @ignore && line.match?(@ignore)
+
       @head_offset = @lead_in || @offset
       @head_lines = 0
       @lead_in = nil

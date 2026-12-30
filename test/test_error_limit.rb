@@ -212,4 +212,32 @@ class TestErrorLimit < Minitest::Test
       assert_path_exists fls_upper
     end
   end
+
+  def test_eof_line_without_newline_and_binary_marker
+    log = "preamble\n./doc.tex:1: First\nl.1 \\cmd\n./doc.tex:2: Second\nl.2 x"
+    out, killed = read_through(watch(1), log)
+    assert killed
+    assert_equal 1, LeeniErrorLimit.stopped_after(out)
+
+    # Invalid UTF-8 bytes before marker must not raise
+    bin_log = "\xFF\nleeni: LaTeX pass stopped after 3 errors\n".dup.force_encoding('UTF-8')
+    assert_equal 3, LeeniErrorLimit.stopped_after(bin_log)
+
+    # Prefilled non-ASCII UTF-8 buffer with binary non-ASCII chunk must not raise
+    r, w = IO.pipe
+    t = Thread.new do
+      w.write("é\n".b)
+      w.close
+    end
+    buf = +'é'
+    stopped = false
+    watch(5).read(r, buf) { stopped = true }
+    refute stopped
+    t.join
+    r.close
+
+    # Ignored transient head between real head and l.<line> must not drop real head
+    w2 = watch(0)
+    assert w2.feed("./a.tex:1: Real error\n./a.tex:2: Package pgf Error: No shape named `x' is known.\nl.1 x\n")
+  end
 end

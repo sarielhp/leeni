@@ -8,7 +8,7 @@
 # ==============================================================================
 
 require 'fileutils'
-require 'json'
+require_relative 'jsonc_editor'
 require_relative 'build_workspace'
 require_relative 'option_specs'
 
@@ -464,42 +464,9 @@ module LaTeXConfig
     [target, :updated]
   end
 
-  def self.json_scalar(val)
-    return val.to_json if val.is_a?(String)
-
-    val.nil? ? 'null' : val.to_s
-  end
-
-  def self.update_jsonc_key(content, key, val)
-    json_val = json_scalar(val)
-    key_pat = /^[ \t]*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)/
-    return content.sub(key_pat) { "  \"#{key}\": #{json_val}" } if content =~ key_pat
-
-    cmt_pat = %r{^[ \t]*//\s*"#{Regexp.escape(key)}"\s*:\s*(?:"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?),?}
-    return content.sub(cmt_pat) { "  \"#{key}\": #{json_val}," } if content =~ cmt_pat
-
-    close_idx = content.rindex('}')
-    return content unless close_idx
-
-    head = content[0...close_idx]
-    pos = last_jsonc_code_index(head)
-    head = "#{head[0...pos]},#{head[pos..]}" if pos && !['{', ','].include?(head[pos - 1])
-    "#{head.rstrip}\n  \"#{key}\": #{json_val}\n#{content[close_idx..]}"
-  end
-
-  def self.update_nested_jsonc_key(content, section, key, val)
-    sec_pat = /("(?:#{Regexp.escape(section)})"\s*:\s*\{)([^{}]*?)(\})/m
-    if content =~ sec_pat
-      content.sub(sec_pat) do
-        "#{Regexp.last_match(1)}#{update_jsonc_key("#{Regexp.last_match(2)}}", key, val)}"
-      end
-    else
-      json_val = json_scalar(val)
-      update_jsonc_key(content, section, "{ \"#{key}\": #{json_val} }").sub(/"(\{\s*\\"#{Regexp.escape(key)}\\".*\})"/) do
-        "{ \"#{key}\": #{json_val} }"
-      end
-    end
-  end
+  def self.json_scalar(val) = LeeniJsoncEditor.json_scalar(val)
+  def self.update_jsonc_key(content, key, val) = LeeniJsoncEditor.update_key(content, key, val)
+  def self.update_nested_jsonc_key(content, section, key, val) = LeeniJsoncEditor.update_nested_key(content, section, key, val)
 
   def self.save_settings!(settings, target_file)
     raise Errno::ELOOP, "Refusing to write config through symlink: #{target_file}" if File.symlink?(target_file)
@@ -715,9 +682,12 @@ module LaTeXConfig
   end
 
   def self.parse_jsonc(content)
-    return {} if content.nil? || content.strip.empty?
+    return {} if content.nil?
 
-    parsed = JSON.parse(strip_comments(content))
+    cleaned = content.delete_prefix("\uFEFF")
+    return {} if cleaned.strip.empty?
+
+    parsed = JSON.parse(strip_comments(cleaned))
     return parsed if parsed.is_a?(Hash)
 
     warn ' -- Warning: JSONC config root must be a JSON object; using defaults.'

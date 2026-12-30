@@ -29,6 +29,7 @@ module LatexBundler
     compatibility.rb
     build_workspace.rb
     option_specs.rb
+    jsonc_editor.rb
     config.rb
     project_record.rb
     diagnostics_snapshot.rb

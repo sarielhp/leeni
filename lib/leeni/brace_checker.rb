@@ -12,11 +12,11 @@ require_relative 'diagnostic_record'
 class LaTeXBraceChecker
   VERBATIM_ENVS = %w[
     verbatim verbatim* Verbatim Verbatim* BVerbatim LVerbatim
-    lstlisting minted filecontents filecontents* comment alltt
+    lstlisting minted filecontents filecontents* comment
     luacode luacode*
   ].freeze
   FLOAT_ENVS = %w[figure figure* table table* algorithm listing subfigure subtable].freeze
-  UNNUMBERED_MATH_ENVS = %w[equation* align* gather* multline* flalign*].freeze
+  UNNUMBERED_MATH_ENVS = %w[equation* align* alignat* gather* multline* flalign* eqnarray*].freeze
 
   # A line that defines a macro contains \begin/\end tokens that are part of the
   # definition body, not environment delimiters. Tracking them as real opens and
@@ -39,13 +39,13 @@ class LaTeXBraceChecker
   # the whole argument here keeps scan_line's comment handling from truncating
   # the line and reporting the macro's own brace as unclosed. \href takes only
   # its first argument; the second is ordinary text and is scanned normally.
-  URL_ARGUMENT_PATTERN = /\A\\(?:url|nolinkurl|path|href)\{[^{}]*\}/
+  URL_MACRO_PATTERN = /\A\\(?:url|nolinkurl|path|href)\{/
 
   MACRO_DEFINITION_PATTERN = /\\(?:(?:re)?new(?:command|environment)|providecommand|
                                DeclareRobustCommand|(?:e|g|x)?def)\b/x
 
   LABEL_CONTAINER_ENVS = (FLOAT_ENVS + UNNUMBERED_MATH_ENVS).freeze
-  LABEL_TOKEN_PATTERN = /\\(?:(begin|end)\{([^}]+)\}|caption\b|subcaption\b|label\{([^}]+)\})/
+  LABEL_TOKEN_PATTERN = /\\(?:(begin|end)\{([^}]+)\}|captionof\b|caption\b|subcaption\b|label\{([^}]+)\})/
 
   # Environments nested in a float that only arrange content. A \label inside
   # them still names the float, so it is checked. Any other nested environment
@@ -60,7 +60,8 @@ class LaTeXBraceChecker
     return [] unless File.file?(path)
 
     content = LaTeXUtils.safe_read(path)
-    return [] if content.match?(ESCAPE_OR_BRACE_CATCODE)
+    uncommented = content.each_line.map { |l| LaTeXUtils.strip_latex_comments(l) }.join
+    return [] if uncommented.match?(ESCAPE_OR_BRACE_CATCODE)
 
     new(path, content).scan
   end
@@ -90,12 +91,58 @@ class LaTeXBraceChecker
   # Characters pasted from browsers and PDFs that typeset as nothing or as an
   # unbreakable space, so they survive compilation and corrupt spacing and
   # search in the PDF. Reported as warnings, at most a few per file.
+  # Masks inline \verb/\lstinline/\mintinline spans with spaces (preserving
+  # column offsets) and strips real % comments outside those spans.
+  def self.mask_inline_code_and_comments(raw_line)
+    out = +''
+    i = 0
+    len = raw_line.length
+    while i < len
+      ch = raw_line[i]
+      break if ch == '%'
+
+      if ch == '\\'
+        chunk, step = consume_backslash_for_mask(raw_line, i, len)
+        out << chunk
+        i += step
+      else
+        out << ch
+        i += 1
+      end
+    end
+    out
+  end
+
+  def self.consume_backslash_for_mask(raw_line, start, len)
+    i = start
+    i += 1 while i < len && raw_line[i] == '\\'
+    count = i - start
+    return [raw_line[start, count], count] if count.even?
+    return [raw_line[start, count + 1], count + 1] if i < len && raw_line[i] == '%'
+
+    last_bs = i - 1
+    m = raw_line[last_bs..].match(INLINE_VERB_PATTERN) || raw_line[last_bs..].match(INLINE_CODE_PATTERN)
+    return [raw_line[start, count], count] unless m
+
+    ["#{raw_line[start, last_bs - start]}#{' ' * m[0].length}", (last_bs - start) + m[0].length]
+  end
+
+  def self.even_backslashes_before?(line, pos)
+    count = 0
+    idx = pos - 1
+    while idx >= 0 && line[idx] == '\\'
+      count += 1
+      idx -= 1
+    end
+    count.even?
+  end
+
   def self.check_invisible_characters(path)
     return [] unless File.file?(path)
 
     content = LaTeXUtils.safe_read(path).encode('UTF-8', invalid: :replace, undef: :replace)
     found = content.each_line.with_index(1).flat_map do |raw, line_no|
-      LaTeXUtils.strip_latex_comments(raw).enum_for(:scan, INVISIBLE_PATTERN).map do
+      mask_inline_code_and_comments(raw).enum_for(:scan, INVISIBLE_PATTERN).map do
         invisible_item(path, line_no, Regexp.last_match.begin(0) + 1, INVISIBLE_CHARACTERS[Regexp.last_match(0)])
       end
     end
@@ -105,7 +152,7 @@ class LaTeXBraceChecker
   # A citation command with an empty key: \cite{}[note] puts the note after the
   # command, where it is plain text, and the citation itself prints as [?].
   # LaTeX only says "Citation `' undefined", with no line; this names the line.
-  EMPTY_CITATION_PATTERN = /\\([a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\]){0,2}\{\s*\}(\[)?/
+  EMPTY_CITATION_PATTERN = /\\([a-zA-Z]*cite[a-zA-Z]*)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{\s*\}(\[)?/
 
   def self.each_non_verbatim_line(content)
     return enum_for(:each_non_verbatim_line, content) unless block_given?
@@ -121,7 +168,7 @@ class LaTeXBraceChecker
         next
       end
 
-      line = LaTeXUtils.strip_latex_comments(raw_line)
+      line = mask_inline_code_and_comments(raw_line)
       if line =~ VERBATIM_START_PATTERN
         name = Regexp.last_match(1)
         unless line.include?("\\end{#{name}}")
@@ -143,7 +190,10 @@ class LaTeXBraceChecker
       next if line.match?(MACRO_DEFINITION_PATTERN)
 
       line.scan(EMPTY_CITATION_PATTERN) do
-        alerts << empty_citation_alert(path, line_no, Regexp.last_match(1), Regexp.last_match(2))
+        match = Regexp.last_match
+        next unless even_backslashes_before?(line, match.begin(0))
+
+        alerts << empty_citation_alert(path, line_no, match[1], match[2])
       end
     end
     alerts
@@ -190,7 +240,7 @@ class LaTeXBraceChecker
         next
       end
 
-      line = LaTeXUtils.strip_latex_comments(raw_line)
+      line = mask_inline_code_and_comments(raw_line)
       next if line.strip.empty?
 
       if line =~ VERBATIM_START_PATTERN
@@ -210,6 +260,8 @@ class LaTeXBraceChecker
   def self.scan_line_for_labels(line, line_no, path, float_stack, alerts)
     line.scan(LABEL_TOKEN_PATTERN) do
       match = Regexp.last_match
+      next unless even_backslashes_before?(line, match.begin(0))
+
       handle_label_token(match, line_no, path, float_stack, alerts)
     end
   end
@@ -361,9 +413,30 @@ class LaTeXBraceChecker
     elsif rest =~ /\A\\\]/
       process_env_end('\\[', line_no)
       bs_start + 2
-    elsif (m = rest.match(INLINE_VERB_PATTERN) || rest.match(INLINE_CODE_PATTERN) || rest.match(URL_ARGUMENT_PATTERN))
+    elsif (m = rest.match(INLINE_VERB_PATTERN) || rest.match(INLINE_CODE_PATTERN))
       bs_start + m[0].length
+    elsif (url_len = url_argument_length(rest))
+      bs_start + url_len
     end
+  end
+
+  # Consumes a \url/\href first argument allowing balanced nested {} and escaped \{ \}.
+  def url_argument_length(rest)
+    m = rest.match(URL_MACRO_PATTERN)
+    return nil unless m
+
+    idx = m[0].length
+    depth = 1
+    while idx < rest.length
+      ch = rest[idx]
+      idx += 1 if ch == '\\' && idx + 1 < rest.length
+      depth += 1 if ch == '{'
+      depth -= 1 if ch == '}'
+      return idx + 1 if depth.zero?
+
+      idx += 1
+    end
+    nil
   end
 
   def handle_begin_env(name, line_no, bs_start, match_len)

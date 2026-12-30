@@ -238,4 +238,39 @@ class TestBraceChecker < Minitest::Test
       assert_empty LaTeXFinalChecks.scan(path)
     end
   end
+
+  def test_pilot2_brace_checker_regressions
+    Dir.mktmpdir('leeni_pilot2') do |dir|
+      write_and_check = lambda do |name, text, method = :check_file|
+        p = File.join(dir, "#{name}.tex")
+        File.write(p, text)
+        LaTeXBraceChecker.public_send(method, p)
+      end
+
+      # alltt retains normal brace semantics
+      assert_equal 1, write_and_check.call('alltt', "\\begin{alltt}\n{\n\\end{alltt}\n").size
+      # % \catcode in a comment must not disable brace checking
+      assert_equal 1, write_and_check.call('catcode', "% \\catcode`\\{=12\n{\n").size
+      # Nested/escaped braces with % inside \url / \href
+      assert_empty write_and_check.call('url1', "\\url{http://x/{a%20b}}\n")
+      assert_empty write_and_check.call('url2', "\\href{http://x/\\{a%20b\\}}{text}\n")
+      # \captionof marks a float captioned
+      assert_empty write_and_check.call('capof', "\\begin{figure}\n\\captionof{figure}{X}\n\\label{x}\n\\end{figure}\n",
+                                        :check_inverted_labels)
+      # Double-backslash and inline \verb/\lstinline must not trigger false positives
+      assert_empty write_and_check.call('dbs_cite', "text \\\\cite{}\n", :check_empty_citations)
+      assert_empty write_and_check.call('verb_cite', "\\verb|\\cite{}|\n\\lstinline|\\cite{}|\n", :check_empty_citations)
+      assert_empty write_and_check.call('dbs_fig', "text\n\\\\begin{figure}\n\\label{x}\n", :check_inverted_labels)
+      assert_empty write_and_check.call('verb_fig', "\\verb|\\begin{figure}|\n\\label{x}\n", :check_inverted_labels)
+      # % inside \verb must not hide following empty citations or invisible chars
+      assert_equal 1, write_and_check.call('verb_pct_cite', "\\verb|%| \\cite{}\n", :check_empty_citations).size
+      assert_equal 1, write_and_check.call('verb_pct_nbsp', "\\verb|%| \u00A0\n", :check_invisible_characters).size
+      # Space between cite command and brace
+      assert_equal 1, write_and_check.call('cite_sp1', "\\cite {}\n", :check_empty_citations).size
+      assert_equal 1, write_and_check.call('cite_sp2', "\\cite [x]{}\n", :check_empty_citations).size
+      # alignat* and eqnarray* unnumbered math envs
+      assert_equal 1, write_and_check.call('alignat', "\\begin{alignat*}{2}\n\\label{e}\nx\n\\end{alignat*}\n", :check_inverted_labels).size
+      assert_equal 1, write_and_check.call('eqnarray', "\\begin{eqnarray*}\n\\label{e}\nx\n\\end{eqnarray*}\n", :check_inverted_labels).size
+    end
+  end
 end

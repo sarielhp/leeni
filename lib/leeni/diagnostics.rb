@@ -194,8 +194,9 @@ module LaTeXDiagnostics
     log_path = find_last_latex_log
     return unless log_path && File.file?(log_path)
 
-    analysis = analyze_log_content(LaTeXUtils.safe_read(log_path))
-    write_diagnostics_snapshot(analysis, status: 'up_to_date')
+    raw_log = LaTeXUtils.safe_read(log_path)
+    analysis = analyze_log_content(raw_log)
+    write_diagnostics_snapshot(analysis, status: 'up_to_date', stopped_after: LeeniErrorLimit.stopped_after(raw_log))
   end
 
   def snapshot_records_by_tier(analysis, project_dir, failed: false)

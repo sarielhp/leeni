@@ -327,15 +327,22 @@ module LatexBuildRuntime
     Open3.popen2e(env, *cmd_args, **LeeniPlatform.group_spawn_options) do |stdin, stdout_err, wait_thread|
       stdin.close
       output = +''
+      done = false
       reader = Thread.new { read_process_output(stdout_err, output, watch) { kill_process_group(wait_thread.pid) } }
       return timeout_result(wait_thread, reader, timeout) unless wait_thread.join(timeout)
 
       drain_reader(reader, output, wait_thread.pid)
-      return [output, self.class::ProcessResultStatus.new(1, false, nil, false)] if watch&.stopped?
+      if watch&.stopped?
+        done = true
+        return [output, self.class::ProcessResultStatus.new(1, false, nil, false)]
+      end
 
-      [output, wait_thread.value]
+      status = wait_thread.value
+      done = true
+      [output, status]
     ensure
-      kill_process_group(wait_thread.pid) if wait_thread && (wait_thread.alive? || process_group_alive?(wait_thread.pid))
+      kill_needed = wait_thread && (!done || (!LeeniPlatform.windows? && process_group_alive?(wait_thread.pid)))
+      kill_process_group(wait_thread.pid) if kill_needed
       LeeniPlatform.stop_reader(reader)
     end
   end

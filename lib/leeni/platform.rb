@@ -230,6 +230,7 @@ module LeeniPlatform
     Open3.popen2e(env, *cmd, **opts) do |stdin, stdout_err, wait_thread|
       stdin.close
       output = +''
+      done = false
       reader = Thread.new { read_stream_safely(stdout_err, output) }
       completed = timeout.positive? ? wait_thread.join(timeout) : wait_thread.join
       unless completed
@@ -239,9 +240,11 @@ module LeeniPlatform
       end
       reader.join(5)
       stop_reader(reader)
-      [output, wait_thread.value]
+      status = wait_thread.value
+      done = true
+      [output, status]
     ensure
-      kill_tree(wait_thread.pid) if wait_thread && (wait_thread.alive? || group_alive?(wait_thread.pid))
+      kill_tree(wait_thread.pid) if wait_thread && (!done || (!windows? && group_alive?(wait_thread.pid)))
       stop_reader(reader)
     end
   end
@@ -255,6 +258,7 @@ module LeeniPlatform
       stdin.close
       out = +''
       err = +''
+      done = false
       out_reader = Thread.new { read_stream_safely(stdout, out) }
       err_reader = Thread.new { read_stream_safely(stderr, err) }
       completed = timeout.positive? ? wait_thread.join(timeout) : wait_thread.join
@@ -268,9 +272,11 @@ module LeeniPlatform
       err_reader.join(5)
       stop_reader(out_reader)
       stop_reader(err_reader)
-      [out, err, wait_thread.value]
+      status = wait_thread.value
+      done = true
+      [out, err, status]
     ensure
-      kill_tree(wait_thread.pid) if wait_thread && (wait_thread.alive? || group_alive?(wait_thread.pid))
+      kill_tree(wait_thread.pid) if wait_thread && (!done || (!windows? && group_alive?(wait_thread.pid)))
       stop_reader(out_reader)
       stop_reader(err_reader)
     end

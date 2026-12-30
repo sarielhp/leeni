@@ -143,5 +143,17 @@ class TestAnalyzeLog < LeeniTestBase
 
     _, _, status_werr = Open3.capture3(BIN, '-s', '-W', '--no-color', '--analyze-log', stdin_data: WARNING_LOG, chdir: @dir)
     assert_equal 1, status_werr.exitstatus
+
+    # --json with TTY stdin emits JSON usage error
+    fake_tty = Struct.new(:tty_flag) { def tty? = tty_flag }.new(true)
+    json_out, = capture_io do
+      assert_equal 2, LeeniLogAnalyzer.run([], { analyze_log: '-', json: true }, stdin: fake_tty)
+    end
+    assert_equal 'usage', JSON.parse(json_out)['diagnostics'].first['category']
+
+    # Nonexistent target directory returns clean error instead of Errno::ENOENT
+    _, err_dir, st_dir = Open3.capture3(BIN, '--analyze-log', 'no_such_dir/paper.tex', stdin_data: CLEAN_LOG, chdir: @dir)
+    assert_equal 1, st_dir.exitstatus
+    refute_includes err_dir, 'Errno::ENOENT'
   end
 end

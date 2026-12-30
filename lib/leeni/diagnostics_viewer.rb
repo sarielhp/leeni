@@ -9,6 +9,7 @@
 # invoking TeX or acquiring build locks.
 # ==============================================================================
 
+require 'stringio'
 require_relative 'diagnostics_snapshot'
 require_relative 'diagnostic_engine'
 require_relative 'presenters'
@@ -24,39 +25,61 @@ module LeeniDiagnosticsViewer
 
   def run(argv, options)
     targets = resolve_targets(argv, options)
+    return emit_missing_targets(options) if targets.empty?
+    return run_multi_json(targets, options) if options[:json] && targets.size > 1
+
     targets.reduce(0) do |worst, target|
       code = show_target(target, options.dup)
       [worst, code].max
     end
   end
 
-  def resolve_targets(argv, options)
-    return [resolve_dir_target('.', options)] if argv.empty?
+  def emit_missing_targets(options)
+    emit_missing('document.tex', options)
+  end
 
-    argv.map { |arg| File.directory?(arg) ? resolve_dir_target(arg, options) : arg }.uniq
+  def run_multi_json(targets, options)
+    payloads = []
+    worst = 0
+    targets.each do |target|
+      code = show_target(target, options.dup, json_collector: payloads)
+      worst = [worst, code].max
+    end
+    puts JSON.generate(payloads)
+    worst
+  end
+
+  def resolve_targets(argv, options)
+    return [resolve_dir_target('.', options)].compact if argv.empty?
+
+    argv.filter_map { |arg| File.directory?(arg) ? resolve_dir_target(arg, options) : arg }.uniq
   end
 
   def resolve_dir_target(dir, options)
     local = LatexCLI.apply_target_local_config(File.join(dir, 'placeholder.tex'), options)
     LaTeXUtils.find_main_latex_file(dir, local[:exclude_main_tex], local[:main_file])
+  rescue SystemExit
+    nil
   end
 
-  def show_target(target, options)
+  def show_target(target, options, json_collector: nil)
     opts = LatexCLI.apply_target_local_config(target, options)
     target_dir = File.expand_path(File.dirname(target))
     main_file = File.basename(target)
-    return emit_missing(main_file, opts) unless File.directory?(target_dir)
+    return emit_missing(main_file, opts, json_collector: json_collector) unless File.directory?(target_dir)
 
-    build_dir = LeeniBuildWorkspace.resolve(target_dir, opts[:junk_dir] || opts[:config_junk_dir])
-    snapshot = LeeniDiagnosticsSnapshot.read(build_dir, main_file)
-    return emit_missing(main_file, opts) unless snapshot
+    Dir.chdir(target_dir) do
+      build_dir = LeeniBuildWorkspace.resolve('.', opts[:junk_dir] || opts[:config_junk_dir])
+      snapshot = LeeniDiagnosticsSnapshot.read(build_dir, main_file)
+      next emit_missing(main_file, opts, json_collector: json_collector) unless snapshot
 
-    Dir.chdir(target_dir) { render_snapshot(snapshot, main_file, build_dir, opts) }
+      render_snapshot(snapshot, main_file, build_dir, opts, json_collector: json_collector)
+    end
   rescue Errno::ENOENT
-    emit_missing(File.basename(target), options)
+    emit_missing(File.basename(target), options, json_collector: json_collector)
   end
 
-  def emit_missing(main_file, opts)
+  def emit_missing(main_file, opts, json_collector: nil)
     if opts[:json]
       payload = {
         success: false,
@@ -65,19 +88,19 @@ module LeeniDiagnosticsViewer
         diagnostics: [],
         error: "No saved diagnostics found for #{main_file}"
       }
-      puts JSON.generate(payload)
+      json_collector ? json_collector << payload : puts(JSON.generate(payload))
     else
       warn "leeni: no saved diagnostics found for #{main_file} (run l first)"
     end
     MISSING_EXIT
   end
 
-  def render_snapshot(snapshot, main_file, build_dir, opts)
+  def render_snapshot(snapshot, main_file, build_dir, opts, json_collector: nil)
     by_tier = partition_records(snapshot['diagnostics'])
     failed = snapshot_failed?(snapshot, by_tier, opts)
 
     if opts[:json]
-      render_json(snapshot, by_tier, failed, opts)
+      render_json(snapshot, by_tier, failed, opts, json_collector: json_collector)
     elsif opts[:llm]
       render_llm(snapshot, main_file, by_tier, opts)
     elsif opts[:compile]
@@ -119,6 +142,10 @@ module LeeniDiagnosticsViewer
   def symbolize_record(raw)
     rec = raw.transform_keys(&:to_sym)
     rec[:category] = rec[:category].to_sym if rec[:category].is_a?(String)
+    %i[message hint token snippet].each do |field|
+      rec[field] = LaTeXUtils.sanitize_terminal_text(rec[field]) if rec[field].is_a?(String)
+    end
+    rec[:index] = rec[:index].to_i
     rec
   end
 
@@ -131,7 +158,7 @@ module LeeniDiagnosticsViewer
     end
   end
 
-  def render_json(snapshot, by_tier, failed, opts)
+  def render_json(snapshot, by_tier, failed, opts, json_collector: nil)
     records = by_tier[:errors].dup
     records.concat(by_tier[:alerts]) unless opts[:suppress_alerts] == true
     records.concat(by_tier[:warnings]) unless opts[:suppress_warnings] == true
@@ -145,7 +172,14 @@ module LeeniDiagnosticsViewer
       summary: TIERS.to_h { |tier| [tier, by_tier[tier].size] },
       log_tail: snapshot['log_tail']
     )
-    LaTeXJsonPresenter.new(opts).render_result(result, io: $stdout)
+    presenter = LaTeXJsonPresenter.new(opts)
+    if json_collector
+      buf = StringIO.new
+      presenter.render_result(result, io: buf)
+      json_collector << JSON.parse(buf.string)
+    else
+      presenter.render_result(result, io: $stdout)
+    end
   end
 
   def json_build_meta(snapshot)
@@ -197,7 +231,7 @@ module LeeniDiagnosticsViewer
 
   def render_score(main_file, build_dir, by_tier, opts)
     engine = LeeniDiagnosticEngine.new(main_file, junk_dir: build_dir, options: opts)
-    print_tier_summary(engine, by_tier, opts, show_all: opts[:all] == true || opts[:emacs] == true)
+    print_tier_summary(engine, by_tier, opts, show_all: true)
   end
 
   def render_human(main_file, build_dir, by_tier, opts)

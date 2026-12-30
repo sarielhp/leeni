@@ -54,14 +54,16 @@ module LaTeXDiagnostics
     UNDERFULL_GUIDE_URL = 'https://sarielhp.github.io/leeni/guides/underfull_boxes/'
 
     def format_terminal_url(url, display_str, underline: false, color: nil)
-      return display_str unless link_enabled? && url && !url.to_s.empty?
+      safe_display = LaTeXUtils.sanitize_terminal_text(display_str.to_s)
+      return safe_display unless link_enabled? && url && !url.to_s.empty?
 
-      styled = display_str
+      safe_url = LaTeXUtils.sanitize_terminal_text(url.to_s)
+      styled = safe_display
       if @options[:color] != false
         styled = Rainbow(styled).send(color).bright.to_s if color && defined?(Rainbow)
         styled = "\e[4m#{styled}\e[24m" if underline
       end
-      "\e]8;;#{url}\e\\#{styled}\e]8;;\e\\"
+      "\e]8;;#{safe_url}\e\\#{styled}\e]8;;\e\\"
     end
 
     OSC8_LINK_PATTERN = /(\e\]8;;[^\e]*\e\\.*?\e\]8;;\e\\)/

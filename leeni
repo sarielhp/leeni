@@ -243,12 +243,12 @@ module LatexCLI
   end
 
   def self.validate_exclusive_workflows!(options, prog_name)
-    entry = LeeniOptionSpecs::WORKFLOW_CLASHES.find { |flag_key, _, _| options[flag_key] }
-    return unless entry
+    LeeniOptionSpecs::WORKFLOW_CLASHES.each do |flag_key, flag_name, forbidden|
+      next unless options[flag_key]
 
-    _, flag_name, forbidden = entry
-    clashing = forbidden.select { |k, _| options[k] }.values
-    abort_clash!(prog_name, flag_name, clashing)
+      clashing = forbidden.select { |k, _| options[k] }.values
+      abort_clash!(prog_name, flag_name, clashing)
+    end
   end
 
   def self.abort_clash!(prog_name, flag, clashing)

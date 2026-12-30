@@ -49,14 +49,22 @@ class TestConcurrencyAndLifecycle < LeeniTestBase
   def test_cache_pruner_preserves_recent_and_locked_sandboxes
     sandbox = File.join(LeeniCachePruner.sandboxes_dir, 'paper-0123456789abcdef')
     FileUtils.mkdir_p(sandbox)
+    warm_sandbox = File.join(LeeniCachePruner.sandboxes_dir, 'warm-1111111111111111')
+    FileUtils.mkdir_p(warm_sandbox)
+    warm_time = Time.now - (3 * 3600)
+    File.utime(warm_time, warm_time, warm_sandbox)
     old_sandbox = File.join(LeeniCachePruner.sandboxes_dir, 'old-fedcba9876543210')
     FileUtils.mkdir_p(old_sandbox)
-    old_time = Time.now - (3 * 3600)
+    old_time = Time.now - ((LeeniCachePruner::DEFAULT_DAYS + 1) * 86_400)
     File.utime(old_time, old_time, old_sandbox)
+
+    LeeniCachePruner.remove_orphan_sandboxes(days: 0, now: Time.now)
+    assert File.directory?(old_sandbox), 'days: 0 must keep orphan sandboxes'
 
     LeeniCachePruner.remove_orphan_sandboxes(now: Time.now)
     assert File.directory?(sandbox), 'recent orphan sandbox must be preserved'
-    refute File.exist?(old_sandbox), 'stale orphan sandbox should be pruned'
+    assert File.directory?(warm_sandbox), '3-hour-old sandbox must be preserved under default cache_days'
+    refute File.exist?(old_sandbox), 'orphan sandbox older than cache_days should be pruned'
   end
 
   def test_quarantine_sorts_and_prunes_chronologically_not_alphabetically

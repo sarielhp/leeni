@@ -47,13 +47,20 @@ module LeeniLogAnalyzer
     return log_path if log_path.is_a?(Integer)
 
     work_dir, filename = resolve_document_context(argv, content, source, options)
+    return emit_missing_log(work_dir, options) unless File.directory?(work_dir)
+
     Dir.chdir(work_dir) { analyze_in_dir(filename, log_path, content, options) }
   end
 
   def read_log_source(source, options, stdin)
     if source.empty? || source == '-'
       if stdin.tty?
-        warn 'leeni: --analyze-log requires a log file path or piped stdin'
+        msg = '--analyze-log requires a log file path or piped stdin'
+        if options[:json]
+          LeeniDiagnosticEngine.new(source, options: options).emit_json_preflight_failure("Error: #{msg}.", category: :usage)
+        else
+          warn "leeni: #{msg}"
+        end
         return [2, nil]
       end
       raw = stdin.read.to_s
@@ -145,12 +152,13 @@ module LeeniLogAnalyzer
   end
 
   def dispatch_engine(engine, log_file, content, options)
-    has_fatal = content.match?(LaTeXDiagnostics::FATAL_ABORT_PATTERN)
+    cleaned = LaTeXUtils.filter_subcommand_noise(content)
+    has_fatal = cleaned.match?(LaTeXDiagnostics::FATAL_ABORT_PATTERN)
     error_count = engine.count_latex_errors(content, has_fatal ? 1 : 0)
 
     if options[:score]
       engine.output_score(log_file, error_count.positive? ? 1 : 0)
-      return 0
+      return error_count.positive? ? 1 : 0
     end
 
     if error_count.positive?

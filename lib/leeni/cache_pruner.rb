@@ -129,7 +129,7 @@ module LeeniCachePruner
              entries.select { |e| e[:status] == :idle }.sort_by { |e| e[:last_activity] }
     chosen = limit ? doomed.first(limit) : doomed
     removed = chosen.select { |e| remove(e[:dir], now: now) }
-    remove_orphan_sandboxes(now: now)
+    remove_orphan_sandboxes(days: days, now: now)
     counts = entries.group_by { |e| e[:status] }.transform_values(&:size)
     { days: days, removed: removed.map { |e| e[:dir] },
       removed_orphans: removed.count { |e| e[:status] == :orphan },
@@ -164,7 +164,7 @@ module LeeniCachePruner
 
   # A sandbox outlives nothing: once its project's build cache is gone, so is it,
   # except while locked or recently touched by an in-flight sandbox run.
-  def remove_orphan_sandboxes(now: Time.now)
+  def remove_orphan_sandboxes(days: DEFAULT_DAYS, now: Time.now)
     return unless File.directory?(sandboxes_dir)
 
     locked = held_locks
@@ -173,7 +173,10 @@ module LeeniCachePruner
       next if locked.include?(name[-16..])
 
       path = File.join(sandboxes_dir, name)
-      next if File.exist?(path) && now - File.mtime(path) < RECENT_WINDOW
+      next unless File.exist?(path)
+
+      age = now - File.mtime(path)
+      next if age < RECENT_WINDOW || days.zero? || (days.positive? && age <= days * 86_400)
 
       FileUtils.rm_rf(path)
     end

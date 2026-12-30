@@ -136,35 +136,40 @@ module LeeniOptionSpecs
 
   BUNDLE_SPECS = [
     spec(:bundle, '--zip', 'Create a self-contained portable zip archive of paper, styles, and figures',
-         short: '-z', key: :zip, packaging: true),
+         short: '-z', key: :zip, packaging: true, clashes_with_config_save: true),
     spec(:bundle, '--zip-alone',
          'Convert the paper as -I does, then zip it after an isolated rebuild with no errors or alerts and matching PDF',
-         short: '-Z', key: :zip_alone, packaging: true,
+         short: '-Z', key: :zip_alone, packaging: true, clashes_with_config_save: true,
          apply: ->(o, _) { o.merge!(zip_alone: true, zip: true, inject_styles: true, verify: true, force: true) }),
     spec(:bundle, '--sandbox', 'After building, rebuild from an isolated copy with --no-env (kept in the cache) and compare the PDFs',
-         key: :sandbox, apply: ->(o, _) { o.merge!(sandbox: true, inject_styles: true) }),
+         key: :sandbox, clashes_with_config_save: true,
+         apply: ->(o, _) { o.merge!(sandbox: true, inject_styles: true) }),
     spec(:bundle, '--zip-flat', 'Create a self-contained portable zip archive with inlined/flattened .tex',
-         key: :zip_flat, packaging: true, apply: ->(o, _) { o.merge!(zip: true, zip_flat: true) }),
+         key: :zip_flat, packaging: true, clashes_with_config_save: true,
+         apply: ->(o, _) { o.merge!(zip: true, zip_flat: true) }),
     spec(:bundle, '--verify', 'Check the zip contents in the cache sandbox with --no-env before zipping them',
-         short: '-t', key: :verify, packaging: true, apply: ->(o, _) { o.merge!(verify: true, zip: true) }),
+         short: '-t', key: :verify, packaging: true, clashes_with_config_save: true,
+         apply: ->(o, _) { o.merge!(verify: true, zip: true) }),
     spec(:bundle, '--zip-name', 'Specify custom output filename for generated zip archive',
-         arg: 'NAME', key: :zip_name, packaging: true, apply: ->(o, v) { o.merge!(zip: true, zip_name: v) }),
+         arg: 'NAME', key: :zip_name, packaging: true, clashes_with_config_save: true,
+         apply: ->(o, v) { o.merge!(zip: true, zip_name: v) }),
     spec(:bundle, '--bib-extract', 'Extract cited bibliography entries into local .bib file (default: <doc>.bib)',
-         short: '-B', key: :bib_extract),
+         short: '-B', key: :bib_extract, clashes_with_config_save: true),
     spec(:bundle, '--bib-name', 'Specify custom output filename for extracted bibliography',
-         arg: 'NAME', key: :bib_extract_name, apply: ->(o, v) { o.merge!(bib_extract: true, bib_extract_name: v) }),
+         arg: 'NAME', key: :bib_extract_name, clashes_with_config_save: true,
+         apply: ->(o, v) { o.merge!(bib_extract: true, bib_extract_name: v) }),
     spec(:bundle, '--bib-fix', 'Build; add missing entries and @string macros to the local .bib from bib_fix_sources and BIBINPUTS',
-         key: :bib_fix),
+         key: :bib_fix, clashes_with_config_save: true),
     spec(:bundle, '--bib-missing', 'Build; print only the keys of cited entries missing from the bibliography (regular output on errors)',
-         key: :bib_missing, no_trailing_newline: true),
+         key: :bib_missing, no_trailing_newline: true, clashes_with_config_save: true),
     spec(:bundle, '--make-indep',
          'Convert the paper in place to compile with --no-env: copy external styles to styles/, ' \
          'extract cited entries to <doc>.bib; originals saved in archive/old_ver_yy_mm_dd_hh_mm.zip',
-         short: '-I', key: :make_indep),
+         short: '-I', key: :make_indep, clashes_with_config_save: true),
     spec(:bundle, '--figs-archive-unused',
          'Build; move files under figs/ the paper does not read (keeping sources of used figures) ' \
          'and emptied directories to archive/figs/',
-         key: :figs_archive_unused),
+         key: :figs_archive_unused, clashes_with_config_save: true),
     spec(:bundle, '--dry-run', 'With -I, --bib-fix or --figs-archive-unused: show the changes without making them',
          key: :dry_run),
     spec(:bundle, '--[no-]styles-inject', 'Enable or disable isolating harvested styles into styles/ and injecting \input@path',
@@ -224,16 +229,17 @@ module LeeniOptionSpecs
     spec(:env, '--vscode-lw', 'Format diagnostics for VS Code LaTeX Workshop extension',
          key: :vscode_lw, apply: ->(o, _) { o.merge!(compile: true, vscode_lw: true, color: false) }),
     spec(:env, '--gitignore-init', 'Build; add LaTeX ignore rules to .gitignore; check git ignores no file the paper uses',
-         short: '-G', key: :gitignore_init)
+         short: '-G', key: :gitignore_init, clashes_with_config_save: true)
   ].freeze
 
   ARXIV_SPECS = [
     spec(:arxiv, '--arxiv', 'Prepare sanitized, flattened, submission-ready arXiv zip package',
-         key: :arxiv, packaging: true),
+         key: :arxiv, packaging: true, clashes_with_config_save: true),
     spec(:arxiv, '--arxiv-name', 'Specify custom output name for arXiv zip package',
-         arg: 'NAME', key: :arxiv_name, packaging: true, apply: ->(o, v) { o.merge!(arxiv: true, arxiv_name: v) }),
+         arg: 'NAME', key: :arxiv_name, packaging: true, clashes_with_config_save: true,
+         apply: ->(o, v) { o.merge!(arxiv: true, arxiv_name: v) }),
     spec(:arxiv, '--meta', 'Extract and display sanitized paper metadata and write arxiv_<file>_meta.txt',
-         key: :meta_only),
+         key: :meta_only, clashes_with_config_save: true),
     spec(:arxiv, '--[no-]arxiv-verify', 'Enable/disable sandbox compile plus exact PDF text verification (default: true)',
          key: :arxiv_verify),
     spec(:arxiv, '--[no-]arxiv-visual-verify', 'Enable/disable rendered PDF page verification (default: true; requires pdftoppm)',
@@ -284,7 +290,12 @@ module LeeniOptionSpecs
        zip: '--zip', zip_alone: '--zip-alone', arxiv: '--arxiv', sandbox: '--sandbox',
        bib_extract: '--bib-extract', bib_fix: '--bib-fix', bib_missing: '--bib-missing',
        figs_archive_unused: '--figs-archive-unused', gitignore_init: '--gitignore-init',
-       meta_only: '--meta' }.freeze].freeze
+       meta_only: '--meta' }.freeze].freeze,
+    [:analyze_log, '--analyze-log',
+     { clean_only: '--clean-only', make_indep: '--make-indep', zip: '--zip', zip_alone: '--zip-alone',
+       arxiv: '--arxiv', sandbox: '--sandbox', bib_extract: '--bib-extract', bib_fix: '--bib-fix',
+       bib_missing: '--bib-missing', figs_archive_unused: '--figs-archive-unused',
+       gitignore_init: '--gitignore-init', meta_only: '--meta' }.freeze].freeze
   ].freeze
 
   def self.by_group(group)

@@ -96,6 +96,6 @@ module LeeniBuildState
     return snap_sha != current_sha if snap_sha
     return false unless @build_start_time
 
-    stat_mtime_ns(stat) >= time_ns(@build_start_time) - RACY_STAT_WINDOW_NS
+    stat_mtime_ns(stat) >= time_ns(@build_start_time)
   end
 end

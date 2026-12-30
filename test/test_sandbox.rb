@@ -122,13 +122,15 @@ class TestSandbox < Minitest::Test
   def test_pruner_removes_sandboxes_without_a_project
     cache = File.join(@tmp, 'prune')
     orphan = File.join(cache, 'leeni', 'sandboxes', 'gone-0123456789abcdef', 'paper')
-    FileUtils.mkdir_p(orphan)
-    stale = Time.now - (2 * 3600)
-    FileUtils.touch([orphan, File.dirname(orphan)], mtime: stale)
+    warm = File.join(cache, 'leeni', 'sandboxes', 'warm-fedcba9876543210', 'paper')
+    FileUtils.mkdir_p([orphan, warm])
+    FileUtils.touch([orphan, File.dirname(orphan)], mtime: Time.now - (11 * 86_400))
+    FileUtils.touch([warm, File.dirname(warm)], mtime: Time.now - (2 * 3600))
     saved = ENV.fetch('XDG_CACHE_HOME', nil)
     ENV['XDG_CACHE_HOME'] = cache
     LeeniCachePruner.run(days: 10)
     refute_path_exists File.dirname(orphan)
+    assert_path_exists File.dirname(warm)
   ensure
     ENV['XDG_CACHE_HOME'] = saved
   end

@@ -17,7 +17,7 @@ require 'uri'
 
 module LeeniPlatform
   # Built from the class: the ready-made URI::RFC2396_PARSER constant is
-  # missing from older uri libraries (Ruby 3.2 ships 0.12.2).
+  # missing from older uri libraries (0.12.2, in Ruby 3.2.3).
   URI_PARSER = ::URI::RFC2396_Parser.new
 
   module_function

@@ -100,11 +100,11 @@ module Tooling
     out
   end
 
-  def script(name, *)
+  def script(name, *args)
     path = File.join(Dir.pwd, 'tools', name)
     raise "required entry point missing or not executable: tools/#{name}" unless File.file?(path) && File.executable?(path)
 
-    run(path, *)
+    run(path, *args)
   end
 
   def contained_path(path)

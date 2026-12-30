@@ -406,6 +406,7 @@ module LatexCLI
       bib: cfg['bib'],
       passes: (cfg['passes'] || LaTeXUtils::DEFAULT_PASSES).to_i.clamp(1, LaTeXUtils::MAX_PASSES),
       timeout: cfg['timeout'],
+      max_errors: (cfg['max_errors'] || LeeniErrorLimit::DEFAULT).to_i,
       time: cfg['time'] == true,
       lock: cfg.key?('lock') ? (cfg['lock'] == true) : true,
       score: false, color: cfg['color'], theme: cfg['theme'], theme_arg: nil,

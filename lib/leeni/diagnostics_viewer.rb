@@ -87,8 +87,16 @@ module LeeniDiagnosticsViewer
     else
       render_human(main_file, build_dir, by_tier, opts)
     end
+    emit_stopped_note(snapshot['stopped_after_errors'], opts)
 
     failed ? 1 : 0
+  end
+
+  def emit_stopped_note(count, opts)
+    return if count.nil? || opts[:json] || opts[:score]
+
+    note = LeeniErrorLimit.note(count.to_i)
+    opts[:llm] || opts[:compile] ? warn("leeni: note: #{note}") : puts(Rainbow("▸ #{note}").yellow)
   end
 
   def snapshot_failed?(snapshot, by_tier, opts)
@@ -147,7 +155,8 @@ module LeeniDiagnosticsViewer
       generated_at: snapshot['generated_at'],
       build_id: snapshot['build_id'],
       status: snapshot['status'],
-      sources: snapshot['sources']
+      sources: snapshot['sources'],
+      stopped_after_errors: snapshot['stopped_after_errors']
     }.compact
   end
 

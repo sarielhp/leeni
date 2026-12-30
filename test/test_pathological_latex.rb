@@ -345,8 +345,8 @@ class TestPathologicalLatex < Minitest::Test
     binary ? File.binwrite(path, content) : File.write(path, content)
   end
 
-  def compile(dir, *)
-    Open3.capture2e(BIN, '--compile', '--all', '--no-color', *, chdir: dir)
+  def compile(dir, *flags)
+    Open3.capture2e(BIN, '--compile', '--all', '--no-color', *flags, chdir: dir)
   end
 
   def document(body)

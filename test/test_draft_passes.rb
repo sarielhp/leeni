@@ -3,6 +3,7 @@
 
 require_relative 'test_env'
 require 'minitest/autorun'
+require 'minitest/mock'
 require 'tmpdir'
 require 'fileutils'
 
@@ -120,7 +121,7 @@ class TestDraftPasses < Minitest::Test
 
   def test_draft_command_and_log
     in_project(BIBLATEX_DOC, engine: 'pdflatex') do |b|
-      b.send(:setup_environment)
+      LaTeXUtils.stub(:command_available?, true) { b.send(:setup_environment) }
       refute_includes b.send(:build_latex_pass_cmd), '-draftmode'
       b.instance_variable_set(:@draft_pass, true)
       assert_includes b.send(:build_latex_pass_cmd), '-draftmode'
@@ -129,7 +130,7 @@ class TestDraftPasses < Minitest::Test
       assert_equal "a\nb\n", b.send(:strip_draft_notice, log)
     end
     in_project(BIBLATEX_DOC, engine: 'xelatex') do |b|
-      b.send(:setup_environment)
+      LaTeXUtils.stub(:command_available?, true) { b.send(:setup_environment) }
       b.instance_variable_set(:@draft_pass, true)
       assert_includes b.send(:build_latex_pass_cmd), '-no-pdf'
     end

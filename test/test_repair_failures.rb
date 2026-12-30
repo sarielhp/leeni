@@ -261,7 +261,7 @@ class TestRepairFailures < Minitest::Test
   def test_latex_pass_signal_termination_detected_and_handled
     with_project do |builder|
       LaTeXUtils.stub(:check_program, nil) do
-        builder.send(:setup_environment)
+        LaTeXUtils.stub(:command_available?, true) { builder.send(:setup_environment) }
         signaled_stat = Struct.new(:exitstatus, :termsig, :signaled?, :success?).new(nil, 11, true, false)
         builder.stub(:capture_pass_output, ['', signaled_stat]) do
           builder.stub(:report_errors, ->(_lgx) { @reported = true }) do

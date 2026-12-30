@@ -10,6 +10,7 @@
 require_relative 'tmp_space'
 require_relative 'relatex_synctex'
 require_relative 'draft_passes'
+require_relative 'error_limit'
 
 module LatexBuildRuntime
   # Raised when a build or diagnostics check fails, allowing run_build_steps
@@ -21,6 +22,7 @@ module LatexBuildRuntime
   # run waits for the PDF, and its word-level file must not be overwritten after it.
   include LeeniRelatexSynctex::Hooks
   include LatexDraftPasses
+  include LeeniErrorLimit::Hooks
 
   # A pass failed inside a .bbl older than the .bib files: the bibliography
   # predates the edit (often the fix for this very error), so it is dropped
@@ -298,11 +300,11 @@ module LatexBuildRuntime
     end
   end
 
-  def capture_pass_output(cmd_args, extra_env = {})
+  def capture_pass_output(cmd_args, extra_env = {}, watch: nil)
     timeout = (@options[:timeout] || ENV['LEENI_TIMEOUT'] || ENV['LATEX_IT_TIMEOUT'] || self.class::DEFAULT_PASS_TIMEOUT).to_i
     env = pass_environment.merge(extra_env)
     trace_command(env, cmd_args) if @options[:trace]
-    out, status = capture_command(env, cmd_args, timeout)
+    out, status = capture_command(env, cmd_args, timeout, watch)
     trace_status(status) if @options[:trace]
     $stdout.puts out if @options[:raw]
     [out, status]
@@ -314,20 +316,22 @@ module LatexBuildRuntime
     ["\n! Process Error: #{e.message}\n", err_status]
   end
 
-  def capture_command(env, cmd_args, timeout)
-    return LeeniPlatform.capture_group(env, *cmd_args) if timeout <= 0
+  def capture_command(env, cmd_args, timeout, watch = nil)
+    return LeeniPlatform.capture_group(env, *cmd_args) if timeout <= 0 && watch.nil?
 
-    capture_with_timeout(env, cmd_args, timeout)
+    capture_with_timeout(env, cmd_args, timeout.positive? ? timeout : nil, watch)
   end
 
-  def capture_with_timeout(env, cmd_args, timeout)
+  def capture_with_timeout(env, cmd_args, timeout, watch = nil)
     Open3.popen2e(env, *cmd_args, **LeeniPlatform.group_spawn_options) do |stdin, stdout_err, wait_thread|
       stdin.close
       output = +''
-      reader = Thread.new { read_process_output(stdout_err, output) }
+      reader = Thread.new { read_process_output(stdout_err, output, watch) { kill_process_group(wait_thread.pid) } }
       return timeout_result(wait_thread, reader, timeout) unless wait_thread.join(timeout)
 
       drain_reader(reader, output, wait_thread.pid)
+      return [output, self.class::ProcessResultStatus.new(1, false, nil, false)] if watch&.stopped?
+
       [output, wait_thread.value]
     ensure
       kill_process_group(wait_thread.pid) if wait_thread && (wait_thread.alive? || process_group_alive?(wait_thread.pid))
@@ -359,7 +363,9 @@ module LatexBuildRuntime
 
   def process_group_alive?(pgid) = LeeniPlatform.group_alive?(pgid)
 
-  def read_process_output(stream, output)
+  def read_process_output(stream, output, watch = nil, &)
+    return watch.read(stream, output, &) if watch
+
     LeeniPlatform.read_stream_safely(stream, output)
   end
 
@@ -379,14 +385,17 @@ module LatexBuildRuntime
 
     command = build_latex_pass_cmd
     write_pass_header(pass_log, command)
+    watch = error_watch
+    outputs_before = pass_outputs_before(watch)
     pass_started_at = @pass_started_at = Time.now
-    output, status = capture_pass_output(command)
+    output, status = capture_pass_output(command, watch: watch)
     return run_latex_pass(suffix) if !status.success? && seed_missing_aux(output)
 
     if killed_pass?(status, output)
       output = errors_before_kill + output
       discard_truncated_outputs(pass_started_at)
     end
+    settle_pass_outputs(watch, outputs_before, pass_started_at)
     output = strip_draft_notice(output)
     exit_status = process_exit_status(status)
     LeeniPlatform.retry_eintr { File.open(pass_log, 'ab') { |file| file.write(output) } }
@@ -522,10 +531,12 @@ module LatexBuildRuntime
   # A stale .bbl is replaced by an empty one, not removed: the engine would fall
   # back to the working-tree copy, which is just as stale. A successful build
   # replaces both. A stale .aux needs nothing: the failed pass has already
-  # rewritten it, and the rerun reads the new one. Each kind is dropped once.
+  # rewritten it, and the rerun reads the new one (one stopped at the error
+  # limit has put the old one back: it goes). Each kind is dropped once.
   def drop_stale_bbl
     (@stale_dropped ||= []) << @stale_bibliography
     LeeniPlatform.atomic_write(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
+    FileUtils.rm_f(File.join(@junk_dir, "#{@bfilename}.aux")) if @stale_bibliography == :aux && File.exist?(restored_mark)
   end
 
   def stale_bbl_failure?(pass_log)

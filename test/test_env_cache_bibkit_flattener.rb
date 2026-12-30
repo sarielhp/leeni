@@ -29,7 +29,7 @@ class TestEnvCacheBibkitFlattener < LeeniTestBase
       File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
       caller_opts = { engine: 'pdflatex', no_env: true, xelatex_preview: true }
       b = legacy_builder('paper.tex', caller_opts)
-      b.send(:setup_environment)
+      LaTeXUtils.stub(:command_available?, true) { b.send(:setup_environment) }
       assert_equal '/custom/tex/tree:', ENV.fetch('TEXINPUTS', nil), '--no-env must not mutate global ENV'
       assert_nil b.send(:pass_environment)['TEXINPUTS'], 'child pass_environment must unset TEXINPUTS'
       assert_equal true, caller_opts[:xelatex_preview]

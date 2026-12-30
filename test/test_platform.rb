@@ -10,6 +10,7 @@ require 'minitest/autorun'
 require 'minitest/mock'
 require 'tmpdir'
 require 'fileutils'
+require 'io/wait' # IO#wait_readable on Ruby 3.1
 
 load File.expand_path('../leeni', __dir__)
 
@@ -37,7 +38,7 @@ class TestPlatform < Minitest::Test
     assert_equal LeeniPlatform.file_uri(File.expand_path('x.tex')), LeeniPlatform.file_uri('x.tex')
   end
 
-  # URI::RFC2396_PARSER exists only in newer uri libraries: with Ruby 3.2 it
+  # URI::RFC2396_PARSER exists only in newer uri libraries: with Ruby 3.2.3 it
   # crashed every report that had terminal links.
   def test_sources_avoid_the_newer_uri_parser_constant
     sources = Dir[File.expand_path('../lib/leeni/*.rb', __dir__)] << File.expand_path('../leeni', __dir__)

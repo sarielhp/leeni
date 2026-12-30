@@ -53,6 +53,10 @@ module LeeniOptionSpecs
          apply: ->(o, v) { o.merge!(engine: LaTeXUtils.normalize_engine(v, strict: true), engine_explicit: true) }),
     spec(:pass, '--timeout', 'Maximum execution timeout allowed per pass in seconds',
          arg: 'SECONDS', type: Integer, key: :timeout, explicit: :explicit_timeout, config_key: 'timeout'),
+    spec(:pass, '--max-errors',
+         -> { "Stop a LaTeX pass after NUM errors (0: never; default: #{LeeniErrorLimit::DEFAULT}; -a, -r and -s run to the end)" },
+         arg: 'NUM', type: Integer, key: :max_errors, explicit: :explicit_max_errors, config_key: 'max_errors',
+         apply: ->(o, v) { o.merge!(max_errors: [v, 0].max, explicit_max_errors: true) }),
     spec(:pass, '--time', 'Show execution wall-clock time breakdown per compilation pass',
          short: '-T', key: :time, explicit: :explicit_time, config_key: 'time')
   ].freeze

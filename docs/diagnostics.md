@@ -124,6 +124,16 @@ l -a paper.tex
 
 ---
 
+### Error Limit (`--max-errors`)
+
+Any error fails the build, but TeX would still typeset the whole document. `leeni` stops a
+LaTeX pass after 20 errors and says so in the report (`build.stopped_after_errors` in
+`--json`), so the error count is then not a total, and alerts from later pages are missing.
+Change the limit with `--max-errors NUM` or `"max_errors"` in the configuration; `0` never
+stops. `-a`, `--raw` and `--score` always compile to the end.
+
+---
+
 ## 4. Proactive Semantic Checks
 
 `leeni` includes proactive checks that catch subtle bugs before or during compilation:

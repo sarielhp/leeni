@@ -34,8 +34,8 @@ class TestArxivRunnerReview < Minitest::Test
     end
   end
 
-  def run_tool(dir, *)
-    Open3.capture2e('ruby', RUNNER, dir, *)
+  def run_tool(dir, *args)
+    Open3.capture2e('ruby', RUNNER, dir, *args)
   end
 
   def failed_report(dir, output, status)

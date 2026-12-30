@@ -83,4 +83,12 @@ class TestPresenters < Minitest::Test
     assert_equal true, parsed['success']
     assert_equal 'doc.pdf', parsed['pdf_path']
   end
+
+  # -llm named the first error's file for a count that covers every file.
+  def test_truncation_note_does_not_blame_the_first_file
+    errs = %w[a b].flat_map { |f| (1..4).map { |n| { file: "#{f}.tex", line: n, message: 'Undefined control sequence.', tier: 'errors' } } }
+    io = StringIO.new
+    LaTeXAgentPresenter.new.render_diagnostics(errors: errs, io: io)
+    assert_includes io.string, "leeni: note: 3 more errors truncated (resolve initial errors first)\n"
+  end
 end

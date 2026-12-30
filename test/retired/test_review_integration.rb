@@ -17,10 +17,10 @@ class TestReviewIntegration < Minitest::Test
     end
   end
 
-  def run_cli(dir, *)
+  def run_cli(dir, *flags)
     cache_dir = File.join(dir, 'junk', 'texmf-cache')
     FileUtils.mkdir_p(cache_dir)
-    Open3.capture2e({ 'TEXMFCACHE' => cache_dir }, BIN, *, chdir: dir)
+    Open3.capture2e({ 'TEXMFCACHE' => cache_dir }, BIN, *flags, chdir: dir)
   end
 
   def document(body)

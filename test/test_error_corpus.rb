@@ -122,7 +122,7 @@ class TestErrorCorpus < Minitest::Test
       m = LLM_LOCATION.match(line)
       m && [File.basename(m[:file]), m[:line].to_i]
     end
-    assert_match(/errors? in \S+ truncated/, llm, "-llm dropped errors without saying so:\n#{llm}") if llm_locs.size < json_locs.size
+    assert_match(/errors? truncated/, llm, "-llm dropped errors without saying so:\n#{llm}") if llm_locs.size < json_locs.size
     assert_equal json_locs.first(llm_locs.size), llm_locs, "-llm and --json disagree on error locations:\n#{llm}"
   end
 

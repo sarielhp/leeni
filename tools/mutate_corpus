@@ -232,7 +232,7 @@ module MutateCorpus
 
     llm = llm_locations(llm_run[:output])
     json = json_locations(errors)
-    truncated = llm_run[:output].match?(/errors? in \S+ truncated/)
+    truncated = llm_run[:output].match?(/errors? truncated/)
     truncated ? llm != json.first(llm.size) : llm.sort != json.sort
   end
 

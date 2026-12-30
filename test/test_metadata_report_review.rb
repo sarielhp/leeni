@@ -28,8 +28,8 @@ class TestMetadataReportReview < Minitest::Test
       "\\begin{document}\\maketitle Example.\\end{document}\n"
   end
 
-  def run_report(dir, *)
-    Open3.capture2e('ruby', BIN, dir, *)
+  def run_report(dir, *args)
+    Open3.capture2e('ruby', BIN, dir, *args)
   end
 
   def test_source_checksum_mismatch_fails_without_report

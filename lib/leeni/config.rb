@@ -46,6 +46,10 @@ module LaTeXConfig
       // regular (--[no-]draft-passes).
       "draft_passes": false,
 
+      // Stop a LaTeX pass after this many errors; 0: compile to the end (--max-errors).
+      // -a, --raw and --score always compile to the end.
+      "max_errors": 20,
+
       // Run makeindex on target when .idx changes (--[no-]index)
       "index": false,
 

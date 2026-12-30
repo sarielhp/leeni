@@ -9,6 +9,7 @@
 
 require_relative 'diagnostics_snapshot'
 require_relative 'diagnostic_record'
+require_relative 'error_limit'
 require_relative 'error_catalog'
 require_relative 'box_context'
 require_relative 'compile_format'
@@ -167,7 +168,7 @@ module LaTeXDiagnostics
     display_analyzed_diagnostics(analysis)
   end
 
-  def write_diagnostics_snapshot(analysis, failed: false, status: nil, log_tail: nil)
+  def write_diagnostics_snapshot(analysis, failed: false, status: nil, log_tail: nil, stopped_after: nil)
     build_dir = diagnostics_junk_dir
     return if LeeniDiagnosticsSnapshot.skip?(@options, build_dir)
 
@@ -183,6 +184,7 @@ module LaTeXDiagnostics
       final_profile: @options && @options[:final] == true,
       sources: snapshot_sources, records_by_tier: records_by_tier, log_tail: log_tail
     )
+    payload[:stopped_after_errors] = stopped_after if stopped_after
     LeeniDiagnosticsSnapshot.write!(build_dir: build_dir, main_file: @filename, payload: payload)
   rescue StandardError
     nil

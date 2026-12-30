@@ -48,6 +48,7 @@ l --json paper.tex
 | *(none)* | `--force-file` | flag | `false` | Force using specified file even if it matches `exclude_main_tex`. |
 | `-u` | `--single-pass`| flag | `false` | Execute exactly 1 LaTeX pass without BibTeX/Biber or convergence passes. |
 | `-n` | `--passes` | integer (1–10)| `5` | Maximum number of LaTeX compilation passes. |
+| | `--max-errors` | integer | `20` | Stop a LaTeX pass after this many errors (`0`: never). `-a`, `--raw`, `--score` compile to the end. |
 | `-b` | `--[no-]bib` | boolean | auto | Force or skip bibliography pass (Biber or BibTeX). |
 | *(none)* | `--[no-]index` | boolean | `false` | Run `makeindex` when `.idx` changes. |
 | `-e` | `--engine` | `x`,`l`,`p` | `x` (`xelatex`)| Compiler: `x` (`xelatex`), `l` (`lualatex`), `p` (`pdflatex`). |
@@ -103,6 +104,7 @@ Global file: `~/.config/leeni/config.jsonc`.
   "main_file": "paper.tex",          // string (explicit main document to compile)
   "engine": "xelatex",               // "xelatex" | "lualatex" | "pdflatex"
   "passes": 5,                       // 1 .. 10
+  "max_errors": 20,                  // 0: compile to the end
   // Set "junk_dir": "junk" only for a project-local build directory.
   "index": false,                    // boolean (makeindex)
   "update_on_diff": false,           // boolean (suppress PDF write if text unchanged)

@@ -39,6 +39,10 @@ This creates `.l.jsonc` pre-populated with default settings and comments:
   // Skip PDF output on passes certain to be followed by another (--[no-]draft-passes)
   "draft_passes": false,
 
+  // Stop a LaTeX pass after this many errors; 0: compile to the end (--max-errors).
+  // -a, --raw and --score always compile to the end.
+  "max_errors": 20,
+
   // Enable diff-based PDF replacement (requires pdftotext)
   "update_on_diff": false,
 

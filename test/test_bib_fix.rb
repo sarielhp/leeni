@@ -52,8 +52,8 @@ class TestBibFix < LeeniTestBase
     end
   end
 
-  def leeni(env, dir, *)
-    out, status = Open3.capture2e(env, BIN, '--no-color', *, 'paper.tex', chdir: dir)
+  def leeni(env, dir, *flags)
+    out, status = Open3.capture2e(env, BIN, '--no-color', *flags, 'paper.tex', chdir: dir)
     [strip_ansi(out), status.exitstatus]
   end
 

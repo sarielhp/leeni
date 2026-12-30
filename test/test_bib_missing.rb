@@ -78,8 +78,8 @@ class TestBibMissing < LeeniTestBase
     refute(options.values_at(:llm, :json, :compile, :emacs, :trace).any?)
   end
 
-  def run_paper(dir, *, bin: BIN)
-    Open3.capture3(bin, *, 'paper.tex', chdir: dir)
+  def run_paper(dir, *flags, bin: BIN)
+    Open3.capture3(bin, *flags, 'paper.tex', chdir: dir)
   end
 
   def assert_lists_missing_keys(paper, bin: BIN)

@@ -28,7 +28,7 @@ class TestSecurityHardening < LeeniTestBase
     Dir.chdir(@dir) do
       File.write('paper.tex', "\\documentclass{article}\\begin{document}ok\\end{document}\n")
       builder = legacy_builder('paper.tex', { engine: 'pdflatex' })
-      builder.send(:setup_environment)
+      LaTeXUtils.stub(:command_available?, true) { builder.send(:setup_environment) }
       cmd = builder.send(:build_latex_pass_cmd)
       assert_includes cmd, '-jobname=paper'
       assert_match(/\\detokenize\{paper\.tex\}/, cmd.last)
@@ -36,7 +36,7 @@ class TestSecurityHardening < LeeniTestBase
       bad_name = 'evil"}\immediate\write18{id}.tex'
       File.write(bad_name, "\\documentclass{article}\\begin{document}x\\end{document}\n")
       bad_builder = legacy_builder(bad_name, { engine: 'pdflatex' })
-      bad_builder.send(:setup_environment)
+      LaTeXUtils.stub(:command_available?, true) { bad_builder.send(:setup_environment) }
       assert_raises(ArgumentError) { bad_builder.send(:build_latex_pass_cmd) }
     end
   end

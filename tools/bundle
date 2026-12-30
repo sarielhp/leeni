@@ -61,6 +61,7 @@ module LatexBundler
     error_catalog_data.rb
     error_catalog_lookup.rb
     box_context.rb
+    error_limit.rb
     compile_format.rb
     presenters.rb
     diagnostic_formatting.rb

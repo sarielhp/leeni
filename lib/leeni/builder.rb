@@ -55,6 +55,7 @@ class LatexBuilder
   # once, before its errors are reported.
   TRANSIENT_ERRORS = /\APackage pgf Error: No shape named .* is known/
   TEX_ERROR_LINE = /^(?:! |\S+:\d+: )(.*)/
+  TRANSIENT_ERROR_LINE = /\A(?:! |\S+:\d+: )#{TRANSIENT_ERRORS.source.delete_prefix('\A')}/n
 
   MAX_BIB_RUNS = 2
   # TeX error context ("l.12 ...") and the trace header echo document text, which

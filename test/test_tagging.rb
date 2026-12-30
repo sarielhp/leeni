@@ -54,8 +54,8 @@ class TestTagging < LeeniTestBase
     end
   end
 
-  def pass_input(*)
-    b = legacy_builder(*)
+  def pass_input(*args)
+    b = legacy_builder(*args)
     b.instance_variable_set(:@latex_flags, [])
     b.send(:build_latex_pass_cmd)
   end

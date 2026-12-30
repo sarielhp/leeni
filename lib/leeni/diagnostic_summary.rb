@@ -590,7 +590,10 @@ module LaTeXDiagnostics
         whatevers: show_non_errors ? analysis.whatevers : [],
         io: io
       )
-      emit_compile_cascade_notice(cascade_info, io: io) unless @options[:vscode_lw]
+      unless @options[:vscode_lw]
+        emit_compile_cascade_notice(cascade_info, io: io)
+        emit_stopped_note(content, io: io)
+      end
       raise LatexBuildRuntime::BuildFailed
     end
 
@@ -602,6 +605,18 @@ module LaTeXDiagnostics
       presenter = LaTeXAgentPresenter.new(@options)
       presenter.render_diagnostics(errors: errors, alerts: alerts, error_count: analysis.errors.size, log_tail: log_tail,
                                    file: @filename, io: io)
+      emit_stopped_note(content, io: io)
+    end
+
+    # Says that TeX was stopped at the error limit: the error counts are not totals.
+    def emit_stopped_note(content, io:)
+      count = LeeniErrorLimit.stopped_after(content)
+      return unless count
+
+      note = LeeniErrorLimit.note(count)
+      return io.puts("leeni: note: #{note}") if compile_mode?
+
+      io.puts Rainbow(LaTeXUtils.wrap_text("▸ #{note}", width: terminal_columns)).yellow
     end
 
     # A failed pass reports its errors and, as -llm does, its alerts: a silent
@@ -611,7 +626,7 @@ module LaTeXDiagnostics
       alerts = tier_suppressed?(:alerts) ? [] : records[:alerts]
       errors = records[:errors].empty? ? [unclassified_failure_record] : records[:errors]
       result = LaTeXDiagnosticResult.new(
-        build: json_build_report,
+        build: { **json_build_report.to_h, stopped_after_errors: LeeniErrorLimit.stopped_after(content) }.compact,
         success: false,
         exit_code: 1,
         pdf_path: nil,
@@ -679,7 +694,7 @@ module LaTeXDiagnostics
       content = LaTeXUtils.filter_subcommand_noise(raw)
       analysis = analyze_failed_log(content)
       log_tail = analysis.errors.empty? ? content.to_s.lines.last(10).join : nil
-      write_diagnostics_snapshot(analysis, failed: true, log_tail: log_tail)
+      write_diagnostics_snapshot(analysis, failed: true, log_tail: log_tail, stopped_after: LeeniErrorLimit.stopped_after(content))
       return report_compile_mode_errors(analysis, content, io: io) if compile_mode?
 
       errors = analysis.errors
@@ -692,6 +707,7 @@ module LaTeXDiagnostics
         _num_warnings, _num_errors = print_diagnostics_body([], displayed_errors, fallback_lines: fallback, tier_label: 'errors', io: io)
       end
       print_cascade_notice(cascade_info, io: io) if cascade_info
+      emit_stopped_note(content, io: io)
 
       io.puts "See #{loga} for full error details." if @options[:verbose] || fallback.any? || errors.empty?
       report_error_summary(analysis, raw, io: io)

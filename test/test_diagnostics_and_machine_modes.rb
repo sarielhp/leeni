@@ -58,7 +58,7 @@ class TestDiagnosticsAndMachineModes < LeeniTestBase
       File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
       b = legacy_builder('paper.tex', { engine: 'pdflatex', force: true, lock: false })
       b.stub(:run_convergence_loop_with_recovery, -> { raise LatexBuildRuntime::BuildFailed }) do
-        capture_io { refute b.run! }
+        LaTeXUtils.stub(:command_available?, true) { capture_io { refute b.run! } }
       end
       record = LeeniProjectRecord.read(b.junk_dir)
       assert record

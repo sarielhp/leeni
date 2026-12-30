@@ -12,7 +12,7 @@ require 'set'
 module LaTeXFlattener
   LITERAL_ENV_OPEN = /\\begin\{(?<env>verbatim\*?|Verbatim|BVerbatim|LVerbatim|lstlisting|minted|comment)\}/
   INLINE_VERB_OPEN = /\\verb\*?(?![a-zA-Z])(?<vdelim>[^\s])[^\n]*?\k<vdelim>/
-  INLINE_CODE_OPEN = /\\(?:lstinline|mintinline)\*?(?:\[[^\]]*\])?(?:\{[^}]+\})?(?:\{[^{}]*\}|(?<cdelim>[^\sa-zA-Z{])[^\n]*?\k<cdelim>)/
+  INLINE_CODE_OPEN = /\\(?<code_cmd>lstinline|mintinline)(?![a-zA-Z])\*?(?:\[[^\]]*\])?/
   LITERAL_TOKEN = /#{LITERAL_ENV_OPEN.source}|#{INLINE_VERB_OPEN.source}|#{INLINE_CODE_OPEN.source}/
 
   # Splits `content` into alternating non-literal chunks (yielded) and literal
@@ -43,18 +43,65 @@ module LaTeXFlattener
   end
 
   def self.literal_span_end(content, match, missing_ends)
-    env = match[:env]
-    return match.end(0) unless env
-    return nil if missing_ends.include?(env)
+    if (env = match[:env])
+      return nil if missing_ends.include?(env)
 
-    close_tag = "\\end{#{env}}"
-    close_idx = content.index(close_tag, match.end(0))
-    if close_idx
-      close_idx + close_tag.length
+      close_tag = "\\end{#{env}}"
+      close_idx = content.index(close_tag, match.end(0))
+      if close_idx
+        close_idx + close_tag.length
+      else
+        missing_ends << env
+        nil
+      end
+    elsif match[:code_cmd]
+      inline_code_span_end(content, match.end(0), match[:code_cmd])
     else
-      missing_ends << env
-      nil
+      match.end(0)
     end
+  end
+
+  def self.skip_hspaces(content, pos)
+    pos += 1 while pos < content.length && [' ', "\t"].include?(content[pos])
+    pos
+  end
+
+  def self.inline_code_span_end(content, pos, cmd)
+    pos = skip_hspaces(content, pos)
+    if cmd == 'mintinline'
+      pos = literal_brace_end(content, pos)
+      return nil unless pos
+
+      pos = skip_hspaces(content, pos)
+    end
+    ch = content[pos]
+    return nil unless ch
+    return literal_brace_end(content, pos) if ch == '{'
+    return nil if ch.match?(/[\sa-zA-Z]/)
+
+    eol = content.index("\n", pos + 1) || content.length
+    close = content.index(ch, pos + 1)
+    close && close < eol ? close + 1 : nil
+  end
+
+  def self.literal_brace_end(content, start)
+    return nil unless content[start] == '{'
+
+    depth = 0
+    i = start
+    while i < content.length
+      ch = content[i]
+      if ch == '\\'
+        i += 2
+        next
+      end
+      depth += 1 if ch == '{'
+      depth -= 1 if ch == '}'
+      return i + 1 if depth.zero?
+
+      i += 1
+    end
+    nil
   end
 
   def self.flatten(main_tex, base_dir = '.', strip_patterns = nil, strip_comments: true)

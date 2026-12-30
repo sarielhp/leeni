@@ -259,9 +259,18 @@ class TestFlattener < Minitest::Test
   end
 
   def test_flattener_fuzz2_regressions
-    # Literal inline code and comment environments are protected
+    # Literal inline code and comment environments are protected (including nested braces)
     assert_equal "\\lstinline|a%b| tail\n", LaTeXFlattener.strip_comments("\\lstinline|a%b| tail\n")
     assert_equal "\\mintinline{tex}{a%b} tail\n", LaTeXFlattener.strip_comments("\\mintinline{tex}{a%b} tail\n")
+    assert_equal "\\mintinline{tex}{\\input{a}%b} tail\n",
+                 LaTeXFlattener.strip_comments("\\mintinline{tex}{\\input{a}%b} tail\n")
+    Dir.mktmpdir('leeni_mintinline_test') do |dir|
+      File.write(File.join(dir, 'a.tex'), "AAA\n")
+      main = File.join(dir, 'main.tex')
+      File.write(main, "\\mintinline{tex}{\\input{a}}\n\\lstinline{\\input{a}}\n")
+      out = LaTeXFlattener.flatten(main, dir)
+      assert_equal "\\mintinline{tex}{\\input{a}}\n\\lstinline{\\input{a}}\n", out
+    end
     assert_equal "\\begin{comment}50%\\end{comment}\n", LaTeXFlattener.strip_comments("\\begin{comment}50%\\end{comment}\n")
 
     # Metacharacters in strip_patterns match literally (no double Regexp.escape); empty tokens ignored

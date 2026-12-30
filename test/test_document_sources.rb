@@ -104,6 +104,20 @@ class TestDocumentSources < LeeniTestBase
     end
   end
 
+  def test_fuzz3_encoding_nul_and_tilde_guards
+    Dir.mktmpdir('leeni_doc_sources_fuzz3') do |dir|
+      Dir.chdir(dir) do
+        File.write('a.tex', "%\n")
+        File.binwrite('junk.fls', "PWD /bad\0dir\nPWD #{dir}\nINPUT bad\xFF.tex\nINPUT bad\0.tex\nINPUT a.tex\n")
+        sources = LeeniDocumentSources.load('junk.fls', junk_dir: 'junk')
+        refute_nil sources
+        assert_equal ['a.tex'], sources.tex_files
+        refute sources.allows?("a\0b.tex")
+        refute sources.allows?('~nosuchuser_xyz/foo.tex')
+      end
+    end
+  end
+
   def with_env(vars)
     saved = vars.keys.to_h { |k| [k, ENV.fetch(k, nil)] }
     vars.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }

@@ -108,6 +108,28 @@ class TestBblProvenance < LeeniTestBase
     end
   end
 
+  def test_fuzz3_target_isolation_nul_and_nil_guards
+    Dir.mktmpdir('leeni_prov_fuzz3') do |dir|
+      bib = File.join(dir, 'refs.bib')
+      a_bbl = File.join(dir, 'a.bbl')
+      b_bbl = File.join(dir, 'b.bbl')
+      File.write(bib, "@misc{k}\n")
+      File.write(a_bbl, "same\n")
+      File.write(b_bbl, "same\n")
+      blg = File.join(dir, 'main.blg')
+      File.binwrite(blg, "INFO - Found BibTeX data source 'bad\0.bib'\nDatabase file #1: bad\0.bib\n")
+      assert_equal [], P.logged_inputs(:biber, blg, dir, {})
+      assert_equal [], P.logged_inputs(:bibtex, blg, dir, {})
+
+      P.record(dir, a_bbl, [bib])
+      assert_nil P.stale_verdict(dir, b_bbl)
+      refute P.covers?(dir, [bib], bbl: b_bbl)
+      P.record(dir, b_bbl, [])
+      refute_nil P.stale_verdict(dir, a_bbl)
+      P.record(dir, nil, [bib]) # no crash
+    end
+  end
+
   private
 
   def options = { engine: 'pdflatex', passes: 4, lock: false, force: true }

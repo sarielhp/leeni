@@ -40,7 +40,7 @@ class LeeniDocumentSources
     return nil if pass_started_at && File.mtime(fls_path) < pass_started_at - MTIME_SLACK
 
     stat = File.stat(fls_path)
-    key = [File.expand_path(fls_path), stat.mtime, stat.size, junk_dir, Dir.pwd]
+    key = [File.expand_path(fls_path), stat.mtime, stat.ctime, stat.ino, stat.size, junk_dir, Dir.pwd]
     @last = [key, new(fls_path, junk_dir: junk_dir)] unless @last&.first == key
     sources = @last.last
     sources unless sources.inputs.empty? # unreadable or cut off: it names nothing
@@ -87,6 +87,8 @@ class LeeniDocumentSources
     return true if TOOL_EXTENSIONS.include?(File.extname(path).downcase)
 
     [@root, @junk_abs].any? { |dir| @real_inputs.include?(real(File.expand_path(path, dir))) }
+  rescue ArgumentError
+    false
   end
 
   private
@@ -95,15 +97,26 @@ class LeeniDocumentSources
   # which leeni sets to the project root.
   def read_inputs(fls_path)
     pwd = @root
-    File.foreach(fls_path).filter_map do |line|
+    File.foreach(fls_path, encoding: 'UTF-8').filter_map do |raw_line|
+      line = raw_line.valid_encoding? ? raw_line : raw_line.scrub
+      next if line.include?("\0")
+
       pwd = line.delete_prefix('PWD ').strip if line.start_with?('PWD ')
       next unless line.start_with?('INPUT ')
 
       path = line.delete_prefix('INPUT ').strip
-      File.expand_path(path, pwd) unless path.empty?
+      next if path.empty?
+
+      expand_safe(path, pwd)
     end.uniq
   rescue SystemCallError, ArgumentError
     []
+  end
+
+  def expand_safe(path, base)
+    File.expand_path(path, base)
+  rescue ArgumentError
+    nil
   end
 
   # Compared, not shown: case-folded on Windows, where c:/ and C:/ are one path.

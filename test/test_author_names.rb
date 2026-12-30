@@ -108,4 +108,27 @@ class TestAuthorNames < Minitest::Test
       assert_equal ['Ann Lee'], LaTeXMetaExtractor.extract_author_names(source, definitions: definitions)
     end
   end
+
+  def test_meta_extractor_fuzz3_regressions
+    assert_equal 'Real T', LaTeXMetaExtractor.extract_title("% \\title{Fake T}\n\\title{Real T}")
+    assert_equal 'Real T cont', LaTeXMetaExtractor.extract_title("\\title{Real T % hidden\n cont}")
+    assert_equal 'Real.', LaTeXMetaExtractor.extract_abstract(
+      "% \\begin{abstract}Fake.\\end{abstract}\n\\begin{abstract}Real.\\end{abstract}"
+    )
+    assert_equal 'Costs $5 today', LaTeXMetaExtractor.extract_title('\\title{Costs \\$5 today}')
+    refute_equal ['rew{Jones}'], names_for('\\author{\\andrew{Jones}}')
+    assert_equal ['Alice'], names_for('\\author{Alice \\orcidlink {0000-0001}}')
+    defs = '\\newcommand{\\dt}[1][Google]{\\thanks{#1}}'
+    assert_equal ['Alice {Affil}'],
+                 LaTeXMetaExtractor.extract_author_names('\\author{Alice \\dt[NSF]{Affil}}', definitions: defs)
+    assert_equal 'Untitled', LaTeXMetaExtractor.extract_title("\xFF".dup.force_encoding(Encoding::UTF_8))
+
+    require 'timeout'
+    Timeout.timeout(1) do
+      LaTeXMetaExtractor.clean_latex_formatting("#{'\\emph{' * 5_000}x#{'}' * 5_000}")
+      LaTeXMetaExtractor.extract_author_blocks('\\author{' * 5_000)
+      LaTeXMetaExtractor.author_note_wrappers('\\newcommand{\\a}{\\thanks{' * 2_000)
+      LaTeXMetaExtractor.protect_math('$x$ ' * 50_000) { |t| t }
+    end
+  end
 end

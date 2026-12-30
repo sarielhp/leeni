@@ -91,6 +91,33 @@ module LaTeXMetaExtractor
     count
   end
 
+  def self.sanitize_utf8(text)
+    str = text.to_s
+    str.valid_encoding? ? str : str.dup.force_encoding(Encoding::UTF_8).scrub
+  end
+
+  # Maps each unescaped '{' offset to the index of its matching '}'.
+  def self.build_brace_matches(text)
+    matches = {}
+    stack = []
+    i = 0
+    len = text.length
+    while i < len
+      ch = text[i]
+      if ch == '\\'
+        i += 2
+        next
+      end
+      if ch == '{'
+        stack << i
+      elsif ch == '}' && stack.any?
+        matches[stack.pop] = i
+      end
+      i += 1
+    end
+    matches
+  end
+
   def self.extract_balanced_braces(text, start_pos)
     return nil if start_pos.nil? || text[start_pos] != '{'
 
@@ -99,9 +126,13 @@ module LaTeXMetaExtractor
     len = text.length
     while i < len
       c = text[i]
-      if c == '{' && preceding_backslash_count(text, i).even?
+      if c == '\\'
+        i += 2
+        next
+      end
+      if c == '{'
         depth += 1
-      elsif c == '}' && preceding_backslash_count(text, i).even?
+      elsif c == '}'
         depth -= 1
         return text[(start_pos + 1)...i] if depth.zero?
       end
@@ -111,6 +142,7 @@ module LaTeXMetaExtractor
   end
 
   def self.find_macro_content(text, macro_name)
+    text = sanitize_utf8(text)
     pattern = /\\#{Regexp.escape(macro_name)}(?:\[[^\]]*\])?\s*\{/
     idx = text.index(pattern)
     return nil unless idx
@@ -119,18 +151,64 @@ module LaTeXMetaExtractor
     extract_balanced_braces(text, brace_start)
   end
 
+  # Single-pass O(n) stack unwrapper/stripper mutating `str` in place.
   def self.unwrap_macros(str, macros, replace_with_inner: false)
-    macros.each do |macro|
-      while (idx = str.index(/\\#{macro}\s*\{/))
-        brace_start = str.index('{', idx)
-        inner = extract_balanced_braces(str, brace_start)
-        break unless inner
+    return str if macros.empty? || !str.include?('\\')
 
-        replacement = replace_with_inner ? inner : ''
-        str[idx..(brace_start + inner.length + 1)] = replacement
+    open_re = /\\(?:#{Regexp.union(macros).source})(?![A-Za-z@])\s*\{/
+    mode = replace_with_inner ? :unwrap : :strip
+    str.replace(unwrap_macros_scan(str, open_re, mode))
+  end
+
+  def self.unwrap_macros_scan(str, open_re, mode)
+    frames = []
+    buf = +''
+    i = 0
+    len = str.length
+    while i < len
+      ch = str[i]
+      if ch == '\\'
+        i, buf = consume_unwrap_backslash(str, i, open_re, mode, frames, buf)
+      elsif ch == '{'
+        frames << [buf, :keep, '{']
+        buf = +''
+        i += 1
+      elsif ch == '}' && frames.any?
+        buf = close_unwrap_frame(frames.pop, buf)
+        i += 1
+      else
+        next_special = str.index(/[\\{}]/, i) || len
+        buf << str[i...next_special]
+        i = next_special
       end
     end
-    str
+    buf = close_unclosed_frame(frames.pop, buf) while frames.any?
+    buf
+  end
+
+  def self.consume_unwrap_backslash(str, idx, open_re, mode, frames, buf)
+    m = open_re.match(str, idx)
+    if m && m.begin(0) == idx
+      frames << [buf, mode, m[0]]
+      [m.end(0), +'']
+    else
+      buf << str[idx, 2]
+      [idx + 2, buf]
+    end
+  end
+
+  def self.close_unwrap_frame(frame, buf)
+    prev, frame_mode, prefix = frame
+    case frame_mode
+    when :keep then prev << prefix << buf << '}'
+    when :unwrap then prev << buf
+    when :strip then prev
+    end
+  end
+
+  def self.close_unclosed_frame(frame, buf)
+    prev, _mode, prefix = frame
+    prev << prefix << buf
   end
 
   def self.clean_latex_formatting(text)
@@ -188,15 +266,16 @@ module LaTeXMetaExtractor
     return '' if text.nil?
 
     str = text.dup
+    str.gsub!(/\\([\\$])/) { |m| m == '\\$' ? "\u0000D\u0000" : m }
     str.gsub!(MATH_TOKEN_PATTERN) { MATH_REPLACEMENTS[Regexp.last_match(1)] }
     str.gsub!(MATH_FONT_PATTERN, '\1')
     str.gsub!(MATH_SQRT_PATTERN, '√(\1)')
     str.gsub!(MATH_INLINE_PATTERN, '\1')
-    str.delete('$')
+    str.delete('$').gsub("\u0000D\u0000", '$')
   end
 
   def self.extract_title(content)
-    raw = find_macro_content(content, 'title')
+    raw = find_macro_content(strip_tex_comments(sanitize_utf8(content)), 'title')
     return 'Untitled' if raw.nil? || raw.strip.empty?
 
     clean = clean_latex_formatting(raw)
@@ -225,72 +304,85 @@ module LaTeXMetaExtractor
   def self.strip_tex_comments(text) = text.gsub(TEX_COMMENT) { Regexp.last_match(1) }
 
   AUTHOR_NOTE_MACROS = %w[thanks footnote affil orcid email inst institution address].freeze
-  MACRO_DEFINITION = /\\(?:(?:re|provide)?newcommand\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(?:\s*\[[^\]]*\])?|
+  MACRO_DEFINITION = /\\(?:(?:re|provide)?newcommand\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[[^\]]*\])?|
                       [gex]?def\s*\\([A-Za-z@]+)([^{]*))\s*\{/x
 
   # Document macros whose body is an author note, as in
-  # \newcommand{\DrorThanks}[1]{\thanks{Google; #1}}: name => argument count.
+  # \newcommand{\DrorThanks}[1]{\thanks{Google; #1}}: name => [argc, has_opt].
   def self.author_note_wrappers(definitions)
     notes = /\\(?:#{AUTHOR_NOTE_MACROS.join('|')})(?![A-Za-z])/
+    source = strip_tex_comments(sanitize_utf8(definitions))
+    matches = build_brace_matches(source)
     wrappers = {}
-    strip_tex_comments(definitions).scan(MACRO_DEFINITION) do
+    source.scan(MACRO_DEFINITION) do
       match = Regexp.last_match
-      body = extract_balanced_braces(match.string, match.end(0) - 1)
-      next unless body&.match?(notes)
+      open = match.end(0) - 1
+      close = matches[open]
+      next unless close && source[(open + 1)...close].match?(notes)
 
-      wrappers[match[1] || match[3]] = match[1] ? match[2].to_i : match[4].count('#')
+      if match[1]
+        wrappers[match[1]] = [match[2].to_i, !match[3].nil?]
+      else
+        wrappers[match[4]] = [match[5].count('#'), false]
+      end
     end
     wrappers
   end
 
-  # Removes each call of \name together with its argc braced arguments.
-  def self.remove_macro_calls(str, name, argc)
+  # Removes each call of \name together with its optional [...] and mandatory braced arguments.
+  def self.remove_macro_calls(str, name, argc, optional: false)
     call = /\\#{Regexp.escape(name)}(?![A-Za-z@])/
+    mandatory = optional ? [argc - 1, 0].max : argc
     while (match = str.match(call))
-      finish = match.end(0)
-      argc.times do
-        brace = finish + (str[finish..][/\A\s*/]&.length || 0)
-        inner = extract_balanced_braces(str, brace)
-        break unless inner
-
-        finish = brace + inner.length + 2
-      end
+      finish = consume_macro_call_args(str, match.end(0), mandatory, optional: optional)
       str[match.begin(0)...finish] = ''
     end
     str
   end
 
+  def self.consume_macro_call_args(str, finish, mandatory, optional:)
+    if optional
+      opt_start = finish + (str[finish..][/\A\s*/]&.length || 0)
+      opt_end = str[opt_start] == '[' ? str.index(']', opt_start + 1) : nil
+      finish = opt_end + 1 if opt_end
+    end
+    mandatory.times do
+      brace = finish + (str[finish..][/\A\s*/]&.length || 0)
+      inner = extract_balanced_braces(str, brace)
+      break unless inner
+
+      finish = brace + inner.length + 2
+    end
+    finish
+  end
+
   def self.extract_author_blocks(content)
-    content = strip_tex_comments(content)
+    content = strip_tex_comments(sanitize_utf8(content))
+    matches = build_brace_matches(content)
     raw_blocks = []
     content.scan(/\\author(?:\[[^\]]*\])?\s*\{/) do
-      idx = Regexp.last_match.begin(0)
-      brace_start = content.index('{', idx)
-      raw = extract_balanced_braces(content, brace_start)
-      raw_blocks << raw if raw
+      brace_start = Regexp.last_match.end(0) - 1
+      close = matches[brace_start]
+      raw_blocks << content[(brace_start + 1)...close] if close
     end
     raw_blocks
   end
 
   def self.clean_author_block(raw, wrappers = {})
     str = raw.dup
-    wrappers.each { |name, argc| remove_macro_calls(str, name, argc) }
-    AUTHOR_NOTE_MACROS.each do |macro|
-      while (idx = str.index(/\\#{macro}\s*\{/))
-        brace_start = str.index('{', idx)
-        inner = extract_balanced_braces(str, brace_start)
-        break unless inner
-
-        str[idx..(brace_start + inner.length + 1)] = ''
-      end
+    wrappers.each do |name, spec|
+      argc, has_opt = spec.is_a?(Array) ? spec : [spec, false]
+      remove_macro_calls(str, name, argc, optional: has_opt)
     end
+    unwrap_macros(str, AUTHOR_NOTE_MACROS, replace_with_inner: false)
     str
   end
 
   def self.parse_single_author_line(l)
     clean = clean_latex_formatting(l)
     clean = clean_latex_math(clean)
-    clean.gsub(/\\orcid\S*/, '')
+    clean.gsub(/\\orcidlink(?:\[[^\]]*\])?\s*\{[^}]*\}/, '')
+         .gsub(/\\orcid\S*/, '')
          .gsub(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/, '')
          .gsub(/\s+/, ' ')
          .strip
@@ -306,7 +398,7 @@ module LaTeXMetaExtractor
     authors = []
     raw_blocks.each do |raw|
       str = clean_author_block(raw, wrappers)
-      str.split('\\and').each do |block|
+      str.split(/\\and(?![A-Za-z])/).each do |block|
         lines = block.split(/\\\\|\\newline/).map { |l| parse_single_author_line(l) }
         lines.reject! do |l|
           l.empty? || l =~ /department|university|institute|laboratory|school|college|center|address|\b(?:USA|UK|IL|CA|NY)\b|\d{4,}/i
@@ -358,6 +450,7 @@ module LaTeXMetaExtractor
   end
 
   def self.abstract_source(content)
+    content = strip_latex_comments(sanitize_utf8(content))
     if content =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
       Regexp.last_match(1)
     elsif (idx = content.index(/\\abstract\s*\{/))
@@ -372,8 +465,7 @@ module LaTeXMetaExtractor
       "\u0000M#{math.length - 1}\u0000"
     end
     result = yield(protected)
-    math.each_with_index { |value, index| result = result.gsub("\u0000M#{index}\u0000", value) }
-    result
+    result.gsub(/\u0000M(\d+)\u0000/) { math[Regexp.last_match(1).to_i] }
   end
 
   def self.clean_form_commands(text)
@@ -431,7 +523,7 @@ module LaTeXMetaExtractor
       next unless line.start_with?('INPUT ')
 
       path = line.delete_prefix('INPUT ').strip
-      next if path.empty? || LaTeXUtils.system_tex_file?(path)
+      next if path.empty? || path.include?("\0") || LaTeXUtils.system_tex_file?(path)
       next unless path =~ /\.(pdf|png|jpg|jpeg|mps)$/i
 
       expanded = File.expand_path(path, cwd)

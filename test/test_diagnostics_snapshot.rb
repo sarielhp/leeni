@@ -243,5 +243,16 @@ class TestDiagnosticsSnapshot < LeeniTestBase
       assert_equal 2, st.exitstatus, args.inspect
       assert_includes err, expected
     end
+
+    # build_items keeps err_block for errors and type for overfull_hbox hints
+    engine = LeeniDiagnosticEngine.new('a.tex', junk_dir: sub_build, options: {})
+    err_item = LeeniDiagnosticsViewer.build_items(engine, [{ file: 'a.tex', line: 3, message: 'Undefined' }], :errors).first
+    assert_equal ['Undefined'], err_item[:err_block]
+    hbox_item = LeeniDiagnosticsViewer.build_items(
+      engine,
+      [{ file: 'a.tex', line: 4, category: :overfull_hbox, message: 'Overfull', hint: 'reword' }],
+      :warnings
+    ).first
+    assert_equal :overfull_hbox, hbox_item[:type]
   end
 end

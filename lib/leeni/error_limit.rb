@@ -59,6 +59,7 @@ module LeeniErrorLimit
     ERROR_CONTEXT = /\Al\.\d+ /n
     LEAD_IN = /\ARunaway argument\?/n
     EXCLUDED_HEAD = /\A(?:! Emergency stop\.|==> Fatal error occurred|!  ==> Fatal error)/n
+    MISSING_CHAR = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: )Missing character:/n
     LUA_FRAME = /\A\t?\.\.\.[^\n]*:\d+: in /n
     ECHO_PREFIX = %r{\A\s*(?:\[\])?\\[A-Z][A-Z0-9]*/\S+\s}n
     BLANK_LINE = /\A\s*\z/n
@@ -151,7 +152,7 @@ module LeeniErrorLimit
     end
 
     def excluded_head?(line)
-      line.match?(EXCLUDED_HEAD) || line.match?(LUA_FRAME) || line.match?(ECHO_PREFIX)
+      line.match?(EXCLUDED_HEAD) || line.match?(MISSING_CHAR) || line.match?(LUA_FRAME) || line.match?(ECHO_PREFIX)
     end
   end
 

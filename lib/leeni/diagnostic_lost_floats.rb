@@ -53,7 +53,7 @@ module LaTeXDiagnostics
       item[:catalog] = (item[:catalog] || {}).merge(hint: lost_float_hint(culprit, noticed, found.size - 1),
                                                     root_line: nil, root_col: nil)
       # --emacs prints the raw block, whose first line AUCTeX reads as file:line.
-      item[:err_block] = [item[:err_block].first.to_s.sub(/\A.*?:\d+:/, "#{culprit[:file]}:#{culprit[:line]}:"),
+      item[:err_block] = [item[:err_block].first.to_s.sub(/\A.*?:\d+:/) { "#{culprit[:file]}:#{culprit[:line]}:" },
                           *item[:err_block].drop(1)]
     end
 

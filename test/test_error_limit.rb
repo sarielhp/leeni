@@ -158,9 +158,10 @@ class TestErrorLimit < Minitest::Test
     assert killed
     assert_includes out, 'KEEP_ME'
 
-    # Excluded lines: (see ...), Lua frame, []\TU/... echo, Emergency stop
+    # Excluded lines: (see ...), Missing character:, Lua frame, []\TU/... echo, Emergency stop
     excluded = [
       "./a.tex:1: (see the transcript file)\nl.1 x\n\n",
+      "./a.tex:2: Missing character: There is no U+00E9\nl.2 x\n\n" * 25,
       "./script.tlu:10: in function foo\nl.2 y\n\n",
       "[]\\TU/lmr/m/n/10 ./a.tex:3: prose\nl.3 z\n\n",
       "! Emergency stop.\nl.4 w\n\n"

@@ -370,7 +370,12 @@ module LatexCLI
 
     return [] unless packaging_requested?(argv)
 
-    extra = argv[(sep_idx + 1)..].flat_map { |f| Dir.glob(f).empty? ? [f] : Dir.glob(f) }
+    extra = argv[(sep_idx + 1)..].flat_map do |f|
+      next [f] if File.exist?(f)
+
+      matches = Dir.glob(f)
+      matches.empty? ? [f] : matches
+    end
     argv.slice!(sep_idx..)
     extra
   end

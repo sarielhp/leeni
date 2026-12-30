@@ -63,7 +63,7 @@ module LaTeXMacroHarvester
     return source_abs if File.directory?(source_abs)
 
     pwd_abs = File.expand_path(Dir.pwd)
-    return pwd_abs if source_abs.start_with?(pwd_abs) && root_indicator?(pwd_abs)
+    return pwd_abs if (source_abs == pwd_abs || source_abs.start_with?(pwd_abs + File::SEPARATOR)) && root_indicator?(pwd_abs)
 
     find_project_root_ancestor(File.dirname(source_abs))
   end

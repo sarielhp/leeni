@@ -194,21 +194,23 @@ module LatexCLITargets
     target_dir = File.expand_path(File.dirname(target.to_s))
     return options if target_dir == File.expand_path('.') || !File.directory?(target_dir)
 
+    caller_local = LaTeXConfig.load_local_config('.')
     local = LeeniBuildWorkspace.sanitize_local_config(LaTeXConfig.load_local_config(target_dir), target_dir)
-    return options if local.empty?
+    return options if local.empty? && caller_local.empty?
 
+    effective = caller_local.empty? ? local : LaTeXConfig.load_global_only_config.merge(local)
     merged = options.dup
-    apply_local_scalar_overrides(merged, local)
-    apply_local_boolean_overrides(merged, local)
+    apply_local_scalar_overrides(merged, effective, reset_missing: !caller_local.empty?)
+    apply_local_boolean_overrides(merged, effective)
     merged
   end
 
-  def apply_local_scalar_overrides(merged, local)
-    merged[:config_engine] = local['engine'] if local['engine']
-    merged[:config_junk_dir] = local['junk_dir'] if local.key?('junk_dir')
-    merged[:bib_dirs] = local['bib_dirs'] if local['bib_dirs']
-    merged[:junk_subdirs] = local['junk_subdirs'] if local['junk_subdirs']
-    merged[:main_file] = local['main_file'] if local['main_file'] && !merged[:main_file_explicit]
+  def apply_local_scalar_overrides(merged, local, reset_missing: false)
+    merged[:config_engine] = local['engine'] if local['engine'] || reset_missing
+    merged[:config_junk_dir] = local['junk_dir'] if local.key?('junk_dir') || reset_missing
+    merged[:bib_dirs] = local['bib_dirs'] if local['bib_dirs'] || reset_missing
+    merged[:junk_subdirs] = local['junk_subdirs'] if local['junk_subdirs'] || reset_missing
+    merged[:main_file] = local['main_file'] if !merged[:main_file_explicit] && (local['main_file'] || reset_missing)
     merged[:passes] = local['passes'].to_i.clamp(1, LaTeXUtils::MAX_PASSES) if local['passes'] && !merged[:explicit_passes]
     return unless local.key?('max_errors') && !merged[:explicit_max_errors]
 

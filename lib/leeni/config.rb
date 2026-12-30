@@ -729,13 +729,16 @@ module LaTeXConfig
     {}
   end
 
+  def self.load_global_only_config
+    base_cfg = parse_jsonc(DEFAULT_CONFIG_TEMPLATE)
+    global_cfg = File.file?(global_config_file) ? parse_jsonc(File.read(global_config_file)) : {}
+    deep_merge(base_cfg, global_cfg)
+  end
+
   def self.load_merged_config(dir = '.')
     ensure_global_config_exists!
 
-    base_cfg = parse_jsonc(DEFAULT_CONFIG_TEMPLATE)
-    global_cfg = File.file?(global_config_file) ? parse_jsonc(File.read(global_config_file)) : {}
-    merged_global = deep_merge(base_cfg, global_cfg)
-
+    merged_global = load_global_only_config
     local_cfg = load_local_config(dir)
     deep_merge(merged_global, LeeniBuildWorkspace.sanitize_local_config(local_cfg, dir))
   end

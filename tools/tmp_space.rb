@@ -117,7 +117,8 @@ module ProjectTmp
     def unlink_if_unlocked(path, stat)
       return File.unlink(path) if stat.symlink?
 
-      File.open(path, File::RDONLY) do |fh|
+      flags = File::RDWR | (defined?(File::NOFOLLOW) ? File::NOFOLLOW : 0)
+      File.open(path, flags) do |fh|
         next unless fh.flock(File::LOCK_EX | File::LOCK_NB)
 
         current = File.lstat(path)
@@ -132,7 +133,8 @@ module ProjectTmp
     end
 
     def locked?(file)
-      File.open(file, File::RDONLY) do |fh|
+      flags = File::RDWR | (defined?(File::NOFOLLOW) ? File::NOFOLLOW : 0)
+      File.open(file, flags) do |fh|
         return true unless fh.flock(File::LOCK_EX | File::LOCK_NB)
 
         fh.flock(File::LOCK_UN)

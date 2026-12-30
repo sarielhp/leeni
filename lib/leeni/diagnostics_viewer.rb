@@ -254,11 +254,13 @@ module LeeniDiagnosticsViewer
       line_no = rec[:line].to_i
       line_str = line_no.positive? ? line_no.to_s : ''
       catalog = { hint: rec[:hint], doc_url: rec[:doc_url] }.compact
+      err_block = tier == :errors ? [rec[:message].to_s] : nil
+      item_type = rec[:category] == :overfull_hbox ? :overfull_hbox : nil
       Leeni::DiagnosticItem.new(
         file: rec[:file], line: line_no, line_str: line_str, col: rec[:col],
         text: rec[:message].to_s, tier: tier.to_s, category: rec[:category],
         catalog_id: rec[:category], token: rec[:token], index: rec[:index] || 0,
-        base_color: color, catalog: catalog,
+        base_color: color, catalog: catalog, err_block: err_block, type: item_type,
         formatted: engine.format_diagnostic_line(line_str, rec[:message].to_s, color, file: rec[:file])
       )
     end

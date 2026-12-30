@@ -210,7 +210,9 @@ module LatexCLITargets
     merged[:junk_subdirs] = local['junk_subdirs'] if local['junk_subdirs']
     merged[:main_file] = local['main_file'] if local['main_file'] && !merged[:main_file_explicit]
     merged[:passes] = local['passes'].to_i.clamp(1, LaTeXUtils::MAX_PASSES) if local['passes'] && !merged[:explicit_passes]
-    merged[:max_errors] = local['max_errors'].to_i if local['max_errors'] && !merged[:explicit_max_errors]
+    return unless local.key?('max_errors') && !merged[:explicit_max_errors]
+
+    merged[:max_errors] = LeeniErrorLimit.parse(local['max_errors'], default: merged[:max_errors])
   end
 
   def apply_local_boolean_overrides(merged, local)

@@ -93,7 +93,7 @@ module LeeniDiagnosticsViewer
   end
 
   def emit_stopped_note(count, opts)
-    return if count.nil? || opts[:json] || opts[:score]
+    return if count.nil? || opts[:json] || opts[:score] || opts[:vscode_lw]
 
     note = LeeniErrorLimit.note(count.to_i)
     opts[:llm] || opts[:compile] ? warn("leeni: note: #{note}") : puts(Rainbow("▸ #{note}").yellow)

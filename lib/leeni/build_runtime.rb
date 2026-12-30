@@ -389,13 +389,15 @@ module LatexBuildRuntime
     outputs_before = pass_outputs_before(watch)
     pass_started_at = @pass_started_at = Time.now
     output, status = capture_pass_output(command, watch: watch)
+    killed = killed_pass?(status, output)
+    settle_pass_outputs(watch, outputs_before, pass_started_at, killed: killed)
+    outputs_before = nil
     return run_latex_pass(suffix) if !status.success? && seed_missing_aux(output)
 
-    if killed_pass?(status, output)
+    if killed
       output = errors_before_kill + output
       discard_truncated_outputs(pass_started_at)
     end
-    settle_pass_outputs(watch, outputs_before, pass_started_at)
     output = strip_draft_notice(output)
     exit_status = process_exit_status(status)
     LeeniPlatform.retry_eintr { File.open(pass_log, 'ab') { |file| file.write(output) } }
@@ -404,6 +406,8 @@ module LatexBuildRuntime
     LeeniPlatform.retry_eintr { File.open(@log, 'ab') { |file| file.write(output) } }
     print_pass_time(started) if @options[:time]
     status.success?
+  ensure
+    discard_pass_snapshot(outputs_before) if outputs_before
   end
 
   # A preamble that does \let\@input\input turns LaTeX's quiet "No file x.aux"
@@ -536,7 +540,10 @@ module LatexBuildRuntime
   def drop_stale_bbl
     (@stale_dropped ||= []) << @stale_bibliography
     LeeniPlatform.atomic_write(File.join(@junk_dir, "#{@bfilename}.bbl"), '') if @stale_bibliography == :bbl
-    FileUtils.rm_f(File.join(@junk_dir, "#{@bfilename}.aux")) if @stale_bibliography == :aux && File.exist?(restored_mark)
+    return unless @stale_bibliography == :aux && File.exist?(restored_mark)
+
+    FileUtils.rm_f(File.join(@junk_dir, "#{@bfilename}.aux"))
+    FileUtils.rm_f(restored_mark)
   end
 
   def stale_bbl_failure?(pass_log)

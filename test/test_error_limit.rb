@@ -145,4 +145,70 @@ class TestErrorLimit < Minitest::Test
       assert_equal 'whole', File.read(aux)
     end
   end
+
+  def test_error_limit_does_not_cut_on_unconfirmed_transient_or_stale_head
+    # Error 1 followed by transient error or unconfirmed head must not stop
+    transient = "./my paper.tex:2: Package pgf Error: No shape named `x' is known.\nl.2 \\draw\n\n"
+    _out, killed = read_through(watch(1), tex_error(1) + transient + "notes.txt:12: prose\n\nl.5 stray\n")
+    refute killed
+
+    # Stale Runaway lead-in across blank line must not drop intervening lines
+    text = "#{tex_error(1)}Runaway argument?\n\nKEEP_ME\n#{tex_error(2)}"
+    out, killed = read_through(watch(1), text)
+    assert killed
+    assert_includes out, 'KEEP_ME'
+
+    # Excluded lines: (see ...), Lua frame, []\TU/... echo, Emergency stop
+    excluded = [
+      "./a.tex:1: (see the transcript file)\nl.1 x\n\n",
+      "./script.tlu:10: in function foo\nl.2 y\n\n",
+      "[]\\TU/lmr/m/n/10 ./a.tex:3: prose\nl.3 z\n\n",
+      "! Emergency stop.\nl.4 w\n\n"
+    ].join
+    _out, killed = read_through(watch(1), excluded)
+    refute killed
+  end
+
+  def test_parse_marker_and_singular_note
+    assert_equal 20, LeeniErrorLimit.parse(true)
+    assert_equal 20, LeeniErrorLimit.parse(false)
+    assert_equal 20, LeeniErrorLimit.parse('abc')
+    assert_equal 0, LeeniErrorLimit.parse(-5)
+    assert_equal 0, LeeniErrorLimit.parse('-5')
+    assert_equal 7, LeeniErrorLimit.parse('7')
+    assert_equal 0, LeeniErrorLimit.parse(0)
+    assert_equal 1, LeeniErrorLimit.stopped_after("x\r\nleeni: LaTeX pass stopped after 1 error\r\n")
+    assert_equal 5, LeeniErrorLimit.stopped_after("x\r\nleeni: LaTeX pass stopped after 5 errors\r\n")
+    assert_includes LeeniErrorLimit.note(1), '1 error,'
+  end
+
+  def test_second_stopped_pass_drops_untouched_aux_and_catches_coarse_mtime
+    Dir.mktmpdir('leeni_limit') do |dir|
+      b = builder(dir)
+      junk = File.join(dir, 'junk')
+      FileUtils.mkdir_p(junk)
+      aux = File.join(junk, 'paper.aux')
+      fls_upper = File.join(junk, 'paper.FLS')
+      stopped = Struct.new(:stopped?).new(true)
+
+      old = Time.now - 100
+      File.write(aux, 'whole')
+      File.utime(old, old, aux)
+      File.write(fls_upper, 'INPUT a.tex')
+
+      # Simulate coarse FS mtime (< since) with mutated content
+      before = b.send(:pass_outputs_before, stopped)
+      File.write(aux, 'cut!!')
+      File.utime(old, old, aux)
+      b.send(:settle_pass_outputs, stopped, before, Time.now + 10)
+      assert_equal 'whole', File.read(aux)
+      assert_path_exists fls_upper
+
+      # Second stopped pass that fails while READING aux (untouched during pass)
+      before2 = b.send(:pass_outputs_before, stopped)
+      b.send(:settle_pass_outputs, stopped, before2, Time.now + 10)
+      refute_path_exists aux
+      assert_path_exists fls_upper
+    end
+  end
 end

@@ -257,4 +257,43 @@ class TestFlattener < Minitest::Test
     assert_includes out, "\\bibliographystyle{alpha}\n   \\bibliography{refs}"
     assert_includes out, '\BibLatexMode{\bibliography{refs, more.bib}}'
   end
+
+  def test_flattener_fuzz2_regressions
+    # Literal inline code and comment environments are protected
+    assert_equal "\\lstinline|a%b| tail\n", LaTeXFlattener.strip_comments("\\lstinline|a%b| tail\n")
+    assert_equal "\\mintinline{tex}{a%b} tail\n", LaTeXFlattener.strip_comments("\\mintinline{tex}{a%b} tail\n")
+    assert_equal "\\begin{comment}50%\\end{comment}\n", LaTeXFlattener.strip_comments("\\begin{comment}50%\\end{comment}\n")
+
+    # Metacharacters in strip_patterns match literally (no double Regexp.escape); empty tokens ignored
+    assert_equal "PREPOST\n", LaTeXFlattener.clean_host_specific("PRE\\IfFileExists{my.host}{A}{B}POST\n", ['my.host'])
+    assert_equal "PRE\\IfFileExists{x}{A}{B}POST\n", LaTeXFlattener.clean_host_specific("PRE\\IfFileExists{x}{A}{B}POST\n", [''])
+
+    # Comments inside/around host conditionals and bibliography calls
+    assert_equal "% \\IfFileExists{windows}{\n\\section{Keep}\n}\n",
+                 LaTeXFlattener.clean_host_specific("% \\IfFileExists{windows}{\n\\section{Keep}\n}\n", ['windows'])
+    out_bib, changed = LaTeXFlattener.drop_other_bibliography_system("% \\addbibresource{refs}\n", biblatex: false)
+    assert_equal "% \\addbibresource{refs}\n", out_bib
+    assert_equal 0, changed
+
+    # Commented \begin{document} does not misclassify preamble
+    src = "% \\begin{document}\n\\documentclass{article}\n\\bibliography{refs}\n\\begin{document}\nbody\n"
+    out_pre, = LaTeXFlattener.drop_other_bibliography_system(src, biblatex: true)
+    assert_includes out_pre, '\addbibresource{refs.bib}'
+
+    # \newcommand target, unclosed call, and ] inside braces in \printbibliography
+    assert_equal "\\newcommand{\\addbibresource}[1]{#1}\n",
+                 LaTeXFlattener.drop_other_bibliography_system("\\newcommand{\\addbibresource}[1]{#1}\n", biblatex: false).first
+    assert_equal "\\addbibresource{refs\n",
+                 LaTeXFlattener.drop_other_bibliography_system("\\addbibresource{refs\n", biblatex: false).first
+    assert_equal "AFTER\n",
+                 LaTeXFlattener.drop_other_bibliography_system("\\printbibliography[title={A]B}]AFTER\n", biblatex: false).first
+
+    # Linear-time performance on pathological inputs
+    require 'timeout'
+    Timeout.timeout(1) do
+      LaTeXFlattener.strip_comments("#{'\\' * 16_000}% x\n")
+      LaTeXFlattener.strip_comments("\\begin{verbatim}\n" * 8_000)
+      LaTeXFlattener.clean_host_specific('\\IfFileExists{windows}{' * 4_000, ['windows'])
+    end
+  end
 end

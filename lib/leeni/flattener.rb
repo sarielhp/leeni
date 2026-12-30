@@ -7,26 +7,54 @@
 # strips comments, and cleans machine-specific styles.
 # ==============================================================================
 
-module LaTeXFlattener
-  # Two guards on the \verb alternative. `(?![a-zA-Z])` stops macros that merely
-  # begin with "verb" -- \verbatiminput, \verbdef, \verbatimfont -- from being
-  # read as \verb with the next letter as the delimiter. `[^\n]*?` keeps the
-  # span on one line, which is what TeX requires anyway; with the /m flag and an
-  # unbounded `.*?` a bogus match ran to the next occurrence of that letter,
-  # often many lines later, and everything inside was passed through untouched:
-  # \input directives there were never inlined and their files never staged.
-  LITERAL_TEX = /\\begin\{(verbatim\*?|Verbatim|BVerbatim|LVerbatim|lstlisting|minted)\}.*?\\end\{\1\}|\\verb\*?(?![a-zA-Z])([^\s])[^\n]*?\2/m
+require 'set'
 
+module LaTeXFlattener
+  LITERAL_ENV_OPEN = /\\begin\{(?<env>verbatim\*?|Verbatim|BVerbatim|LVerbatim|lstlisting|minted|comment)\}/
+  INLINE_VERB_OPEN = /\\verb\*?(?![a-zA-Z])(?<vdelim>[^\s])[^\n]*?\k<vdelim>/
+  INLINE_CODE_OPEN = /\\(?:lstinline|mintinline)\*?(?:\[[^\]]*\])?(?:\{[^}]+\})?(?:\{[^{}]*\}|(?<cdelim>[^\sa-zA-Z{])[^\n]*?\k<cdelim>)/
+  LITERAL_TOKEN = /#{LITERAL_ENV_OPEN.source}|#{INLINE_VERB_OPEN.source}|#{INLINE_CODE_OPEN.source}/
+
+  # Splits `content` into alternating non-literal chunks (yielded) and literal
+  # spans (passed through untouched). Tracks missing \end{env} tags so repeated
+  # unclosed environments stay linear instead of scanning to EOF each time.
   def self.transform_tex(content)
     output = +''
-    offset = 0
-    content.to_enum(:scan, LITERAL_TEX).each do
-      literal = Regexp.last_match
-      output << yield(content[offset...literal.begin(0)])
-      output << literal[0]
-      offset = literal.end(0)
+    missing_ends = Set.new
+    pos = 0
+    chunk_start = 0
+
+    while (m = LITERAL_TOKEN.match(content, pos))
+      start = m.begin(0)
+      if preceding_backslash_count(content, start).odd?
+        pos = start + 1
+        next
+      end
+      span_end = literal_span_end(content, m, missing_ends)
+      unless span_end
+        pos = m.end(0)
+        next
+      end
+      output << yield(content[chunk_start...start])
+      output << content[start...span_end]
+      pos = chunk_start = span_end
     end
-    output << yield(content[offset..])
+    output << yield(content[chunk_start..])
+  end
+
+  def self.literal_span_end(content, match, missing_ends)
+    env = match[:env]
+    return match.end(0) unless env
+    return nil if missing_ends.include?(env)
+
+    close_tag = "\\end{#{env}}"
+    close_idx = content.index(close_tag, match.end(0))
+    if close_idx
+      close_idx + close_tag.length
+    else
+      missing_ends << env
+      nil
+    end
   end
 
   def self.flatten(main_tex, base_dir = '.', strip_patterns = nil, strip_comments: true)
@@ -120,55 +148,87 @@ module LaTeXFlattener
   end
 
   CONDITIONAL_MACRO = '\IfFileExists'
+  COMMENT_OR_CONDITIONAL = /%|\\IfFileExists(?![A-Za-z@])/
 
   # Strips \IfFileExists conditionals whose tested filename names a machine the
-  # document should not depend on. This used to be two gsubs matching argument
-  # groups with \{[^}]*\}, which cannot span a nested brace -- and the second
-  # argument of this idiom almost always contains one (\input{...},
-  # \usepackage{...}). The three-argument alternative therefore never matched,
-  # the two-argument one fired, and a *prefix* of the construct was deleted,
-  # leaving stray braces in the .tex that ships inside the arXiv package. The
-  # scan below reads balanced groups instead, and removes a conditional only
-  # when it can account for the whole of it.
+  # document should not depend on, reading balanced comment-aware groups so
+  # nested braces and comments never corrupt surrounding TeX.
   def self.clean_host_specific(content, patterns = nil)
-    tokens = patterns || LaTeXUtils::DEFAULT_STRIP_HOST_PATTERNS
+    raw = patterns.nil? ? LaTeXUtils::DEFAULT_STRIP_HOST_PATTERNS : Array(patterns)
+    tokens = raw.map(&:to_s).reject(&:empty?)
     return content if tokens.empty?
 
-    re = Regexp.union(tokens.map { |t| Regexp.escape(t) })
+    re = Regexp.union(tokens)
     transform_tex(content) { |chunk| strip_host_conditionals(chunk, re) }
   end
 
   def self.strip_host_conditionals(chunk, re)
+    return chunk unless chunk.include?(CONDITIONAL_MACRO)
+
+    matches = build_brace_matches(chunk)
     output = +''
     pos = 0
-    while (idx = chunk.index(CONDITIONAL_MACRO, pos))
+    while (m = COMMENT_OR_CONDITIONAL.match(chunk, pos))
+      idx = m.begin(0)
       output << chunk[pos...idx]
-      stop = host_conditional_end(chunk, idx, re)
-      if stop
-        pos = stop
+      if m[0] == '%' && preceding_backslash_count(chunk, idx).even?
+        eol = chunk.index("\n", idx) || chunk.length
+        output << chunk[idx...eol]
+        pos = eol
+      elsif m[0] == CONDITIONAL_MACRO && preceding_backslash_count(chunk, idx).even?
+        stop = host_conditional_end(chunk, idx, re, matches)
+        pos = stop || emit_literal_macro(output, CONDITIONAL_MACRO, idx)
       else
-        output << CONDITIONAL_MACRO
-        pos = idx + CONDITIONAL_MACRO.length
+        output << m[0]
+        pos = m.end(0)
       end
     end
     output << chunk[pos..]
   end
 
-  # Returns the index just past a \IfFileExists whose first argument matches
-  # `re`, or nil when it does not match or the construct is malformed. A
-  # malformed conditional is left in place: emitting half of it is strictly
-  # worse than emitting all of it.
-  def self.host_conditional_end(chunk, idx, re)
+  # Maps each unescaped, uncommented '{' offset to the index just past its
+  # matching '}', making conditional scanning strictly O(n).
+  def self.build_brace_matches(chunk)
+    matches = {}
+    stack = []
+    i = 0
+    while i < chunk.length
+      ch = chunk[i]
+      if ch == '%'
+        i = chunk.index("\n", i) || chunk.length
+        next
+      end
+      if ch == '\\'
+        i += 2
+        next
+      end
+      if ch == '{'
+        stack << i
+      elsif ch == '}' && stack.any?
+        matches[stack.pop] = i + 1
+      end
+      i += 1
+    end
+    matches
+  end
+
+  def self.emit_literal_macro(output, macro, idx)
+    output << macro
+    idx + macro.length
+  end
+
+  def self.host_conditional_end(chunk, idx, re, matches)
     cursor = idx + CONDITIONAL_MACRO.length
     groups = []
     3.times do
-      cursor = skip_blanks(chunk, cursor)
+      cursor = skip_blanks_and_comments(chunk, cursor)
       break unless chunk[cursor] == '{'
 
-      inner, cursor = balanced_group(chunk, cursor)
-      return nil unless inner
+      after = matches[cursor]
+      return nil unless after
 
-      groups << inner
+      groups << chunk[(cursor + 1)...(after - 1)]
+      cursor = after
     end
     return nil if groups.size < 2
 
@@ -180,16 +240,35 @@ module LaTeXFlattener
     index
   end
 
-  # Reads the balanced group beginning at `start` (which must be '{').
+  def self.skip_blanks_and_comments(text, index)
+    loop do
+      index = skip_blanks(text, index)
+      break unless text[index] == '%' && preceding_backslash_count(text, index).even?
+
+      index = text.index("\n", index) || text.length
+    end
+    index
+  end
+
+  # Reads the balanced group beginning at `start` (which must be '{'),
+  # ignoring braces inside % line comments.
   # Returns [contents, index_after_closing_brace], or [nil, start] if unclosed.
   def self.balanced_group(text, start)
     depth = 0
     i = start
     while i < text.length
-      case text[i]
-      when '\\' then i += 1
-      when '{' then depth += 1
-      when '}'
+      ch = text[i]
+      if ch == '%'
+        i = text.index("\n", i) || text.length
+        next
+      end
+      if ch == '\\'
+        i += 2
+        next
+      end
+      if ch == '{'
+        depth += 1
+      elsif ch == '}'
         depth -= 1
         return [text[(start + 1)...i], i + 1] if depth.zero?
       end
@@ -198,16 +277,37 @@ module LaTeXFlattener
     [nil, start]
   end
 
-  # arXiv's source check rejects a file that names both bibliography systems,
-  # even when one sits in a branch that never runs (\BibTexMode{\bibliography{x}}
-  # beside \printbibliography). The commands of the system the build did not
-  # use are deleted. Under biblatex a preamble \bibliography{a,b}, its legacy
-  # spelling of \addbibresource, becomes \addbibresource{a.bib}\addbibresource{b.bib}.
-  # Returns [content, number of commands deleted or rewritten].
+  # Reads a balanced optional [...] argument beginning at `start` ('['),
+  # ignoring ']' inside nested { ... } or % comments.
+  def self.balanced_bracket(text, start)
+    brace_depth = 0
+    bracket_depth = 0
+    i = start
+    while i < text.length
+      ch = text[i]
+      if ch == '%'
+        i = text.index("\n", i) || text.length
+        next
+      end
+      if ch == '\\'
+        i += 2
+        next
+      end
+      brace_depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
+      bracket_depth += { '[' => 1, ']' => -1 }.fetch(ch, 0) if brace_depth.zero?
+      return i + 1 if ch == ']' && brace_depth.zero? && bracket_depth.zero?
+
+      i += 1
+    end
+    nil
+  end
+
   BIB_SYSTEM_MACRO = /\\(bibliographystyle|bibliography|printbibliography|addbibresource|ExecuteBibliographyOptions|usepackage)(?![A-Za-z@])/
+  COMMENT_OR_BIB = /%|#{BIB_SYSTEM_MACRO.source}/
+  DEF_PREFIX = /\\(?:(?:re)?newcommand|providecommand)\*?\s*\{\s*\z/
 
   def self.drop_other_bibliography_system(content, biblatex:)
-    split = content.index('\begin{document}') || content.length
+    split = find_begin_document(content) || content.length
     changed = 0
     result = [[content[0...split], true], [content[split..], false]].map do |part, preamble|
       transform_tex(part) do |chunk|
@@ -219,29 +319,57 @@ module LaTeXFlattener
     [result.join, changed]
   end
 
+  def self.find_begin_document(content)
+    offset = 0
+    content.each_line do |line|
+      cidx = inline_comment_index(line)
+      code = cidx ? line[0...cidx] : line
+      pos = code.index('\begin{document}')
+      return offset + pos if pos && preceding_backslash_count(code, pos).even?
+
+      offset += line.length
+    end
+    nil
+  end
+
   def self.drop_bib_calls(chunk, biblatex:, preamble:)
     out = +''
     pos = 0
     count = 0
-    while (match = BIB_SYSTEM_MACRO.match(chunk, pos))
-      finish, arg = bib_call_extent(chunk, match.end(0), braced: match[1] != 'printbibliography')
-      replacement = bib_call_replacement(match[1], arg, biblatex: biblatex, preamble: preamble)
-      out << chunk[pos...match.begin(0)] << (replacement || chunk[match.begin(0)...finish])
-      count += 1 if replacement
-      pos = finish
+    while (match = COMMENT_OR_BIB.match(chunk, pos))
+      idx = m_start = match.begin(0)
+      out << chunk[pos...idx]
+      if match[0] == '%' && preceding_backslash_count(chunk, idx).even?
+        eol = chunk.index("\n", idx) || chunk.length
+        out << chunk[idx...eol]
+        pos = eol
+      elsif match[1] && preceding_backslash_count(chunk, m_start).even? && !definition_target?(chunk, m_start)
+        finish, arg = bib_call_extent(chunk, match.end(0), braced: match[1] != 'printbibliography')
+        replacement = bib_call_replacement(match[1], arg, biblatex: biblatex, preamble: preamble)
+        out << (replacement || chunk[m_start...finish])
+        count += 1 if replacement
+        pos = finish
+      else
+        out << match[0]
+        pos = match.end(0)
+      end
     end
     [out << chunk[pos..], count]
   end
 
+  def self.definition_target?(chunk, idx)
+    chunk[[idx - 64, 0].max...idx].match?(DEF_PREFIX)
+  end
+
   # End of a call's optional [..] and (when BRACED) its {..} argument: [end, argument].
   def self.bib_call_extent(text, index, braced:)
-    cursor = skip_blanks(text, index)
+    cursor = skip_blanks_and_comments(text, index)
     if text[cursor] == '['
-      close = text.index(']', cursor)
-      return [index, nil] unless close
+      after_opt = balanced_bracket(text, cursor)
+      return [index, nil] unless after_opt
 
-      index = close + 1
-      cursor = skip_blanks(text, index)
+      index = after_opt
+      cursor = skip_blanks_and_comments(text, index)
     end
     return [index, nil] unless braced && text[cursor] == '{'
 
@@ -260,12 +388,13 @@ module LaTeXFlattener
     return '' unless preamble && arg
 
     arg.split(',').map(&:strip).reject(&:empty?)
-       .map { |db| "\\addbibresource{#{db.end_with?('.bib') ? db : "#{db}.bib"}}" }.join
+       .map { |db| "\\addbibresource{#{db.downcase.end_with?('.bib') ? db : "#{db}.bib"}}" }.join
   end
 
   def self.biblatex_call_replacement(name, arg)
     case name
-    when 'printbibliography', 'addbibresource', 'ExecuteBibliographyOptions' then ''
+    when 'printbibliography' then ''
+    when 'addbibresource', 'ExecuteBibliographyOptions' then arg.nil? ? nil : ''
     when 'usepackage' then arg&.strip == 'biblatex' ? '' : nil
     end
   end
@@ -307,32 +436,36 @@ module LaTeXFlattener
 
   URL_MACROS = %w[\\url{ \\nolinkurl{ \\path{ \\href{].freeze
 
-  def self.matching_url_macro(line, idx)
-    return nil unless preceding_backslash_count(line, idx).even?
+  def self.matching_url_macro(line, idx, bs_count = preceding_backslash_count(line, idx))
+    return nil unless bs_count.even?
 
     URL_MACROS.find { |m| line[idx, m.length] == m }
   end
 
   def self.inline_comment_index(line)
     url_depth = 0
+    bs_run = 0
     i = 0
     len = line.length
     while i < len
       c = line[i]
-      if c == '\\' && (macro = matching_url_macro(line, i))
-        url_depth += 1
-        i += macro.length
+      if c == '\\'
+        if (macro = matching_url_macro(line, i, bs_run))
+          url_depth += 1
+          bs_run = 0
+          i += macro.length
+          next
+        end
+        bs_run += 1
+        i += 1
         next
       end
       if url_depth.positive?
-        if c == '{'
-          url_depth += 1
-        elsif c == '}'
-          url_depth -= 1
-        end
-      elsif c == '%'
-        return i if preceding_backslash_count(line, i).even?
+        url_depth += { '{' => 1, '}' => -1 }.fetch(c, 0)
+      elsif c == '%' && bs_run.even?
+        return i
       end
+      bs_run = 0
       i += 1
     end
     nil

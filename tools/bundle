@@ -58,6 +58,7 @@ module LatexBundler
     key_suggester.rb
     error_catalog.rb
     error_catalog_package_data.rb
+    error_catalog_data_part2.rb
     error_catalog_data.rb
     error_catalog_lookup.rb
     box_context.rb
@@ -104,7 +105,7 @@ module LatexBundler
   ].freeze
 
   ALLOWED_FORWARD_REQUIRES = {
-    'error_catalog.rb' => %w[error_catalog_package_data.rb error_catalog_data.rb error_catalog_lookup.rb].freeze
+    'error_catalog.rb' => %w[error_catalog_package_data.rb error_catalog_data_part2.rb error_catalog_data.rb error_catalog_lookup.rb].freeze
   }.freeze
 
   # A module's top-level `require 'x'` moves into the bundle header; an

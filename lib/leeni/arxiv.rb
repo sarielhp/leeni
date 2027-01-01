@@ -302,6 +302,7 @@ class LatexArxivPackager
 
     meta = LaTeXMetaExtractor.extract(@filename, pdf_path: pdf_path, fls_path: fls_path, log_path: log_path,
                                                  extra_comments: comments)
+    Array(meta[:abstract_warnings]).each { |w| warn Rainbow("[WARN] #{w}").yellow }
     meta_txt = LaTeXMetaExtractor.format_meta_txt(meta)
     LaTeXMetaExtractor.write_meta_file(meta_filename, meta_txt)
   end

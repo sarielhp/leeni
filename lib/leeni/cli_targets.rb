@@ -131,6 +131,7 @@ module LatexCLITargets
 
     metadata = LaTeXMetaExtractor.extract(target, pdf_path: pdf_path, fls_path: fls_path, log_path: log_path,
                                                   extra_comments: options[:comments])
+    Array(metadata[:abstract_warnings]).each { |w| warn Rainbow("[WARN] #{w}").yellow }
     metadata_text = LaTeXMetaExtractor.format_meta_txt(metadata)
     metadata_file = "arxiv_#{base_name}_meta.txt"
     LaTeXMetaExtractor.write_meta_file(metadata_file, metadata_text)

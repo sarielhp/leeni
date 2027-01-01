@@ -8,27 +8,13 @@
 # ==============================================================================
 
 require 'open3'
+require_relative 'arxiv_abstract'
 require_relative 'platform'
 require_relative 'tex_lex'
 
 module LaTeXMetaExtractor
-  ARXIV_ABSTRACT_SYMBOLS = {
-    '–' => '-', '—' => '--', '−' => '-', '‐' => '-', '…' => '...',
-    '“' => '"', '”' => '"', '‘' => "'", '’' => "'", ' ' => ' ',
-    '≤' => '\\leq', '≥' => '\\geq', '≠' => '\\ne', '×' => '\\times',
-    '·' => '\\cdot', '∞' => '\\infty', '∈' => '\\in', '→' => '\\to',
-    'α' => '\\alpha', 'β' => '\\beta', 'γ' => '\\gamma', 'δ' => '\\delta',
-    'ε' => '\\epsilon', 'θ' => '\\theta', 'λ' => '\\lambda', 'μ' => '\\mu',
-    'π' => '\\pi', 'ρ' => '\\rho', 'σ' => '\\sigma', 'φ' => '\\phi',
-    'ω' => '\\omega'
-  }.freeze
-
-  ARXIV_ACCENTS = {
-    "\u0301" => "\\'", "\u0300" => '\\`', "\u0302" => '\\^',
-    "\u0308" => '\\"', "\u0303" => '\\~', "\u0327" => '\\c',
-    "\u030a" => '\\r', "\u0304" => '\\=', "\u0306" => '\\u',
-    "\u030c" => '\\v', "\u0328" => '\\k', "\u0307" => '\\.'
-  }.freeze
+  ARXIV_ABSTRACT_SYMBOLS = LaTeXArxivAbstract::ARXIV_ABSTRACT_SYMBOLS
+  ARXIV_ACCENTS = LaTeXArxivAbstract::ARXIV_ACCENTS
 
   GREEK_SYMBOLS = {
     'alpha' => 'α', 'beta' => 'β', 'gamma' => 'γ', 'delta' => 'δ',
@@ -67,7 +53,9 @@ module LaTeXMetaExtractor
     definitions = definitions_source(main_tex, base_dir)
     title = extract_title(raw_content, definitions: definitions)
     authors = extract_authors(raw_content, definitions: definitions)
+    raw_abstract = abstract_source(raw_content, definitions: definitions)
     abstract = extract_abstract(raw_content, definitions: definitions)
+    abstract_form = extract_abstract_for_arxiv(raw_content, definitions: definitions)
     page_count = extract_page_count(pdf_path, log_path)
     fig_count = extract_figure_count(fls_path, base_dir)
     comments = format_comments(page_count, fig_count, extra_comments)
@@ -76,7 +64,8 @@ module LaTeXMetaExtractor
       title: title,
       authors: authors,
       abstract: abstract,
-      abstract_form: extract_abstract_for_arxiv(raw_content, definitions: definitions),
+      abstract_form: abstract_form,
+      abstract_warnings: LaTeXArxivAbstract.validate(abstract_form, raw_source: raw_abstract),
       page_count: page_count,
       fig_count: fig_count,
       comments: comments
@@ -292,8 +281,12 @@ module LaTeXMetaExtractor
 
   AUTHOR_NOTE_MACROS = %w[thanks footnote affil orcid email inst institution address].freeze
   AUTHOR_NAME_MACROS = %w[fnm sur spfx pfx sfx].freeze
-  MACRO_DEFINITION = /\\(?:(provide|(?:re)?new)command\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[[^\]]*\])?|
+  MACRO_DEFINITION = /\\(?:(?:(provide|(?:re)?new)command|DeclareRobustCommand)\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[[^\]]*\])?|
                       [gex]?def\s*\\([A-Za-z@]+)([^{]*))\s*\{/x
+  MATH_OPERATOR_DEF = /\\DeclareMathOperator(\*?)\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*\{/
+  LET_MACRO_DEF = /\\let\s*\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)(?![A-Za-z@])/
+  NON_EXPANDABLE_BODY = /\\@|\\makeatletter|\\expandafter|\\csname|\\if[A-Za-z@]/
+  SIMPLE_DEF_PARAMS = /\A(?:\s*#[1-9])*\z/
 
   COND_MATCH_TOKEN = /\\(?:newif\s*\\if[A-Za-z@]+|
     (?:(?:re)?new|provide)command\*?\s*\{?\s*\\if[A-Za-z@]+|
@@ -454,6 +447,8 @@ module LaTeXMetaExtractor
 
       store_macro_def(defs, source, matches, match)
     end
+    collect_math_operator_defs(defs, source, matches)
+    collect_let_defs(defs, source)
     defs
   end
 
@@ -466,11 +461,42 @@ module LaTeXMetaExtractor
     return if match[1] == 'provide' && defs.key?(name)
 
     body = source[(open + 1)...close]
+    expandable = !body.match?(NON_EXPANDABLE_BODY)
     defs[name] = if match[2]
-                   { argc: match[3].to_i, has_opt: !match[4].nil?, body: body }
+                   opt_default = match[4] ? match[4].strip.delete_prefix('[').delete_suffix(']') : nil
+                   { argc: match[3].to_i, has_opt: !match[4].nil?, opt_default: opt_default,
+                     body: body, expandable: expandable }
                  else
-                   { argc: match[6].count('#'), has_opt: false, body: body }
+                   { argc: match[6].count('#'), has_opt: false, opt_default: nil,
+                     body: body, expandable: expandable && match[6].match?(SIMPLE_DEF_PARAMS) }
                  end
+  end
+
+  def self.collect_math_operator_defs(defs, source, matches)
+    source.scan(MATH_OPERATOR_DEF) do
+      match = Regexp.last_match
+      next if LeeniTexLex.preceding_backslash_count(source, match.begin(0)).odd?
+
+      close = matches[match.end(0) - 1]
+      next unless close
+
+      inner = source[match.end(0)...close]
+      defs[match[2]] = { argc: 0, has_opt: false, opt_default: nil,
+                         body: "\\operatorname#{match[1]}{#{inner}}", expandable: true }
+    end
+  end
+
+  def self.collect_let_defs(defs, source)
+    source.scan(LET_MACRO_DEF) do
+      match = Regexp.last_match
+      next if LeeniTexLex.preceding_backslash_count(source, match.begin(0)).odd?
+
+      name = match[1]
+      target = match[2]
+      next if name == target || %w[relax undefined].include?(target) || target.start_with?('if')
+
+      defs[name] = { argc: 0, has_opt: false, opt_default: nil, body: "\\#{target}", expandable: true }
+    end
   end
 
   def self.noop_wrapper_names(defs)
@@ -588,6 +614,8 @@ module LaTeXMetaExtractor
     raw.gsub!(/\\begin\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\end\{(?:itemize|enumerate)\}/, '')
     raw.gsub!(/\\item\s*/, '- ')
+    raw = LaTeXArxivAbstract.resolve_xspace(LaTeXArxivAbstract.expand_macros(raw, extract_macro_defs(definitions)))
+    unwrap_macros(raw, ['ensuremath'], replace_with_inner: true)
 
     clean = clean_latex_formatting(raw)
     clean = clean_latex_math(clean)
@@ -603,21 +631,7 @@ module LaTeXMetaExtractor
     raw = abstract_source(content, definitions: definitions)
     return '' if raw.nil?
 
-    raw = LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false)
-    raw.gsub!(/\\begin\{(?:itemize|enumerate)\}/, '')
-    raw.gsub!(/\\end\{(?:itemize|enumerate)\}/, '')
-    raw.gsub!(/\\item\s*/, '- ')
-    clean = protect_math(raw) do |text|
-      text = clean_latex_formatting(text)
-      text = clean_form_commands(text)
-      ascii_form_text(text)
-    end
-    clean = ascii_form_text(clean)
-    paragraphs = clean.split(/\n[^\S\r\n]*\n+/).filter_map do |paragraph|
-      value = paragraph.gsub(/[[:space:]]+/, ' ').strip
-      value.empty? ? nil : value
-    end
-    paragraphs.join("\n ")
+    LaTeXArxivAbstract.format_for_arxiv(raw, defs: extract_macro_defs(definitions))
   end
 
   def self.abstract_source(content, definitions: content)
@@ -652,31 +666,16 @@ module LaTeXMetaExtractor
     inner.match?(/#\d/) ? nil : inner
   end
 
-  def self.protect_math(text)
-    math = []
-    protected = text.gsub(/\$[^$\n]*\$|\\\([^\n]*?\\\)|\\\[[\s\S]*?\\\]/) do |value|
-      math << value
-      "\u0000M#{math.length - 1}\u0000"
-    end
-    result = yield(protected)
-    result.gsub(/\u0000M(\d+)\u0000/) { math[Regexp.last_match(1).to_i] }
+  def self.protect_math(text, &)
+    LaTeXArxivAbstract.protect_math(text, &)
   end
 
   def self.clean_form_commands(text)
-    text.gsub(/\\[A-Za-z@]+\*?(?:\s*\{([^{}]*)\})?/, '\\1').gsub(/[{}]/, '')
+    LaTeXArxivAbstract.clean_form_commands(text)
   end
 
   def self.ascii_form_text(text)
-    result = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub
-    ARXIV_ABSTRACT_SYMBOLS.each { |character, replacement| result.gsub!(character, replacement) }
-    result = result.unicode_normalize(:nfkd)
-    result = result.gsub(/([A-Za-z])([\u0300-\u036f]+)/) do
-      base = Regexp.last_match(1)
-      accents = Regexp.last_match(2).each_char.filter_map { |mark| ARXIV_ACCENTS[mark] }
-      accents.empty? ? base : accents.join + base
-    end
-    result = result.gsub(/[\u0300-\u036f]/, '')
-    result.encode(Encoding::US_ASCII, invalid: :replace, undef: :replace, replace: '')
+    LaTeXArxivAbstract.ascii_form_text(text)
   end
 
   def self.extract_page_count(pdf_path, log_path)
@@ -698,18 +697,18 @@ module LaTeXMetaExtractor
 
     fls_content = LaTeXUtils.safe_read(fls_path)
     cwd = File.expand_path(base_dir)
-    count = 0
+    seen = {}
     fls_content.each_line do |line|
       next unless line.start_with?('INPUT ')
 
       path = line.delete_prefix('INPUT ').strip
       next if path.empty? || path.include?("\0") || LaTeXUtils.system_tex_file?(path)
-      next unless path =~ /\.(pdf|png|jpg|jpeg|mps)$/i
+      next unless path =~ /\.(pdf|png|jpg|jpeg|mps|eps)$/i
 
       expanded = File.expand_path(path, cwd)
-      count += 1 if LeeniPlatform.inside?(expanded, cwd) || expanded == cwd
+      seen[expanded] = true if LeeniPlatform.inside?(expanded, cwd) || expanded == cwd
     end
-    count
+    seen.size
   end
 
   def self.format_comments(page_count, fig_count, extra_comments = nil)

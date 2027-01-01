@@ -50,6 +50,7 @@ module LatexBundler
     final_checks.rb
     pdf_checks.rb
     flattener.rb
+    arxiv_abstract.rb
     meta_extractor.rb
     bibkit_scanner.rb
     bibkit_collection.rb

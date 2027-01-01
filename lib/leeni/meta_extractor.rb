@@ -64,9 +64,10 @@ module LaTeXMetaExtractor
 
   def self.extract(main_tex, base_dir: '.', pdf_path: nil, fls_path: nil, log_path: nil, extra_comments: nil)
     raw_content = LaTeXUtils.safe_read(File.join(base_dir, main_tex))
-    title = extract_title(raw_content)
-    authors = extract_authors(raw_content, definitions: definitions_source(main_tex, base_dir))
-    abstract = extract_abstract(raw_content)
+    definitions = definitions_source(main_tex, base_dir)
+    title = extract_title(raw_content, definitions: definitions)
+    authors = extract_authors(raw_content, definitions: definitions)
+    abstract = extract_abstract(raw_content, definitions: definitions)
     page_count = extract_page_count(pdf_path, log_path)
     fig_count = extract_figure_count(fls_path, base_dir)
     comments = format_comments(page_count, fig_count, extra_comments)
@@ -75,7 +76,7 @@ module LaTeXMetaExtractor
       title: title,
       authors: authors,
       abstract: abstract,
-      abstract_form: extract_abstract_for_arxiv(raw_content),
+      abstract_form: extract_abstract_for_arxiv(raw_content, definitions: definitions),
       page_count: page_count,
       fig_count: fig_count,
       comments: comments
@@ -141,7 +142,7 @@ module LaTeXMetaExtractor
   def self.unwrap_macros(str, macros, replace_with_inner: false)
     return str if macros.empty? || !str.include?('\\')
 
-    open_re = /\\(?:#{Regexp.union(macros).source})(?![A-Za-z@])\s*\{/
+    open_re = /\G\\(?:#{Regexp.union(macros).source})(?![A-Za-z@])\s*\{/
     mode = replace_with_inner ? :unwrap : :strip
     str.replace(unwrap_macros_scan(str, open_re, mode))
   end
@@ -260,8 +261,8 @@ module LaTeXMetaExtractor
     str.delete('$').gsub("\u0000D\u0000", '$')
   end
 
-  def self.extract_title(content)
-    raw = find_macro_content(strip_tex_comments(LeeniTexLex.scrub_utf8(content)), 'title')
+  def self.extract_title(content, definitions: content)
+    raw = find_macro_content(prepare_active_source(content, definitions), 'title')
     return 'Untitled' if raw.nil? || raw.strip.empty?
 
     clean = clean_latex_formatting(raw)
@@ -285,34 +286,217 @@ module LaTeXMetaExtractor
 
   # A % not escaped by an odd run of backslashes starts a comment, which also
   # eats the line break and the next line's indentation (Har-%\nPeled is one word).
-  TEX_COMMENT = /(?<!\\)((?:\\\\)*)%[^\n]*(?:\n[ \t]*)?/
-
-  def self.strip_tex_comments(text) = text.gsub(TEX_COMMENT) { Regexp.last_match(1) }
+  # Consecutive comments are collapsed together; a single space is inserted only
+  # when removing the comment would glue a control word to a following ASCII letter.
+  TEX_COMMENT = /(?<!\\)((?:\\\\)*)(?:%[^\n]*(?:\n[ \t]*)?)+/
 
   AUTHOR_NOTE_MACROS = %w[thanks footnote affil orcid email inst institution address].freeze
-  MACRO_DEFINITION = /\\(?:(?:re|provide)?newcommand\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[[^\]]*\])?|
+  AUTHOR_NAME_MACROS = %w[fnm sur spfx pfx sfx].freeze
+  MACRO_DEFINITION = /\\(?:(provide|(?:re)?new)command\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[[^\]]*\])?|
                       [gex]?def\s*\\([A-Za-z@]+)([^{]*))\s*\{/x
+
+  COND_MATCH_TOKEN = /\\(?:newif\s*\\if[A-Za-z@]+|
+    (?:(?:re)?new|provide)command\*?\s*\{?\s*\\if[A-Za-z@]+|
+    DeclareRobustCommand\*?\s*\{?\s*\\if[A-Za-z@]+|
+    [gex]?def\s*\\if[A-Za-z@]+|
+    let\s*\\[A-Za-z@]+\s*=?\s*\\if[A-Za-z@]+|
+    let\s*\\if[A-Za-z@]+|
+    (else)(?![A-Za-z@])|
+    (fi)(?![A-Za-z@])|
+    (if(?!f(?![A-Za-z@]))[A-Za-z@]*)(?![A-Za-z@]))/x
+
+  COND_SCAN_TOKEN = /\\(?:
+    (newif)\s*\\(if[A-Za-z@]+)|
+    (?:(?:(?:re)?new|provide)command|DeclareRobustCommand)\*?\s*\{?\s*\\([A-Za-z@]+)|
+    [gex]?def\s*\\([A-Za-z@]+)|
+    (ifx)\s*\\([A-Za-z@]+)\s*\\([A-Za-z@]+)|
+    (ifdefined)\s*\\([A-Za-z@]+)|
+    (if(?!f(?![A-Za-z@]))[A-Za-z@]*)(?![A-Za-z@])|
+    ([A-Za-z@]+)(true|false)(?![A-Za-z@]))/x
+
+  ABSTRACT_WRAPPER_BODY = /\\begin\{abstract\}|\\abstract(?![A-Za-z@])\s*\{/
+
+  def self.strip_tex_comments(text)
+    text.gsub(TEX_COMMENT) do
+      match = Regexp.last_match
+      prefix = match[1]
+      if prefix.empty? && control_word_before?(text, match.begin(0)) && text[match.end(0)]&.match?(/\A[A-Za-z]\z/)
+        ' '
+      else
+        prefix
+      end
+    end
+  end
+
+  def self.control_word_before?(text, pos)
+    idx = pos
+    idx -= 1 while idx.positive? && text[idx - 1].match?(/[A-Za-z]/)
+    idx < pos && LeeniTexLex.preceding_backslash_count(text, idx).odd?
+  end
+
+  def self.build_conditional_matches(source)
+    matches = {}
+    stack = []
+    source.scan(COND_MATCH_TOKEN) do
+      match = Regexp.last_match
+      start = match.begin(0)
+      next if LeeniTexLex.preceding_backslash_count(source, start).odd?
+
+      update_conditional_stack(stack, matches, match)
+    end
+    matches
+  end
+
+  def self.update_conditional_stack(stack, matches, match)
+    if match[3]
+      stack << [match.begin(0), nil]
+    elsif match[1] && stack.any?
+      stack.last[1] ||= [match.begin(0), match.end(0)]
+    elsif match[2] && stack.any?
+      if_pos, else_span = stack.pop
+      matches[if_pos] = [else_span, [match.begin(0), match.end(0)]]
+    end
+  end
+
+  def self.active_tex_source(text)
+    return text unless text.include?('\\')
+
+    cond_matches = build_conditional_matches(text)
+    state = { defined: {}, ifs: {} }
+    out = +''
+    resolve_conditionals(text, 0, text.length, cond_matches, state, out)
+    out
+  end
+
+  def self.resolve_conditionals(source, range_start, range_end, cond_matches, state, out)
+    pos = range_start
+    while pos < range_end && (match = COND_SCAN_TOKEN.match(source, pos))
+      start = match.begin(0)
+      break if start >= range_end
+
+      out << source[pos...start]
+      if LeeniTexLex.preceding_backslash_count(source, start).odd? || match.end(0) > range_end
+        out << match[0]
+        pos = match.end(0)
+        next
+      end
+
+      pos = handle_cond_scan_match(source, match, cond_matches, state, out)
+    end
+    out << source[pos...range_end] if pos < range_end
+  end
+
+  def self.handle_cond_scan_match(source, match, cond_matches, state, out)
+    if match[5] || match[8] || match[10]
+      span = cond_matches[match.begin(0)]
+      decision = span ? evaluate_conditional(match, state) : nil
+      return emit_conditional_branch(source, match, span, decision, cond_matches, state, out) if span && !decision.nil?
+
+      finish = span ? span[1][1] : match.end(0)
+      out << source[match.begin(0)...finish]
+      return finish
+    end
+
+    record_macro_state(match, state)
+    out << match[0]
+    match.end(0)
+  end
+
+  def self.emit_conditional_branch(source, match, span, decision, cond_matches, state, out)
+    else_span, fi_span = span
+    if decision
+      branch_end = else_span ? else_span[0] : fi_span[0]
+      resolve_conditionals(source, match.end(0), branch_end, cond_matches, state, out)
+    elsif else_span
+      resolve_conditionals(source, else_span[1], fi_span[0], cond_matches, state, out)
+    end
+    fi_span[1]
+  end
+
+  def self.evaluate_conditional(match, state)
+    if match[5]
+      left = match[6]
+      right = match[7]
+      return !state[:defined].key?(left) if right == 'undefined'
+      return !state[:defined].key?(right) if left == 'undefined'
+
+      nil
+    elsif match[8]
+      state[:defined].key?(match[9])
+    elsif match[10] == 'iftrue'
+      true
+    elsif match[10] == 'iffalse'
+      false
+    else
+      state[:ifs][match[10]]
+    end
+  end
+
+  def self.record_macro_state(match, state)
+    if match[1]
+      state[:defined][match[2]] = true
+      state[:ifs][match[2]] = false
+    elsif match[3] || match[4]
+      state[:defined][match[3] || match[4]] = true
+    elsif match[11]
+      if_name = "if#{match[11]}"
+      state[:ifs][if_name] = (match[12] == 'true') if state[:ifs].key?(if_name)
+    end
+  end
+
+  def self.extract_macro_defs(definitions)
+    source = active_tex_source(strip_tex_comments(LeeniTexLex.scrub_utf8(definitions)))
+    matches = build_brace_matches(source)
+    defs = {}
+    source.scan(MACRO_DEFINITION) do
+      match = Regexp.last_match
+      next if LeeniTexLex.preceding_backslash_count(source, match.begin(0)).odd?
+
+      store_macro_def(defs, source, matches, match)
+    end
+    defs
+  end
+
+  def self.store_macro_def(defs, source, matches, match)
+    open = match.end(0) - 1
+    close = matches[open]
+    return unless close
+
+    name = match[2] || match[5]
+    return if match[1] == 'provide' && defs.key?(name)
+
+    body = source[(open + 1)...close]
+    defs[name] = if match[2]
+                   { argc: match[3].to_i, has_opt: !match[4].nil?, body: body }
+                 else
+                   { argc: match[6].count('#'), has_opt: false, body: body }
+                 end
+  end
+
+  def self.noop_wrapper_names(defs)
+    defs.filter_map { |name, spec| name if spec[:argc] == 1 && !spec[:has_opt] && spec[:body].strip.empty? }
+  end
+
+  def self.abstract_wrapper_names(defs)
+    defs.filter_map { |name, spec| name if spec[:argc] == 1 && !spec[:has_opt] && spec[:body].match?(ABSTRACT_WRAPPER_BODY) }
+  end
+
+  def self.prepare_active_source(content, definitions, preserve_newlines: false)
+    raw = LeeniTexLex.scrub_utf8(content)
+    stripped = preserve_newlines ? LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false) : strip_tex_comments(raw)
+    text = active_tex_source(stripped)
+    noop = noop_wrapper_names(extract_macro_defs(definitions))
+    unwrap_macros(text, noop, replace_with_inner: false) unless noop.empty?
+    text
+  end
 
   # Document macros whose body is an author note, as in
   # \newcommand{\DrorThanks}[1]{\thanks{Google; #1}}: name => [argc, has_opt].
   def self.author_note_wrappers(definitions)
     notes = /\\(?:#{AUTHOR_NOTE_MACROS.join('|')})(?![A-Za-z])/
-    source = strip_tex_comments(LeeniTexLex.scrub_utf8(definitions))
-    matches = build_brace_matches(source)
-    wrappers = {}
-    source.scan(MACRO_DEFINITION) do
-      match = Regexp.last_match
-      open = match.end(0) - 1
-      close = matches[open]
-      next unless close && source[(open + 1)...close].match?(notes)
-
-      if match[1]
-        wrappers[match[1]] = [match[2].to_i, !match[3].nil?]
-      else
-        wrappers[match[4]] = [match[5].count('#'), false]
-      end
+    extract_macro_defs(definitions).each_with_object({}) do |(name, spec), wrappers|
+      wrappers[name] = [spec[:argc], spec[:has_opt]] if spec[:body].match?(notes)
     end
-    wrappers
   end
 
   # Removes each call of \name together with its optional [...] and mandatory braced arguments.
@@ -342,11 +526,11 @@ module LaTeXMetaExtractor
     finish
   end
 
-  def self.extract_author_blocks(content)
-    content = strip_tex_comments(LeeniTexLex.scrub_utf8(content))
+  def self.extract_author_blocks(content, definitions: content)
+    content = prepare_active_source(content, definitions)
     matches = build_brace_matches(content)
     raw_blocks = []
-    content.scan(/\\author(?:\[[^\]]*\])?\s*\{/) do
+    content.scan(/\\author\*?(?:\[[^\]]*\])?\s*\{/) do
       brace_start = Regexp.last_match.end(0) - 1
       close = matches[brace_start]
       raw_blocks << content[(brace_start + 1)...close] if close
@@ -361,6 +545,7 @@ module LaTeXMetaExtractor
       remove_macro_calls(str, name, argc, optional: has_opt)
     end
     unwrap_macros(str, AUTHOR_NOTE_MACROS, replace_with_inner: false)
+    unwrap_macros(str, AUTHOR_NAME_MACROS, replace_with_inner: true)
     str
   end
 
@@ -377,7 +562,7 @@ module LaTeXMetaExtractor
   # DEFINITIONS is where the document's macros are read from (the flattened
   # source, see definitions_source); by default the content itself.
   def self.extract_author_names(content, definitions: content)
-    raw_blocks = extract_author_blocks(content)
+    raw_blocks = extract_author_blocks(content, definitions: definitions)
     return [] if raw_blocks.empty?
 
     wrappers = author_note_wrappers(definitions)
@@ -395,8 +580,8 @@ module LaTeXMetaExtractor
     authors
   end
 
-  def self.extract_abstract(content)
-    raw = abstract_source(content)
+  def self.extract_abstract(content, definitions: content)
+    raw = abstract_source(content, definitions: definitions)
     return '' if raw.nil?
 
     raw = LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false)
@@ -414,8 +599,8 @@ module LaTeXMetaExtractor
     paragraphs.join("\n\n")
   end
 
-  def self.extract_abstract_for_arxiv(content)
-    raw = abstract_source(content)
+  def self.extract_abstract_for_arxiv(content, definitions: content)
+    raw = abstract_source(content, definitions: definitions)
     return '' if raw.nil?
 
     raw = LeeniTexLex.strip_latex_comments(raw, keep_comment_only_lines: false)
@@ -435,13 +620,36 @@ module LaTeXMetaExtractor
     paragraphs.join("\n ")
   end
 
-  def self.abstract_source(content)
-    content = LeeniTexLex.strip_latex_comments(LeeniTexLex.scrub_utf8(content), keep_comment_only_lines: false)
-    if content =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
+  def self.abstract_source(content, definitions: content)
+    text = prepare_active_source(content, definitions, preserve_newlines: true)
+    doc_idx = text.index(/\\begin\{document\}/)
+    search = doc_idx ? text[doc_idx..] : text
+    found = find_abstract_in_body(search, definitions)
+    return found if found
+    return nil unless doc_idx
+
+    find_preamble_abstract(text[0...doc_idx])
+  end
+
+  def self.find_abstract_in_body(search, definitions)
+    if search =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
       Regexp.last_match(1)
-    elsif (idx = content.index(/\\abstract\s*\{/))
-      extract_balanced_braces(content, content.index('{', idx))
+    elsif (idx = search.index(/\\abstract(?![A-Za-z@])\s*\{/))
+      extract_balanced_braces(search, search.index('{', idx))
+    else
+      abstract_wrapper_names(extract_macro_defs(definitions)).each do |name|
+        found = find_macro_content(search, name)
+        return found if found
+      end
+      nil
     end
+  end
+
+  def self.find_preamble_abstract(preamble)
+    return nil unless preamble =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
+
+    inner = Regexp.last_match(1)
+    inner.match?(/#\d/) ? nil : inner
   end
 
   def self.protect_math(text)

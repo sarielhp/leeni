@@ -130,5 +130,121 @@ class TestAuthorNames < Minitest::Test
       LaTeXMetaExtractor.author_note_wrappers('\\newcommand{\\a}{\\thanks{' * 2_000)
       LaTeXMetaExtractor.protect_math('$x$ ' * 50_000) { |t| t }
     end
+    Timeout.timeout(1) do
+      LaTeXMetaExtractor.active_tex_source('\iftrue ' * 5_000)
+      LaTeXMetaExtractor.strip_tex_comments('\and%' * 5_000)
+      LaTeXMetaExtractor.extract_macro_defs('\newcommand{\a}[1]{}' * 2_000)
+    end
+  end
+
+  def test_strip_tex_comments_preserves_control_word_boundary
+    assert_equal 'Har-Peled', LaTeXMetaExtractor.strip_tex_comments("Har-%\n   Peled")
+    assert_equal '\\\\andBenjamin', LaTeXMetaExtractor.strip_tex_comments("\\\\and%\nBenjamin")
+    assert_equal '\\\\\\and Benjamin', LaTeXMetaExtractor.strip_tex_comments("\\\\\\and%\nBenjamin")
+    assert_equal '\\and Benjamin', LaTeXMetaExtractor.strip_tex_comments("\\and%\n        %\n        Benjamin")
+
+    source = <<~'TEX'
+      \author{
+        Sariel Har-Peled%
+        \and%
+        %
+        Benjamin Raichel%
+        \and%
+        % comment
+        Eliot W. Robson%
+      }
+    TEX
+    assert_equal ['Sariel Har-Peled', 'Benjamin Raichel', 'Eliot W. Robson'], names_for(source)
+  end
+
+  def test_springer_nature_author_macros_and_starred_author
+    source = <<~'TEX'
+      \author[1]{\fnm{Sariel} \sur{Har-Peled}}\email{sariel@illinois.edu}
+      \author*[2]{\pfx{Dr.} \fnm{Ada} \spfx{van} \sur{Lovelace} \sfx{Jr.}}
+    TEX
+    assert_equal ['Sariel Har-Peled', 'Dr. Ada van Lovelace Jr.'], names_for(source)
+  end
+
+  def test_conditional_version_wrappers_and_noop_macros
+    preamble = <<~'TEX'
+      \ifx\DCG\undefined%
+        \newcommand{\DCGVer}[1]{}%
+        \providecommand{\RegVer}[1]{#1}%
+      \else%
+        \newcommand{\DCGVer}[1]{#1}%
+        \providecommand{\RegVer}[1]{}%
+      \fi
+    TEX
+    body = <<~'TEX'
+      \RegVer{\title{Regular Title}}
+      \DCGVer{\title{DCG Title}}
+      \RegVer{%}
+        \author{Alice One \and Bob Two}
+      }
+      \DCGVer{
+        \author[1]{\fnm{Alice} \sur{One}}
+        \author[2]{\fnm{Bob} \sur{Two}}
+      }
+    TEX
+
+    assert_equal 'Regular Title', LaTeXMetaExtractor.extract_title(body, definitions: preamble + body)
+    assert_equal ['Alice One', 'Bob Two'],
+                 LaTeXMetaExtractor.extract_author_names(body, definitions: preamble + body)
+
+    dcg_defs = "\\def\\DCG{1}\n#{preamble}#{body}"
+    assert_equal 'DCG Title', LaTeXMetaExtractor.extract_title(body, definitions: dcg_defs)
+    assert_equal ['Alice One', 'Bob Two'],
+                 LaTeXMetaExtractor.extract_author_names(body, definitions: dcg_defs)
+  end
+
+  def test_newif_iffalse_and_providecommand_override
+    source = <<~'TEX'
+      \newif\ifanon
+      \anontrue
+      \ifanon
+        \title{Anonymous Title}
+      \else
+        \title{Named Title}
+      \fi
+      \iffalse
+        \author{Ghost Author}
+      \fi
+      \providecommand{\Hide}[1]{#1}
+      \renewcommand{\Hide}[1]{}
+      \author{Real Author}
+      \Hide{\author{Hidden Author}}
+    TEX
+    assert_equal 'Anonymous Title', LaTeXMetaExtractor.extract_title(source)
+    assert_equal ['Real Author'], LaTeXMetaExtractor.extract_author_names(source)
+  end
+
+  def test_abstract_wrapper_macro
+    preamble = <<~'TEX'
+      \newcommand{\DCGVer}[1]{}%
+      \providecommand{\RegVer}[1]{#1}%
+      \newcommand{\makeTitleWithAbstract}[1]{%
+        \DCGVer{\abstract{#1} \par}%
+        \RegVer{\begin{abstract}#1\end{abstract}}%
+      }
+    TEX
+    body = <<~'TEX'
+      \begin{document}
+      \makeTitleWithAbstract{We prove $O(n)$ bounds for nearest neighbors.}
+      \end{document}
+    TEX
+
+    assert_equal 'We prove O(n) bounds for nearest neighbors.',
+                 LaTeXMetaExtractor.extract_abstract(body, definitions: preamble + body)
+    assert_equal 'We prove $O(n)$ bounds for nearest neighbors.',
+                 LaTeXMetaExtractor.extract_abstract_for_arxiv(body, definitions: preamble + body)
+
+    # Combined source with definition before \begin{document} must not match `#1`.
+    combined = preamble + body
+    assert_equal 'We prove O(n) bounds for nearest neighbors.',
+                 LaTeXMetaExtractor.extract_abstract(combined, definitions: combined)
+
+    no_abs = "\\begin{document}Hello world.\\end{document}\n"
+    assert_equal '', LaTeXMetaExtractor.extract_abstract(no_abs, definitions: preamble + no_abs)
+    assert_nil LaTeXMetaExtractor.abstract_source(no_abs, definitions: preamble + no_abs)
   end
 end

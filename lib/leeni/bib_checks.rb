@@ -202,7 +202,7 @@ module LatexBibChecks
   # line has a `%`: the usual cause, which BibTeX does not name.
   def self.percent_hint(detail)
     m = detail.to_s.match(/I was expecting a `,' or a `\}'---line (\d+) of file (.+?)\.?\s*\z/)
-    return '' unless m
+    return '' unless m && m[1].to_i.positive? && !m[2].include?("\0")
 
     path = locate(m[2].strip, [])
     line = path && File.foreach(path).drop(m[1].to_i - 1).first

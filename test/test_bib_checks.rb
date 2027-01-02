@@ -104,4 +104,45 @@ class TestBibChecks < LeeniTestBase
       assert_includes out, "'%' does not start a comment inside a .bib entry; move the note into a field"
     end
   end
+
+  def test_bib_manager_hardening_symlinks_nul_styles_and_multiline_bcf
+    stub_builder = Struct.new(:options, :junk_dir, :bfilename, :biberr, :build_start_time, :engine_name, :input_snapshots)
+    Dir.mktmpdir('leeni_bib_harden') do |dir|
+      outside = File.join(dir, 'outside')
+      proj = File.join(dir, 'proj')
+      FileUtils.mkdir_p([outside, File.join(proj, 'styles')])
+      ext_bcf = File.join(outside, 'paper.bcf')
+      ext_aux = File.join(outside, 'evil.aux')
+      File.write(ext_bcf, '<bcf:citekey>k</bcf:citekey>')
+      File.write(ext_aux, '\citation{OUTSIDE}')
+      File.symlink(outside, File.join(proj, 'junk'))
+
+      Dir.chdir(proj) do
+        mgr = LaTeXBibManager.new(stub_builder.new({}, 'junk', 'paper', 'junk/paper.err', Time.now - 10, 'pdflatex', {}))
+        mgr.discard_stale_biber_control_files('\citation{a}')
+        assert_path_exists ext_bcf
+
+        FileUtils.rm('junk')
+        FileUtils.mkdir_p('junk')
+        File.write('junk/paper.aux', "\\@input{bad\0.aux}\n\\bibstyle{amsalpha}\n")
+        File.symlink(ext_aux, 'junk/evil.aux')
+        refute_includes mgr.compute_aux_hash, 'OUTSIDE'
+
+        File.write('styles/foo.bib', "@book{a, title={x}}\n")
+        assert mgr.bib_files_exist_for_bibdata?('\bibdata{foo}')
+        assert_equal ['styles/foo.bib'], mgr.extract_aux_bib_files('\bibdata{foo}')
+
+        File.write('junk/paper.bcf', "<bcf:datasource>\n  styles/foo.bib\n</bcf:datasource>")
+        assert_equal ['styles/foo.bib'], mgr.extract_bcf_bib_files
+
+        File.write('junk/paper.blg', "The style file: plain.bst\r\n")
+        assert mgr.bibtex_style_changed?
+
+        refute mgr.bib_files_exist_for_bibdata?("\\bibdata{a\0b}")
+        assert_equal "\\bibdata{./a\0b}", mgr.absolute_bibdata("\\bibdata{./a\0b}")
+        assert_equal '', LatexBibChecks.percent_hint("I was expecting a `,' or a `}'---line 0 of file refs.bib")
+        refute mgr.bbl_satisfies_citations?(nil, '\citation{a}')
+      end
+    end
+  end
 end

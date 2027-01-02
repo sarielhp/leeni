@@ -74,8 +74,12 @@ class LaTeXBibManager
   # are stale; trusting them makes biber overwrite the bbl in biblatex format.
   def discard_stale_biber_control_files(aux_contents)
     return if aux_contents.empty? || aux_contents.include?(BIBLATEX_AUX_MARKER)
+    return if File.symlink?(junk_dir)
 
-    %w[bcf run.xml].each { |ext| FileUtils.rm_f(File.join(junk_dir, "#{bfilename}.#{ext}")) }
+    %w[bcf run.xml].each do |ext|
+      path = File.join(junk_dir, "#{bfilename}.#{ext}")
+      FileUtils.rm_f(path) unless File.symlink?(path)
+    end
   end
 
   def detect_biber_control_file
@@ -92,6 +96,7 @@ class LaTeXBibManager
   end
 
   def detect_bib_tool_from_aux(aux_contents)
+    aux_contents = LeeniTexLex.scrub_utf8(aux_contents)
     return :biber if detect_biber_aux(aux_contents)
     return :bibtex if detect_bibtex_aux(aux_contents)
 
@@ -120,17 +125,19 @@ class LaTeXBibManager
   end
 
   def bib_files_exist_for_bibdata?(aux_contents)
-    targets = aux_contents.scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.map(&:strip)
+    targets = LeeniTexLex.scrub_utf8(aux_contents)
+                         .scan(LaTeXUtils::AUX_BIBDATA).flatten
+                         .flat_map { |s| s.split(',') }.map(&:strip)
     return true if targets.empty?
 
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    bib_dirs = ['.'] + configured_dirs
+    bib_dirs = ['.', 'styles'] + configured_dirs
     bib_dirs += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR) unless options[:no_env]
-    bib_dirs.reject!(&:empty?)
+    bib_dirs.reject! { |d| d.empty? || d.include?("\0") }
     targets.any? do |target|
-      bib_dirs.any? do |d|
-        File.file?(File.join(d, "#{target}.bib")) || File.file?(File.join(d, target))
-      end
+      next false if target.empty? || target.include?("\0")
+
+      bib_dirs.any? { |d| File.file?(File.join(d, "#{target}.bib")) || File.file?(File.join(d, target)) }
     end
   end
 
@@ -206,7 +213,8 @@ class LaTeXBibManager
 
   def bibliography_failure_detail(output)
     # BibTeX reports every database fault as "<message>---line N of file F".
-    detail = output.to_s.each_line.find do |line|
+    output = LeeniTexLex.scrub_utf8(output)
+    detail = output.each_line.find do |line|
       line.match?(/I couldn't open database file|(?:ERROR|FATAL)\s+-|---line \d+ of file|#{MISSING_AUX_COMMAND}/i)
     end
     return '' unless detail
@@ -242,9 +250,9 @@ class LaTeXBibManager
   # name; the error names the .bib it last reported finding instead.
   def biber_source_path(output, detail)
     source = output.to_s.partition(detail).first.scan(/Found BibTeX data source '([^']+)'/).last&.first
-    return detail unless source
+    return detail unless source && !source.include?("\0")
 
-    detail.sub(%r{\S*/biber_tmp_\w+/\S+?\.utf8}, File.basename(source))
+    detail.sub(%r{\S*/biber_tmp_\w+/\S+?\.utf8}) { File.basename(source) }
   end
 
   def invoke_bibliography_command(tool, fnbbl, previous)
@@ -292,24 +300,25 @@ class LaTeXBibManager
     return [] unless File.exist?(bcf_path)
 
     files = []
-    LaTeXUtils.safe_read(bcf_path).scan(%r{<bcf:datasource[^>]*>(.*?)</bcf:datasource>}) do |m|
-      collect_bib_candidates(m.first.strip, files)
-    end
+    LatexBibChecks.recorded_bcf_datasources(bcf_path).each { |ds| collect_bib_candidates(ds, files) }
     files
   end
 
   def extract_aux_bib_files(aux_contents = nil)
     files = []
-    sources = aux_contents ? [aux_contents] : current_aux_files.map { |aux| LaTeXUtils.safe_read(aux) }
+    sources = aux_contents ? [LeeniTexLex.scrub_utf8(aux_contents)] : current_aux_files.map { |aux| LaTeXUtils.safe_read(aux) }
     sources.each { |content| content.scan(LaTeXUtils::AUX_BIBDATA) { |m| collect_bib_candidates(m.first, files) } }
     files
   end
 
   def collect_bib_candidates(bibdata_str, files)
     configured_dirs = options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    prefixes = [''] + configured_dirs.map { |d| "#{d.chomp('/')}/" }
+    prefixes = ['', 'styles/'] + configured_dirs.map { |d| "#{d.chomp('/')}/" }
     prefixes += ENV['BIBINPUTS'].to_s.split(File::PATH_SEPARATOR).reject(&:empty?).map { |d| "#{d.chomp('/')}/" } unless options[:no_env]
+    prefixes.reject! { |pfx| pfx.include?("\0") }
     bibdata_str.split(',').map(&:strip).each do |name|
+      next if name.empty? || name.include?("\0")
+
       stem = name.delete_suffix('.bib')
       match = prefixes.map { |pfx| "#{pfx}#{stem}.bib" }.find { |cand| File.file?(cand) }
       files << match if match
@@ -351,7 +360,8 @@ class LaTeXBibManager
     root = File.expand_path('.')
     content.b.gsub(/\\bibdata\{([^}]*)\}/n) do
       names = Regexp.last_match(1).split(',').map do |name|
-        name.strip.match?(%r{\A\.\.?/}n) ? File.expand_path(name.strip, root).b : name
+        stripped = name.strip
+        !stripped.include?("\0") && stripped.match?(%r{\A\.\.?/}n) ? File.expand_path(stripped, root).b : name
       end
       "\\bibdata{#{names.join(',')}}".b
     end
@@ -391,7 +401,7 @@ class LaTeXBibManager
     LeeniTexEnv.append_search_path(dirs, current)
   end
 
-  BIBTEX_STYLE_USED = /^The style file: (\S+)$/
+  BIBTEX_STYLE_USED = /^The style file: (\S+)\r?$/
   AUX_BIBSTYLE = LaTeXUtils::AUX_BIBSTYLE
 
   # True when the document now asks for another \bibliographystyle than the
@@ -406,7 +416,7 @@ class LaTeXBibManager
 
     used = LaTeXUtils.safe_read(blg)[BIBTEX_STYLE_USED, 1]
     wanted = LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.aux"))[AUX_BIBSTYLE, 1]
-    return false unless used && wanted
+    return false unless used && wanted && !used.include?("\0") && !wanted.include?("\0")
 
     File.basename(used.strip, '.bst') != File.basename(wanted.strip, '.bst')
   end
@@ -427,7 +437,15 @@ class LaTeXBibManager
     since = @builder.build_start_time
     return all.sort unless since
 
-    (linked_aux_files(File.join(junk_dir, "#{bfilename}.aux")) + all.select { |f| fresh_file?(f, since) }).uniq.sort
+    real_junk = File.realpath(junk_dir) + File::SEPARATOR
+    fresh = all.select do |f|
+      !File.symlink?(f) && File.realpath(f).start_with?(real_junk) && fresh_file?(f, since)
+    rescue SystemCallError
+      false
+    end
+    (linked_aux_files(File.join(junk_dir, "#{bfilename}.aux")) + fresh).uniq.sort
+  rescue SystemCallError
+    []
   end
 
   def fresh_file?(path, since)
@@ -458,13 +476,15 @@ class LaTeXBibManager
       next if real.nil? || found.key?(real) || !real.start_with?(root) || !File.file?(real)
 
       found[real] = File.join(junk_dir, file.delete_prefix(File.expand_path(junk_dir) + File::SEPARATOR))
-      LaTeXUtils.safe_read(real).scan(/\\@input\{([^}]+\.aux)\}/) { |m| queue << File.expand_path(m.first, junk_dir) }
+      LaTeXUtils.safe_read(real).scan(/\\@input\{([^}]+\.aux)\}/) do |m|
+        queue << File.expand_path(m.first, junk_dir) unless m.first.include?("\0")
+      end
     end
     found.values
   end
 
   def current_citation_keys(aux_contents = nil)
-    aux_str = aux_contents || compute_aux_hash
+    aux_str = aux_contents ? LeeniTexLex.scrub_utf8(aux_contents) : compute_aux_hash
     bcf_path = File.join(junk_dir, "#{bfilename}.bcf")
     bcf = File.file?(bcf_path) ? LaTeXUtils.safe_read(bcf_path) : nil
     LaTeXUtils.extract_citation_keys(aux_str, bcf)
@@ -489,7 +509,7 @@ class LaTeXBibManager
   end
 
   def bbl_satisfies_citations?(fnbbl, aux_contents = nil)
-    return false unless File.file?(fnbbl) && File.size(fnbbl).positive?
+    return false unless fnbbl && File.file?(fnbbl) && File.size(fnbbl).positive?
 
     cites = current_citation_keys(aux_contents).reject { |k| k == '*' }.to_set
     return true if cites.empty?
@@ -566,6 +586,8 @@ class LaTeXBibManager
     return false unless @last_bcf_sha && File.file?(bcf_path)
 
     Digest::SHA256.file(bcf_path).hexdigest != @last_bcf_sha
+  rescue SystemCallError
+    false
   end
 
   def bib_file_changed?(path, bbl_mtime)

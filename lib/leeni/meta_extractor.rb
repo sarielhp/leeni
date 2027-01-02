@@ -338,9 +338,17 @@ module LaTeXMetaExtractor
 
       name = match[1]
       target = match[2]
-      next if name == target || %w[relax undefined].include?(target) || target.start_with?('if')
+      if target == 'undefined'
+        defs.delete(name)
+        next
+      end
+      next if name == target || target == 'relax' || target.start_with?('if')
 
-      defs[name] = { argc: 0, has_opt: false, opt_default: nil, body: "\\#{target}", expandable: true }
+      defs[name] = if defs.key?(target)
+                     defs[target].dup
+                   else
+                     { argc: 0, has_opt: false, opt_default: nil, body: "\\#{target}", expandable: true }
+                   end
     end
   end
 

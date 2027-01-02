@@ -303,4 +303,27 @@ class TestArxivAbstract < Minitest::Test
                                        'LaTeXMetaExtractor.definitions_source("missing.tex")')
     assert status.success?, "standalone require failed: #{err}"
   end
+
+  def test_macro_body_conditionals_and_let_alias_tracking
+    src = '\newcommand{\pick}[2]{\iftrue #1\else #2\fi}\def\openif{\iffalse}Keep me'
+    active = LaTeXMetaExtractor.active_tex_source(src)
+    assert_includes active, '\iftrue #1\else #2\fi'
+    assert_includes active, '\def\openif{\iffalse}'
+    assert_includes active, 'Keep me'
+
+    assert_equal '\let\ifdraft\iftrue A', LaTeXMetaExtractor.active_tex_source('\let\ifdraft\iftrue\ifdraft A\else B\fi').strip
+    assert_equal '\let\ifdraft\iffalse B', LaTeXMetaExtractor.active_tex_source('\let\ifdraft\iffalse\ifdraft A\else B\fi').strip
+    assert_equal '\let\ifdraft\iftrue\let\ifalias\ifdraft A',
+                 LaTeXMetaExtractor.active_tex_source('\let\ifdraft\iftrue\let\ifalias\ifdraft\ifalias A\else B\fi').strip
+    assert_equal '\let\a\b EQ', LaTeXMetaExtractor.active_tex_source('\let\a\b\ifx\a\b EQ\else NO\fi').strip
+    assert_equal '\def\foo{x}\let\foo\undefined UNDEF',
+                 LaTeXMetaExtractor.active_tex_source('\def\foo{x}\let\foo\undefined\ifdefined\foo DEF\else UNDEF\fi').strip
+    assert_equal '\def\foo{x}\let\foo\undefined EQ',
+                 LaTeXMetaExtractor.active_tex_source('\def\foo{x}\let\foo\undefined\ifx\foo\undefined EQ\else NO\fi').strip
+
+    defs = LaTeXMetaExtractor.extract_macro_defs('\newcommand{\wrap}[1]{\emph{#1}}\let\mywrap\wrap\def\gone{x}\let\gone\undefined')
+    assert_equal 1, defs.dig('mywrap', :argc)
+    assert_equal '\emph{#1}', defs.dig('mywrap', :body)
+    refute defs.key?('gone')
+  end
 end

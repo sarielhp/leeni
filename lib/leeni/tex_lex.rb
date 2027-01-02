@@ -69,4 +69,58 @@ module LeeniTexLex
       end
     end.join
   end
+
+  # Single-pass O(n) map from each '{' index to its matching '}' index.
+  # Respects backslash escapes and optionally skips % line comments.
+  def brace_matches(text, skip_comments: false)
+    matches = {}
+    stack = []
+    i = 0
+    len = text.length
+    while i < len
+      ch = text[i]
+      if skip_comments && ch == '%'
+        i = text.index("\n", i) || len
+      elsif ch == '\\'
+        i += 2
+      else
+        stack << i if ch == '{'
+        matches[stack.pop] = i if ch == '}' && stack.any?
+        i += 1
+      end
+    end
+    matches
+  end
+
+  # Reads a balanced optional [...] argument beginning at `start` ('['),
+  # ignoring ']' inside nested { ... } and optionally % line comments.
+  # Returns index immediately after the closing ']', or nil if unclosed.
+  def balanced_bracket(text, start, skip_comments: false)
+    return nil unless text[start] == '['
+
+    brace_depth = 0
+    bracket_depth = 0
+    i = start
+    len = text.length
+    while i < len
+      ch = text[i]
+      if skip_comments && ch == '%'
+        i = text.index("\n", i) || len
+      elsif ch == '\\'
+        i += 2
+      else
+        brace_depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
+        bracket_depth += { '[' => 1, ']' => -1 }.fetch(ch, 0) if brace_depth.zero?
+        return i + 1 if ch == ']' && brace_depth.zero? && bracket_depth.zero?
+
+        i += 1
+      end
+    end
+    nil
+  end
+
+  # Matches any control word in `names` without matching a longer identifier prefix.
+  def control_word_pattern(names)
+    /\\(?:#{Regexp.union(names).source})(?![A-Za-z@])/
+  end
 end

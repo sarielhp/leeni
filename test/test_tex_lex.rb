@@ -58,4 +58,26 @@ class TestTexLex < Minitest::Test
     cleaned = LeeniTexLex.strip_latex_comments(bad, keep_comment_only_lines: false)
     assert_predicate cleaned, :valid_encoding?
   end
+
+  def test_brace_matches_balanced_bracket_and_control_word_pattern
+    require TEX_LEX_PATH
+    assert_equal({ 0 => 4, 2 => 3 }, LeeniTexLex.brace_matches('{a{}}'))
+    assert_equal({ 0 => 4 }, LeeniTexLex.brace_matches('{\\{a}}'))
+    assert_equal({ 0 => 2, 4 => 6 }, LeeniTexLex.brace_matches("{%}\n{x}"))
+    assert_equal({ 0 => 6 }, LeeniTexLex.brace_matches("{% }\n }", skip_comments: true))
+    assert_equal({ 0 => 6, 2 => 4 }, LeeniTexLex.brace_matches('{a{b}c}'))
+    assert_equal({}, LeeniTexLex.brace_matches('}{'))
+    assert_equal({ 0 => 6 }, LeeniTexLex.brace_matches("{%}\n  }", skip_comments: true))
+
+    assert_equal 7, LeeniTexLex.balanced_bracket('[{a]b}]rest', 0)
+    assert_equal 8, LeeniTexLex.balanced_bracket("[a % ]\n]x", 0, skip_comments: true)
+    assert_nil LeeniTexLex.balanced_bracket('[unclosed', 0)
+    assert_nil LeeniTexLex.balanced_bracket('nope', 0)
+
+    pat = LeeniTexLex.control_word_pattern(%w[to cite])
+    assert_match pat, '\to x'
+    refute_match pat, '\today'
+    assert_match pat, '\cite{a}'
+    refute_match pat, '\citet{a}'
+  end
 end

@@ -440,20 +440,7 @@ module LaTeXArxivAbstract
   end
 
   def self.build_brace_matches(text)
-    matches = {}
-    stack = []
-    i = 0
-    while i < text.length
-      ch = text[i]
-      if ch == '\\'
-        i += 2
-        next
-      end
-      stack << i if ch == '{'
-      matches[stack.pop] = i if ch == '}' && stack.any?
-      i += 1
-    end
-    matches
+    LeeniTexLex.brace_matches(text)
   end
 
   def self.clean_text_macros(str)

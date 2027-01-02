@@ -88,20 +88,7 @@ module LaTeXFlattener
   end
 
   def self.build_literal_brace_matches(content)
-    matches = {}
-    stack = []
-    i = 0
-    while i < content.length
-      ch = content[i]
-      if ch == '\\'
-        i += 2
-        next
-      end
-      stack << i if ch == '{'
-      matches[stack.pop] = i if ch == '}' && stack.any?
-      i += 1
-    end
-    matches
+    LeeniTexLex.brace_matches(content)
   end
 
   def self.literal_brace_end(content, start, brace_matches = nil)
@@ -352,26 +339,7 @@ module LaTeXFlattener
   # Reads a balanced optional [...] argument beginning at `start` ('['),
   # ignoring ']' inside nested { ... } or % comments.
   def self.balanced_bracket(text, start)
-    brace_depth = 0
-    bracket_depth = 0
-    i = start
-    while i < text.length
-      ch = text[i]
-      if ch == '%'
-        i = text.index("\n", i) || text.length
-        next
-      end
-      if ch == '\\'
-        i += 2
-        next
-      end
-      brace_depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
-      bracket_depth += { '[' => 1, ']' => -1 }.fetch(ch, 0) if brace_depth.zero?
-      return i + 1 if ch == ']' && brace_depth.zero? && bracket_depth.zero?
-
-      i += 1
-    end
-    nil
+    LeeniTexLex.balanced_bracket(text, start, skip_comments: true)
   end
 
   BIB_SYSTEM_MACRO = /\\(bibliographystyle|bibliography|printbibliography|addbibresource|ExecuteBibliographyOptions|usepackage)(?![A-Za-z@])/
@@ -405,24 +373,7 @@ module LaTeXFlattener
   end
 
   def self.build_comment_aware_brace_matches(text)
-    matches = {}
-    stack = []
-    i = 0
-    while i < text.length
-      ch = text[i]
-      if ch == '%'
-        i = text.index("\n", i) || text.length
-        next
-      end
-      if ch == '\\'
-        i += 2
-        next
-      end
-      stack << i if ch == '{'
-      matches[stack.pop] = i if ch == '}' && stack.any?
-      i += 1
-    end
-    matches
+    LeeniTexLex.brace_matches(text, skip_comments: true)
   end
 
   def self.drop_bib_calls(chunk, biblatex:, preamble:)

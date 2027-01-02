@@ -78,24 +78,7 @@ module LaTeXMetaExtractor
 
   # Maps each unescaped '{' offset to the index of its matching '}'.
   def self.build_brace_matches(text)
-    matches = {}
-    stack = []
-    i = 0
-    len = text.length
-    while i < len
-      ch = text[i]
-      if ch == '\\'
-        i += 2
-        next
-      end
-      if ch == '{'
-        stack << i
-      elsif ch == '}' && stack.any?
-        matches[stack.pop] = i
-      end
-      i += 1
-    end
-    matches
+    LeeniTexLex.brace_matches(text)
   end
 
   def self.extract_balanced_braces(text, start_pos)
@@ -550,7 +533,7 @@ module LaTeXMetaExtractor
   def self.consume_macro_call_args(str, finish, mandatory, optional:)
     if optional
       opt_start = finish + (str[finish..][/\A\s*/]&.length || 0)
-      opt_after = str[opt_start] == '[' ? LaTeXFlattener.balanced_bracket(str, opt_start) : nil
+      opt_after = str[opt_start] == '[' ? LeeniTexLex.balanced_bracket(str, opt_start, skip_comments: true) : nil
       finish = opt_after if opt_after
     end
     mandatory.times do

@@ -16,6 +16,7 @@ require_relative 'platform'
 require_relative 'tex_lex'
 require_relative 'project_record'
 require_relative 'tex_trees'
+require_relative 'tex_env'
 require_relative 'log_promoter'
 begin
   require 'unicode/display_width'
@@ -49,14 +50,7 @@ module LaTeXUtils
     'flycheck_*.tex'
   ].freeze
 
-  TEX_ENV_VARS = %w[
-    BIBINPUTS BSTINPUTS TEXINPUTS PDFTEXINPUTS XETEXINPUTS LUATEXINPUTS
-    LUAINPUTS BBLINPUTS TEXMFOUTPUT TEXFORMATS TEXFONTS TFMFONTS T1FONTS
-    OFMFONTS AFMFONTS TTFONTS OPENTYPEFONTS MFINPUTS MPINPUTS TEXPICTS
-    TEXDOCS TEXSOURCES TEXPOOL INDEXSTYLE BIBTEX_PREFIX TEXMFHOME TEXMFVAR
-    TEXMFCONFIG TEXMFLOCAL TEXMFSYSCONFIG TEXMFSYSVAR TEXMFCNF TEXMF
-    TEXMFDBS TEXMFCACHE
-  ].freeze
+  TEX_ENV_VARS = LeeniTexEnv::TEX_ENV_VARS
 
   DEFAULT_EXCLUDE_MAIN_PATTERNS = [
     'prefix*.tex', 'prelim*.tex', 'preamble*.tex',
@@ -570,32 +564,10 @@ module LaTeXUtils
     LeeniBuildWorkspace.clean_custom_workspace(target_dir, workspace_dir)
   end
 
-  # The TeX trees kpathsea still searches once --no-env has cleared the
-  # user's variables: the distribution, not personal additions.
-  def self.system_tex_trees
-    @system_tex_trees ||= LeeniTexTrees.trees(TEX_ENV_VARS.to_h { |var| [var, nil] })
-  end
-
-  def self.system_tex_file?(path)
-    expanded = File.expand_path(path)
-    system_tex_trees.any? { |tree| LeeniPlatform.inside?(expanded, tree) }
-  end
-
-  def self.sanitized_latex_env(base = ENV.to_h)
-    env = base.dup
-    TEX_ENV_VARS.each { |var| env[var] = nil }
-    env.each_key do |key|
-      env[key] = nil if key =~ /\A(?:TEX|BIB|BST|LUA|MF|MP)INPUTS/i
-    end
-    env
-  end
-
-  def self.reset_latex_environment!
-    TEX_ENV_VARS.each { |var| ENV.delete(var) }
-    ENV.each_key do |key|
-      ENV.delete(key) if key =~ /\A(?:TEX|BIB|BST|LUA|MF|MP)INPUTS/i
-    end
-  end
+  def self.system_tex_trees = LeeniTexEnv.system_tex_trees
+  def self.system_tex_file?(path) = LeeniTexEnv.system_tex_file?(path)
+  def self.sanitized_latex_env(base = ENV.to_h) = LeeniTexEnv.sanitized_latex_env(base)
+  def self.reset_latex_environment! = LeeniTexEnv.reset_latex_environment!
 
   def self.strip_ansi(str)
     str.to_s.gsub(/\e\]8;;[^\e]*\e\\/, '').gsub(/\e\[[0-9;]*[a-zA-Z]/, '')

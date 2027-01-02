@@ -31,12 +31,14 @@ module LatexBundler
     build_workspace.rb
     option_specs.rb
     jsonc_editor.rb
+    project_templates.rb
     config.rb
     project_record.rb
     diagnostics_snapshot.rb
     quarantine.rb
     log_promoter.rb
     tex_trees.rb
+    tex_env.rb
     indicator.rb
     utils.rb
     cache_pruner.rb
@@ -51,6 +53,7 @@ module LatexBundler
     pdf_checks.rb
     flattener.rb
     arxiv_abstract.rb
+    tex_conditionals.rb
     meta_extractor.rb
     bibkit_scanner.rb
     bibkit_collection.rb
@@ -75,6 +78,7 @@ module LatexBundler
     diagnostic_source_location.rb
     diagnostic_output.rb
     diagnostic_alerts.rb
+    diagnostic_cascades.rb
     diagnostic_summary.rb
     diagnostic_bib_messages.rb
     diagnostic_key_suggestions.rb
@@ -88,9 +92,11 @@ module LatexBundler
     bib_manager.rb
     relatex_synctex.rb
     draft_passes.rb
+    build_bbl_sync.rb
     build_runtime.rb
     index_pass.rb
     bib_missing.rb
+    build_hooks.rb
     builder.rb
     log_analyzer.rb
     diagnostics_viewer.rb

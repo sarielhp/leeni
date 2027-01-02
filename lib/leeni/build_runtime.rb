@@ -12,6 +12,7 @@ require_relative 'relatex_synctex'
 require_relative 'draft_passes'
 require_relative 'error_limit'
 require_relative 'build_state'
+require_relative 'build_bbl_sync'
 
 module LatexBuildRuntime
   # Raised when a build or diagnostics check fails, allowing run_build_steps
@@ -25,6 +26,7 @@ module LatexBuildRuntime
   include LatexDraftPasses
   include LeeniErrorLimit::Hooks
   include LeeniBuildState
+  include LatexBuildBblSync
 
   # A pass failed inside a .bbl older than the .bib files: the bibliography
   # predates the edit (often the fix for this very error), so it is dropped
@@ -194,61 +196,6 @@ module LatexBuildRuntime
     extensions = %w[.ps .blg .dvi .thm .aux .idx .ind .ilg .log .out .vtc .bcf .run.xml]
     files = extensions.map { |extension| "#{@bfilename}#{extension}" }
     (files + %w[texput.log missfont.log mfput.log]).each { |file| FileUtils.rm_f(file) }
-  end
-
-  def sync_bbl_before_compile
-    @root_bbl_synced = false
-    root_bbl = "#{@bfilename}.bbl"
-    junk_bbl = File.join(@junk_dir, root_bbl)
-    return regenerate_bbl_from_scratch(junk_bbl) if clean_build_regenerates_bbl?(root_bbl)
-
-    if File.exist?(root_bbl) && LaTeXUtils.bbl_has_entries?(root_bbl)
-      FileUtils.mkdir_p(@junk_dir)
-      if newer_root_bbl?(root_bbl, junk_bbl)
-        @root_bbl_synced = !File.exist?(junk_bbl) || !FileUtils.identical?(root_bbl, junk_bbl)
-        LeeniPlatform.atomic_copy(root_bbl, junk_bbl, preserve_mtime: true)
-      end
-    elsif restore_root_bbl?(root_bbl, junk_bbl) && !File.symlink?(root_bbl)
-      LeeniPlatform.atomic_copy(junk_bbl, root_bbl, preserve_mtime: true)
-    end
-  end
-
-  # With -c a working-tree .bbl the .bib files can regenerate does not seed the
-  # wiped build directory: it may be left by another configuration (biblatex vs
-  # BibTeX) or predate the .bib. It stays in the tree (a fallback if the
-  # bibliography run fails) until a successful run replaces it. A .bbl with no
-  # database on disk (arXiv-style) still seeds the build.
-  def clean_build_regenerates_bbl?(root_bbl)
-    @options[:clean] && File.file?(root_bbl) && regenerable_bibliography?
-  end
-
-  # An empty .bbl, not a missing one: the engine would read the working-tree copy.
-  def regenerate_bbl_from_scratch(junk_bbl)
-    FileUtils.mkdir_p(@junk_dir)
-    LeeniPlatform.atomic_write(junk_bbl, '')
-  end
-
-  def restore_root_bbl?(root_bbl, junk_bbl)
-    @options[:trace] && !@options[:no_export] && File.exist?(junk_bbl) && !File.exist?(root_bbl) &&
-      LaTeXUtils.bbl_has_entries?(junk_bbl)
-  end
-
-  # With --no-export the build directory is leeni's own and the working tree only an input:
-  # a root .bbl (one shipped with the sources) seeds a build directory that has none, and
-  # never replaces the bibliography a build made. A caller may hand over a fresh copy of
-  # the sources each time, newer than every build, so a newer root .bbl means nothing there.
-  def newer_root_bbl?(root_bbl, junk_bbl)
-    return true unless File.exist?(junk_bbl)
-
-    !@options[:no_export] && File.mtime(root_bbl) > File.mtime(junk_bbl)
-  end
-
-  def sync_bbl_to_root
-    junk_bbl = File.join(@junk_dir, "#{@bfilename}.bbl")
-    root_bbl = "#{@bfilename}.bbl"
-    return unless File.exist?(junk_bbl) && LaTeXUtils.bbl_has_entries?(junk_bbl)
-
-    update_target_file(junk_bbl, root_bbl)
   end
 
   def pass_environment
@@ -712,25 +659,6 @@ module LatexBuildRuntime
     return raw['targets'][target_key] if raw['targets'].is_a?(Hash) && raw['targets'][target_key].is_a?(Hash)
 
     raw
-  end
-
-  def bibliography_inputs_stale?
-    return true if @root_bbl_synced
-
-    junk_bbl = File.join(@junk_dir, "#{@bfilename}.bbl")
-    return true if LeeniBblProvenance.stale_verdict(@junk_dir, junk_bbl) == true
-
-    root_bbl = "#{@bfilename}.bbl"
-    return false if @options[:no_export] || !File.file?(root_bbl) || !LaTeXUtils.bbl_has_entries?(root_bbl)
-    return true unless File.file?(junk_bbl)
-
-    File.mtime(root_bbl) > File.mtime(junk_bbl) && !FileUtils.identical?(root_bbl, junk_bbl)
-  rescue SystemCallError
-    false
-  end
-
-  def regenerable_bibliography?
-    !bib_files_on_disk.empty? || !discover_bib_files.empty?
   end
 
   public

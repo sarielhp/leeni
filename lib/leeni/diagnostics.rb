@@ -20,6 +20,7 @@ require_relative 'diagnostic_log_parsing'
 require_relative 'diagnostic_source_location'
 require_relative 'diagnostic_output'
 require_relative 'diagnostic_alerts'
+require_relative 'diagnostic_cascades'
 require_relative 'diagnostic_summary'
 require_relative 'diagnostic_bib_messages'
 require_relative 'diagnostic_key_suggestions'
@@ -34,6 +35,7 @@ module LaTeXDiagnostics
   include SourceLocation
   include Output
   include Alerts
+  include Cascades
   include Summary
   include BibMessages
   include KeySuggestions

@@ -287,4 +287,29 @@ class TestSecurityHardening < LeeniTestBase
     assert_raises(Errno::ELOOP) { BibMacroFixer.apply_changes(target_bib, ["new\n"], false) }
     assert_equal "TOP-SECRET\n", File.read(@secret)
   end
+
+  def test_corrupted_json_manifests_records_and_snapshots_do_not_crash
+    qroot = File.join(@dir, 'quarantine')
+    case_dir = File.join(qroot, 'case1')
+    FileUtils.mkdir_p(case_dir)
+    File.write(File.join(case_dir, 'manifest.json'), '[]')
+    LeeniQuarantine.stub(:root, qroot) do
+      assert_empty LeeniQuarantine.cases
+      refute LeeniQuarantine.recent_case_for?(@dir)
+      assert_empty LeeniQuarantine.prune!
+    end
+
+    File.write(LeeniProjectRecord.path(@dir), '{"last_build":[],"runs":{},"history":"bad"}')
+    LeeniProjectRecord.start!(@dir, project: @dir, main_file: 'paper.tex', engine: 'xelatex')
+    LeeniProjectRecord.finish!(@dir, result: 'ok', passes: 1)
+    rec = LeeniProjectRecord.read(@dir)
+    assert_equal 1, rec['runs']
+    assert_equal 1, rec['history'].size
+    refute_nil LeeniProjectRecord.last_activity(rec)
+    assert_nil LeeniProjectRecord.last_activity([])
+
+    snap = LeeniDiagnosticsSnapshot.path(@dir, 'paper.tex')
+    File.write(snap, '{"format":1,"diagnostics":[123]}')
+    assert_nil LeeniDiagnosticsSnapshot.read(@dir, 'paper.tex')
+  end
 end

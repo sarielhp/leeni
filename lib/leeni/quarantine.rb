@@ -131,30 +131,28 @@ module LeeniQuarantine
 
     parsed = Dir.children(root).filter_map do |name|
       dir = File.join(root, name)
-      manifest = File.join(dir, 'manifest.json')
-      next unless File.file?(manifest)
+      manifest = read_manifest_safe(dir)
+      next unless manifest
 
-      [dir, JSON.parse(File.read(manifest))]
-    rescue JSON::ParserError, SystemCallError
-      nil
+      [dir, manifest]
     end
     parsed.sort_by { |dir, m| -case_timestamp(dir, m) }
   end
 
   def case_timestamp(dir, manifest = nil)
-    raw = manifest && manifest['created_at']
+    raw = manifest.is_a?(Hash) ? manifest['created_at'] : nil
     return Time.iso8601(raw.to_s).to_f if raw
 
     File.mtime(dir).to_f
-  rescue ArgumentError, SystemCallError
+  rescue ArgumentError, TypeError, SystemCallError
     File.exist?(dir) ? File.mtime(dir).to_f : 0.0
   end
 
   def recent_case_for?(project_dir, now = Time.now)
     project = File.expand_path(project_dir)
     cases.any? do |_, m|
-      m['project'] == project && (now - Time.iso8601(m['created_at'].to_s)) < REPEAT_WINDOW
-    rescue ArgumentError
+      m.is_a?(Hash) && m['project'] == project && (now - Time.iso8601(m['created_at'].to_s)) < REPEAT_WINDOW
+    rescue ArgumentError, TypeError
       false
     end
   end
@@ -169,7 +167,10 @@ module LeeniQuarantine
 
   def read_manifest_safe(dir)
     path = File.join(dir, 'manifest.json')
-    File.file?(path) ? JSON.parse(File.read(path)) : nil
+    return nil unless File.file?(path)
+
+    data = JSON.parse(File.read(path))
+    data.is_a?(Hash) ? data : nil
   rescue JSON::ParserError, SystemCallError
     nil
   end

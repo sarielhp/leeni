@@ -69,7 +69,8 @@ module LeeniDiagnosticsSnapshot
   end
 
   def valid_snapshot?(data)
-    data.is_a?(Hash) && data['format'] == FORMAT && data['diagnostics'].is_a?(Array)
+    data.is_a?(Hash) && data['format'] == FORMAT && data['diagnostics'].is_a?(Array) &&
+      data['diagnostics'].all?(Hash)
   end
 
   def write!(build_dir:, main_file:, payload:)

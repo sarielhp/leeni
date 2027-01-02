@@ -52,6 +52,10 @@ module LeeniProjectRecord
     write(build_dir, record)
   end
 
+  def int_field(hash, key) = hash[key].is_a?(Integer) ? hash[key] : 0
+  def hash_field(hash, key) = hash[key].is_a?(Hash) ? hash[key] : {}
+  def array_field(hash, key) = hash[key].is_a?(Array) ? hash[key] : []
+
   # Called once the build directory exists and the engine is known.
   def start!(build_dir, project:, main_file:, engine:, now: Time.now)
     update(build_dir) do |r|
@@ -61,7 +65,7 @@ module LeeniProjectRecord
       r['engine'] = engine
       r['leeni_version'] = Leeni::VERSION
       r['created_at'] ||= now.iso8601
-      r['runs'] = r['runs'].to_i + 1
+      r['runs'] = int_field(r, 'runs') + 1
       r['last_build'] = { 'started_at' => now.iso8601, 'result' => 'running' }
     end
   end
@@ -69,15 +73,15 @@ module LeeniProjectRecord
   # `result` is ok, up_to_date, failed or interrupted.
   def finish!(build_dir, result:, passes: 0, duration: nil, recovered: false, now: Time.now)
     update(build_dir) do |r|
-      last = (r['last_build'] || {}).merge('finished_at' => now.iso8601, 'result' => result, 'passes' => passes)
+      last = hash_field(r, 'last_build').merge('finished_at' => now.iso8601, 'result' => result, 'passes' => passes)
       last['duration_s'] = duration.round(2) if duration
       last['recovered'] = true if recovered
       r['last_build'] = last
-      r['builds'] = r['builds'].to_i + 1 unless result == 'up_to_date'
-      r['failures'] = r['failures'].to_i + 1 if result == 'failed'
-      r['recoveries'] = r['recoveries'].to_i + 1 if recovered
+      r['builds'] = int_field(r, 'builds') + 1 unless result == 'up_to_date'
+      r['failures'] = int_field(r, 'failures') + 1 if result == 'failed'
+      r['recoveries'] = int_field(r, 'recoveries') + 1 if recovered
       r['last_success_at'] = now.iso8601 if SUCCESSES.include?(result)
-      r['history'] = (Array(r['history']) << last).last(HISTORY)
+      r['history'] = (array_field(r, 'history') + [last]).last(HISTORY)
     end
   end
 
@@ -87,8 +91,10 @@ module LeeniProjectRecord
 
   # The newest timestamp the record carries, or nil for an empty record.
   def last_activity(record)
-    stamps = [record.dig('last_build', 'finished_at'), record.dig('last_build', 'started_at'),
-              record['last_report_at'], record['created_at']]
+    return nil unless record.is_a?(Hash)
+
+    last_build = hash_field(record, 'last_build')
+    stamps = [last_build['finished_at'], last_build['started_at'], record['last_report_at'], record['created_at']]
     stamps.compact.filter_map { |s| parse_time(s) }.max
   end
 

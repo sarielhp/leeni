@@ -7,7 +7,7 @@
 # ==============================================================================
 
 module Leeni
-  VERSION = '1.1.9'
+  VERSION = '1.1.10'
   EXECUTABLE = File.expand_path('../../leeni', __dir__).freeze
 end
 

@@ -137,6 +137,74 @@ class TestDiagnosticsSnapshot < LeeniTestBase
     assert_includes out, 'boom'
   end
 
+  def test_clean_snapshot_exits_zero_and_werror_exits_one
+    File.write(File.join(@dir, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
+    File.write(File.join(@dir, 'clean.tex'), "\\documentclass{article}\n")
+    payload = LeeniDiagnosticsSnapshot.build_payload(
+      project_dir: @dir, main_file: 'clean.tex', build_dir: @build_dir,
+      engine: 'xelatex', pdf_path: 'clean.pdf', status: 'ok', success: true, exit_code: 0,
+      final_profile: false, sources: ['clean.tex'],
+      records_by_tier: { warnings: [{ file: 'clean.tex', line: 1, tier: 'warnings', message: 'minor warning' }] }
+    )
+    LeeniDiagnosticsSnapshot.write!(build_dir: @build_dir, main_file: 'clean.tex', payload: payload)
+
+    _, _, st_ok = Open3.capture3(BIN, '--diagnostics', '--no-color', 'clean.tex', chdir: @dir)
+    assert_equal 0, st_ok.exitstatus
+
+    _, _, st_w = Open3.capture3(BIN, '--diagnostics', '-W', '--no-color', 'clean.tex', chdir: @dir)
+    assert_equal 1, st_w.exitstatus
+  end
+
+  def test_subdir_relative_junk_dir_multi_json_sanitization_and_clashes
+    sub = File.join(@dir, 'sub')
+    sub_build = File.join(sub, 'build')
+    FileUtils.mkdir_p(sub_build)
+    File.write(File.join(sub, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
+    File.write(File.join(sub, 'a.tex'), "\\documentclass{article}\n")
+    File.write(File.join(sub, 'b.tex'), "\\documentclass{article}\n")
+    %w[a.tex b.tex].each do |name|
+      payload = LeeniDiagnosticsSnapshot.build_payload(
+        project_dir: sub, main_file: name, build_dir: sub_build,
+        engine: 'xelatex', pdf_path: name.sub('.tex', '.pdf'), status: 'ok', success: true, exit_code: 0,
+        final_profile: false, sources: [name],
+        records_by_tier: { warnings: [{ file: name, line: 1, tier: 'warnings', message: "bad \e]52;c;AAAA\a msg" }] }
+      )
+      LeeniDiagnosticsSnapshot.write!(build_dir: sub_build, main_file: name, payload: payload)
+    end
+
+    # Relative junk_dir in sub/.l.jsonc resolved against sub/, not caller cwd
+    out_sub, _, st_sub = Open3.capture3(BIN, '--diagnostics', '--no-color', 'sub/a.tex', chdir: @dir)
+    assert_equal 0, st_sub.exitstatus
+    refute_includes out_sub, "\e]52;"
+
+    # Multi-target --diagnostics --json emits a single valid JSON array
+    out_json, _, st_json = Open3.capture3(BIN, '--diagnostics', '--json', 'sub/a.tex', 'sub/b.tex', chdir: @dir)
+    assert_equal 0, st_json.exitstatus
+    parsed = JSON.parse(out_json)
+    assert_instance_of Array, parsed
+    assert_equal 2, parsed.size
+
+    # Clashes no longer shadowed by WORKFLOW_CLASHES.find or missing clashes_with_config_save
+    [[%w[--diagnostics --make-indep], '--make-indep'],
+     [%w[--analyze-log x.log --clean-only], '--clean-only'],
+     [%w[-I --config-save], '--config-save']].each do |args, expected|
+      _, err, st = Open3.capture3(BIN, *args, chdir: @dir)
+      assert_equal 2, st.exitstatus, args.inspect
+      assert_includes err, expected
+    end
+
+    # build_items keeps err_block for errors and type for overfull_hbox hints
+    engine = LeeniDiagnosticEngine.new('a.tex', junk_dir: sub_build, options: {})
+    err_item = LeeniDiagnosticsViewer.build_items(engine, [{ file: 'a.tex', line: 3, message: 'Undefined' }], :errors).first
+    assert_equal ['Undefined'], err_item[:err_block]
+    hbox_item = LeeniDiagnosticsViewer.build_items(
+      engine,
+      [{ file: 'a.tex', line: 4, category: :overfull_hbox, message: 'Overfull', hint: 'reword' }],
+      :warnings
+    ).first
+    assert_equal :overfull_hbox, hbox_item[:type]
+  end
+
   private
 
   def setup_sample_snapshot
@@ -215,73 +283,5 @@ class TestDiagnosticsSnapshot < LeeniTestBase
     out_e, _, st_e = Open3.capture3(BIN, '--diagnostics', '--no-color', '--errors-only', 'paper.tex', chdir: @dir)
     assert_equal 1, st_e.exitstatus
     refute_includes out_e, 'Underfull'
-  end
-
-  def test_clean_snapshot_exits_zero_and_werror_exits_one
-    File.write(File.join(@dir, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
-    File.write(File.join(@dir, 'clean.tex'), "\\documentclass{article}\n")
-    payload = LeeniDiagnosticsSnapshot.build_payload(
-      project_dir: @dir, main_file: 'clean.tex', build_dir: @build_dir,
-      engine: 'xelatex', pdf_path: 'clean.pdf', status: 'ok', success: true, exit_code: 0,
-      final_profile: false, sources: ['clean.tex'],
-      records_by_tier: { warnings: [{ file: 'clean.tex', line: 1, tier: 'warnings', message: 'minor warning' }] }
-    )
-    LeeniDiagnosticsSnapshot.write!(build_dir: @build_dir, main_file: 'clean.tex', payload: payload)
-
-    _, _, st_ok = Open3.capture3(BIN, '--diagnostics', '--no-color', 'clean.tex', chdir: @dir)
-    assert_equal 0, st_ok.exitstatus
-
-    _, _, st_w = Open3.capture3(BIN, '--diagnostics', '-W', '--no-color', 'clean.tex', chdir: @dir)
-    assert_equal 1, st_w.exitstatus
-  end
-
-  def test_subdir_relative_junk_dir_multi_json_sanitization_and_clashes
-    sub = File.join(@dir, 'sub')
-    sub_build = File.join(sub, 'build')
-    FileUtils.mkdir_p(sub_build)
-    File.write(File.join(sub, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
-    File.write(File.join(sub, 'a.tex'), "\\documentclass{article}\n")
-    File.write(File.join(sub, 'b.tex'), "\\documentclass{article}\n")
-    %w[a.tex b.tex].each do |name|
-      payload = LeeniDiagnosticsSnapshot.build_payload(
-        project_dir: sub, main_file: name, build_dir: sub_build,
-        engine: 'xelatex', pdf_path: name.sub('.tex', '.pdf'), status: 'ok', success: true, exit_code: 0,
-        final_profile: false, sources: [name],
-        records_by_tier: { warnings: [{ file: name, line: 1, tier: 'warnings', message: "bad \e]52;c;AAAA\a msg" }] }
-      )
-      LeeniDiagnosticsSnapshot.write!(build_dir: sub_build, main_file: name, payload: payload)
-    end
-
-    # Relative junk_dir in sub/.l.jsonc resolved against sub/, not caller cwd
-    out_sub, _, st_sub = Open3.capture3(BIN, '--diagnostics', '--no-color', 'sub/a.tex', chdir: @dir)
-    assert_equal 0, st_sub.exitstatus
-    refute_includes out_sub, "\e]52;"
-
-    # Multi-target --diagnostics --json emits a single valid JSON array
-    out_json, _, st_json = Open3.capture3(BIN, '--diagnostics', '--json', 'sub/a.tex', 'sub/b.tex', chdir: @dir)
-    assert_equal 0, st_json.exitstatus
-    parsed = JSON.parse(out_json)
-    assert_instance_of Array, parsed
-    assert_equal 2, parsed.size
-
-    # Clashes no longer shadowed by WORKFLOW_CLASHES.find or missing clashes_with_config_save
-    [[%w[--diagnostics --make-indep], '--make-indep'],
-     [%w[--analyze-log x.log --clean-only], '--clean-only'],
-     [%w[-I --config-save], '--config-save']].each do |args, expected|
-      _, err, st = Open3.capture3(BIN, *args, chdir: @dir)
-      assert_equal 2, st.exitstatus, args.inspect
-      assert_includes err, expected
-    end
-
-    # build_items keeps err_block for errors and type for overfull_hbox hints
-    engine = LeeniDiagnosticEngine.new('a.tex', junk_dir: sub_build, options: {})
-    err_item = LeeniDiagnosticsViewer.build_items(engine, [{ file: 'a.tex', line: 3, message: 'Undefined' }], :errors).first
-    assert_equal ['Undefined'], err_item[:err_block]
-    hbox_item = LeeniDiagnosticsViewer.build_items(
-      engine,
-      [{ file: 'a.tex', line: 4, category: :overfull_hbox, message: 'Overfull', hint: 'reword' }],
-      :warnings
-    ).first
-    assert_equal :overfull_hbox, hbox_item[:type]
   end
 end

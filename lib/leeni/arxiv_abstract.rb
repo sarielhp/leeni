@@ -503,17 +503,19 @@ module LaTeXArxivAbstract
     i = 0
     while i < str.length
       ch = str[i]
-      if ch == '\\'
+      case ch
+      when '\\'
         buf, i = step_unwrap_backslash(str, i, open_re, mode, frames, buf)
-      elsif ch == '{'
+      when '{'
         frames << [buf, :keep, '{']
         buf = +''
         i += 1
-      elsif ch == '}' && frames.any?
-        buf = close_frame(frames.pop, buf)
+      when '}'
+        buf = frames.any? ? close_frame(frames.pop, buf) : (buf << '}')
         i += 1
       else
         next_sp = str.index(/[\\{}]/, i) || str.length
+        next_sp = i + 1 if next_sp == i
         buf << str[i...next_sp]
         i = next_sp
       end

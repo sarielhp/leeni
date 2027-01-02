@@ -204,4 +204,12 @@ class TestArxivAbstract < Minitest::Test
       end
     end
   end
+
+  def test_unwrap_macros_inplace_handles_unmatched_closing_brace
+    Timeout.timeout(1) do
+      assert_equal '} \alpha', LaTeXArxivAbstract.unwrap_macros_inplace('} \alpha'.dup, %w[label], unwrap: false)
+      assert_equal '', LaTeXArxivAbstract.format_for_arxiv('} \alpha')
+      assert_equal 'A } α B', LaTeXMetaExtractor.extract_abstract('\begin{abstract}A } \alpha B\end{abstract}')
+    end
+  end
 end

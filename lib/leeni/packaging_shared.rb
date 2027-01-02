@@ -2,10 +2,11 @@
 
 require 'fileutils'
 require 'set'
+require_relative 'document_sources'
 
 module LaTeXPackagingShared
-  STYLE_EXTS = %w[.sty .cls .clo .def .bbx .cbx .rtx .fd .cfg .lbx .dbx .ldf].freeze
-  STYLE_EXT_PATTERN = /\.(?:#{STYLE_EXTS.map { |ext| ext.delete_prefix('.') }.join('|')})\z/i
+  STYLE_EXTS = LeeniDocumentSources::STYLE_EXTS
+  STYLE_EXT_PATTERN = LeeniDocumentSources::STYLE_EXT_PATTERN
 
   module_function
 

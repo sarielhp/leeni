@@ -23,8 +23,7 @@ require_relative 'archive_dir'
 
 class LatexIndependizer
   STYLES_DIR = 'styles'
-  COPY_EXTS = %w[.sty .cls .clo .cfg .def .fd .bbx .cbx .lbx .dbx .rtx .ldf .tex
-                 .pdf .png .jpg .jpeg .eps .mps].freeze
+  COPY_EXTS = (LeeniDocumentSources::STYLE_EXTS + %w[.tex] + LeeniDocumentSources::FIGURE_EXTS).freeze
   TEXT_EXTS = %w[.tex .sty .cls].freeze
   FONT_EXTS = %w[.tfm .vf .pfb .otf .ttf .enc .map].freeze
   NEW_FILES_LIST = 'leeni-make-indep-new-files.txt'
@@ -137,11 +136,10 @@ class LatexIndependizer
   end
 
   def fls_inputs(fls)
-    paths = LaTeXUtils.safe_read(fls).each_line.filter_map do |line|
-      line.start_with?('INPUT ') ? line.sub(/^INPUT\s+/, '').strip : nil
-    end
     junk = File.expand_path(@builder.junk_dir) + File::SEPARATOR
-    paths.uniq.reject { |path| path.empty? || File.expand_path(path).start_with?(junk) || system_file?(path) }
+    LeeniDocumentSources.read_inputs(fls, expand: false).reject do |path|
+      File.expand_path(path).start_with?(junk) || system_file?(path)
+    end
   end
 
   def system_file?(path)
@@ -279,15 +277,11 @@ class LatexIndependizer
     return true unless rel
     return false if File.dirname(rel) == '.' || rel.start_with?("#{STYLES_DIR}/")
 
-    !%w[.tex .pdf .png .jpg .jpeg .eps .mps].include?(File.extname(rel).downcase)
+    !(%w[.tex] + LeeniDocumentSources::FIGURE_EXTS).include?(File.extname(rel).downcase)
   end
 
   def project_relative(path)
-    root = File.realpath('.')
-    real = File.realpath(path)
-    real.start_with?(root + File::SEPARATOR) ? real.delete_prefix(root + File::SEPARATOR) : nil
-  rescue SystemCallError
-    nil
+    LeeniDocumentSources.project_relative(path, require_file: false)
   end
 
   def add_copy(plan, dest, src)

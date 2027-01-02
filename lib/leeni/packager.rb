@@ -111,20 +111,15 @@ class LatexPackager
   end
 
   def collect_fls_dependencies(fls_path)
-    content = LaTeXUtils.safe_read(fls_path)
     styles = []
     figures = []
     tex_inputs = []
+    workspace_abs = File.expand_path(junk_dir) + File::SEPARATOR
 
-    content.each_line do |line|
-      next unless line.start_with?('INPUT ')
-
-      path = LaTeXPackagingShared.project_twin(line.sub(/^INPUT\s+/, '').strip, junk_dir, STYLE_EXTS)
-      next if path.empty? || path.start_with?("#{junk_dir}/") || path.start_with?('junk/') ||
-              path.start_with?('.junk/') || system_texmf_file?(path)
-
-      workspace_abs = File.expand_path(junk_dir)
-      next if File.expand_path(path).start_with?(workspace_abs + File::SEPARATOR)
+    LeeniDocumentSources.read_inputs(fls_path, expand: false).each do |raw|
+      path = LaTeXPackagingShared.project_twin(raw, junk_dir, STYLE_EXTS)
+      next if path.start_with?("#{junk_dir}/", 'junk/', '.junk/') || LaTeXUtils.system_tex_file?(path)
+      next if File.expand_path(path).start_with?(workspace_abs)
 
       clean_path = normalize_dep_path(path)
       next if [@filename, "#{@bfilename}.pdf"].include?(clean_path)
@@ -139,15 +134,11 @@ class LatexPackager
     case File.extname(clean_path).downcase
     when *STYLE_EXTS
       styles << clean_path
-    when '.pdf', '.png', '.jpg', '.jpeg', '.eps', '.mps'
+    when *LeeniDocumentSources::FIGURE_EXTS
       figures << clean_path unless clean_path.end_with?("#{@bfilename}.pdf")
     when '.tex'
       tex_inputs << clean_path
     end
-  end
-
-  def system_texmf_file?(path)
-    path =~ %r{/(texmf-dist|texmf-var|texlive/20\d\d|texlive/debian|share/texlive)/}
   end
 
   def normalize_dep_path(path)

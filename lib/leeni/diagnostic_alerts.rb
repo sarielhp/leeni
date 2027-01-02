@@ -269,9 +269,7 @@ module LaTeXDiagnostics
       candidates << @filename if @filename && File.file?(@filename)
       candidates.concat(document_sources&.tex_files || [])
       patterns = (@options && @options[:exclude_source_tex]) || LaTeXUtils::DEFAULT_EXCLUDE_SOURCE_PATTERNS
-      candidates.uniq.reject do |f|
-        patterns.any? { |pat| File.fnmatch?(pat, f, File::FNM_CASEFOLD | File::FNM_EXTGLOB) }
-      end
+      LeeniDocumentSources.filter_tex_candidates(candidates, patterns: patterns)
     end
 
     def collect_type3_font_alerts

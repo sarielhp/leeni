@@ -118,6 +118,31 @@ class TestDocumentSources < LeeniTestBase
     end
   end
 
+  def test_class_helpers_read_inputs_project_relative_and_resolve_source_file
+    Dir.mktmpdir('leeni_doc_sources_helpers') do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p(%w[sub junk])
+        File.write('main.tex', "%\n")
+        File.write('sub/fig.eps', "%\n")
+        File.write('junk/main.aux', "%\n")
+        File.write('junk/main.fls', "PWD #{dir}\nINPUT main.tex\nINPUT ./sub/fig.eps\nINPUT bad\0.tex\n")
+
+        assert_equal ['main.tex', './sub/fig.eps'], LeeniDocumentSources.read_inputs('junk/main.fls', expand: false)
+        assert_equal [File.join(dir, 'main.tex'), File.join(dir, 'sub/fig.eps')],
+                     LeeniDocumentSources.read_inputs('junk/main.fls', root: dir)
+        assert_equal 'sub/fig.eps', LeeniDocumentSources.project_relative('sub/fig.eps', junk_dir: 'junk')
+        assert_nil LeeniDocumentSources.project_relative('junk/main.aux', junk_dir: 'junk')
+        assert_equal 'main.tex', LeeniDocumentSources.resolve_source_file(' "main.tex" ')
+        assert_equal 'main.tex', LeeniDocumentSources.resolve_source_file('/nonexistent/main.tex')
+        assert_nil LeeniDocumentSources.resolve_source_file('/nonexistent/missing.tex')
+        assert_match LeeniDocumentSources::FIGURE_EXT_PATTERN, 'plot.eps'
+        assert_equal %w[a.tex],
+                     LeeniDocumentSources.filter_tex_candidates(%w[a.tex a.tex main.tex styles/x.tex],
+                                                                patterns: %w[styles/*], exclude_file: 'main.tex')
+      end
+    end
+  end
+
   def with_env(vars)
     saved = vars.keys.to_h { |k| [k, ENV.fetch(k, nil)] }
     vars.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }

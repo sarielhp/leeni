@@ -685,9 +685,7 @@ class LatexBuilder
   def collect_brace_check_candidates
     candidates = document_sources&.tex_files || []
     patterns = @options[:exclude_source_tex] || LaTeXUtils::DEFAULT_EXCLUDE_SOURCE_PATTERNS
-    candidates.uniq.reject do |f|
-      f == @filename || patterns.any? { |pat| File.fnmatch?(pat, f, File::FNM_CASEFOLD | File::FNM_EXTGLOB) }
-    end
+    LeeniDocumentSources.filter_tex_candidates(candidates, patterns: patterns, exclude_file: @filename)
   end
 
   def update_target_file(src, dst, update_on_diff: false)

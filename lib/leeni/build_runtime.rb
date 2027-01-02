@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require_relative 'tmp_space'
+require_relative 'document_sources'
 require_relative 'relatex_synctex'
 require_relative 'draft_passes'
 require_relative 'error_limit'
@@ -49,8 +50,8 @@ module LatexBuildRuntime
 
   STYLE_COPY_EXTS = %w[.sty .cls .clo .def .fd .cfg .bst .bbx .cbx .lbx .dbx .ldf .bib].freeze
 
-  EXTERNAL_TRACKED_EXTS = %w[.tex .sty .cls .clo .def .fd .cfg .bbx .cbx .lbx .dbx .ldf .rtx .lua
-                             .pdf .png .jpg .jpeg .eps .mps].freeze
+  EXTERNAL_TRACKED_EXTS = (%w[.tex .sty .cls .clo .def .fd .cfg .bbx .cbx .lbx .dbx .ldf .rtx .lua] +
+                           LeeniDocumentSources::FIGURE_EXTS).freeze
 
   private
 
@@ -216,13 +217,8 @@ module LatexBuildRuntime
   # TEXMFLOCAL, ../): editing one must trigger a rebuild. The distribution
   # and font files are left out; hashing those on every run is slow.
   def external_fls_dependencies(fls_path)
-    return [] unless File.exist?(fls_path)
-
     skip = [File.expand_path('.'), File.expand_path(@junk_dir)].map { |dir| dir + File::SEPARATOR }
-    paths = File.foreach(fls_path).filter_map do |line|
-      File.expand_path(line.sub(/\AINPUT\s+/, '').strip) if line.start_with?('INPUT ')
-    end
-    paths.uniq.select do |abs|
+    LeeniDocumentSources.read_inputs(fls_path).select do |abs|
       EXTERNAL_TRACKED_EXTS.include?(File.extname(abs).downcase) && !abs.start_with?(*skip) &&
         File.file?(abs) && !LaTeXUtils.system_tex_file?(abs)
     end

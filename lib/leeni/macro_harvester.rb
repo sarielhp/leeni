@@ -7,6 +7,8 @@
 # declarations for fuzzy suggestions during diagnostic error reporting.
 # ==============================================================================
 
+require_relative 'document_sources'
+
 module LaTeXMacroHarvester
   MACRO_DEF_PATTERN = /
     \\(?:
@@ -92,13 +94,7 @@ module LaTeXMacroHarvester
   end
 
   def self.resolve_file(file_path)
-    return nil if file_path.nil? || file_path.to_s.strip.empty?
-
-    clean = file_path.to_s.strip.delete_prefix('"').delete_suffix('"')
-    return clean if File.exist?(clean)
-
-    base = File.basename(clean)
-    File.exist?(base) ? base : nil
+    LeeniDocumentSources.resolve_source_file(file_path)
   end
 
   def self.scan_project(root, file_path = nil, junk_dir: nil)
@@ -149,20 +145,12 @@ module LaTeXMacroHarvester
   end
 
   def self.extract_files_from_fls(fls_path, root, files)
-    return unless File.file?(fls_path)
+    LeeniDocumentSources.read_inputs(fls_path, root: root).each do |abs|
+      next if abs =~ %r{/texmf-dist/|/texmf/}
+      next unless abs =~ /\.(?:tex|sty|cls)\z/
 
-    File.foreach(fls_path) do |line|
-      next unless line =~ /\AINPUT\s+(.+)$/
-
-      raw_path = Regexp.last_match(1).strip
-      next if raw_path =~ %r{/texmf-dist/|/texmf/}
-      next unless raw_path =~ /\.(?:tex|sty|cls)\z/
-
-      abs = File.expand_path(raw_path, root)
       files << abs if File.file?(abs)
     end
-  rescue StandardError
-    nil
   end
 
   def self.excluded_dir?(path, excluded = EXCLUDED_DIRS)

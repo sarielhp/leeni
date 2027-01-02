@@ -12,6 +12,7 @@
 # ==============================================================================
 
 require 'open3'
+require_relative 'document_sources'
 
 class LeeniGitignore
   COPY_DEPTH = 4
@@ -58,9 +59,8 @@ class LeeniGitignore
 
   def recorded_inputs
     fls = File.join(@builder.junk_dir, "#{@bfilename}.fls")
-    LaTeXUtils.safe_read(fls).each_line.flat_map do |line|
-      path = line.start_with?('INPUT ') ? line.delete_prefix('INPUT ').strip : ''
-      next [] if path.empty? || LaTeXUtils.system_tex_file?(path) || File.expand_path(path).start_with?(junk_prefix)
+    LeeniDocumentSources.read_inputs(fls, expand: false).flat_map do |path|
+      next [] if LaTeXUtils.system_tex_file?(path) || File.expand_path(path).start_with?(junk_prefix)
 
       inside = project_relative(path)
       inside ? [inside] : project_copies(path)
@@ -86,15 +86,7 @@ class LeeniGitignore
 
   # A file of the project, outside the build directory; nil otherwise.
   def project_relative(path)
-    return nil unless File.file?(path)
-
-    root = File.realpath('.') + File::SEPARATOR
-    real = File.realpath(path)
-    return nil unless real.start_with?(root) && !real.start_with?(junk_prefix)
-
-    real.delete_prefix(root)
-  rescue SystemCallError
-    nil
+    LeeniDocumentSources.project_relative(path, junk_dir: @builder.junk_dir)
   end
 
   def junk_prefix

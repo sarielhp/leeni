@@ -29,7 +29,87 @@ class LeeniDocumentSources
   # mtime granularity.
   MTIME_SLACK = 1
 
+  # Shared file extension registries used across packaging, extraction, and builds.
+  FIGURE_EXTS = %w[.pdf .png .jpg .jpeg .eps .mps].freeze
+  FIGURE_EXT_PATTERN = /\.(?:#{FIGURE_EXTS.map { |ext| ext.delete_prefix('.') }.join('|')})\z/i
+  STYLE_EXTS = %w[.sty .cls .clo .def .bbx .cbx .rtx .fd .cfg .lbx .dbx .ldf].freeze
+  STYLE_EXT_PATTERN = /\.(?:#{STYLE_EXTS.map { |ext| ext.delete_prefix('.') }.join('|')})\z/i
+
   attr_reader :fls_path
+
+  # Shared PWD-aware, UTF-8-scrubbed, NUL-byte-safe `.fls` INPUT reader.
+  # When `expand: true` (default), relative paths are expanded against the
+  # engine's PWD line (falling back to `root`). When `expand: false`, raw
+  # recorded path strings are returned for callers that inspect spelling.
+  def self.read_inputs(fls_path, root: Dir.pwd, expand: true)
+    return [] unless fls_path && File.file?(fls_path)
+
+    pwd = File.expand_path(root)
+    File.foreach(fls_path, encoding: 'UTF-8').filter_map do |raw_line|
+      line = clean_fls_line(raw_line)
+      next unless line
+
+      pwd = line.delete_prefix('PWD ').strip if expand && line.start_with?('PWD ')
+      next unless line.start_with?('INPUT ')
+
+      path = line.delete_prefix('INPUT ').strip
+      next if path.empty?
+
+      expand ? expand_safe(path, pwd) : path
+    end.uniq
+  rescue SystemCallError, ArgumentError
+    []
+  end
+
+  def self.clean_fls_line(raw_line)
+    line = raw_line.valid_encoding? ? raw_line : raw_line.scrub
+    line unless line.include?("\0")
+  end
+
+  def self.expand_safe(path, base)
+    File.expand_path(path, base)
+  rescue ArgumentError
+    nil
+  end
+
+  # Returns `path` relative to `root`'s realpath when it resolves inside `root`
+  # (and outside `junk_dir` when given), else nil.
+  def self.project_relative(path, root: Dir.pwd, junk_dir: nil, require_file: true)
+    return nil if path.nil? || path.to_s.empty?
+    return nil if require_file && !File.file?(path)
+
+    real_root = File.realpath(root)
+    real = File.realpath(path)
+    return nil unless LeeniPlatform.inside?(real, real_root)
+
+    if junk_dir
+      real_junk = File.directory?(junk_dir) ? File.realpath(junk_dir) : File.expand_path(junk_dir, real_root)
+      return nil if real == real_junk || LeeniPlatform.inside?(real, real_junk)
+    end
+
+    real.delete_prefix("#{real_root}#{File::SEPARATOR}")
+  rescue SystemCallError
+    nil
+  end
+
+  # Resolves a diagnostic or macro-harvested source path, stripping surrounding quotes.
+  def self.resolve_source_file(file_path)
+    return nil if file_path.nil? || file_path.to_s.strip.empty?
+
+    clean = file_path.to_s.strip.delete_prefix('"').delete_suffix('"')
+    return clean if File.file?(clean)
+
+    base = File.basename(clean)
+    File.file?(base) ? base : nil
+  end
+
+  # Deduplicates TeX source candidates and drops `exclude_file` and glob matches.
+  def self.filter_tex_candidates(candidates, patterns:, exclude_file: nil)
+    candidates.uniq.reject do |f|
+      (exclude_file && f == exclude_file) ||
+        patterns.any? { |pat| File.fnmatch?(pat, f, File::FNM_CASEFOLD | File::FNM_EXTGLOB) }
+    end
+  end
 
   # nil when there is no recorder file, when it lists no input, or when
   # PASS_STARTED_AT is given and the file is older (left by an earlier build:
@@ -93,30 +173,8 @@ class LeeniDocumentSources
 
   private
 
-  # INPUT lines are relative to the engine's working directory (the PWD line),
-  # which leeni sets to the project root.
   def read_inputs(fls_path)
-    pwd = @root
-    File.foreach(fls_path, encoding: 'UTF-8').filter_map do |raw_line|
-      line = raw_line.valid_encoding? ? raw_line : raw_line.scrub
-      next if line.include?("\0")
-
-      pwd = line.delete_prefix('PWD ').strip if line.start_with?('PWD ')
-      next unless line.start_with?('INPUT ')
-
-      path = line.delete_prefix('INPUT ').strip
-      next if path.empty?
-
-      expand_safe(path, pwd)
-    end.uniq
-  rescue SystemCallError, ArgumentError
-    []
-  end
-
-  def expand_safe(path, base)
-    File.expand_path(path, base)
-  rescue ArgumentError
-    nil
+    self.class.read_inputs(fls_path, root: @root, expand: true)
   end
 
   # Compared, not shown: case-folded on Windows, where c:/ and C:/ are one path.

@@ -196,20 +196,10 @@ class LatexArxivPackager
     fls_path = build_artifact('fls')
     return unless File.file?(fls_path)
 
-    figures = []
-    LaTeXUtils.safe_read(fls_path).each_line do |line|
-      next unless line.start_with?('INPUT ')
-
-      p = line.delete_prefix('INPUT ').strip
-      next if p.empty? || LaTeXUtils.system_tex_file?(p)
-      next unless p =~ /\.(pdf|png|jpg|jpeg|mps|eps)$/i
-
-      figures << p
+    figures = LeeniDocumentSources.read_inputs(fls_path, expand: false).select do |p|
+      !LaTeXUtils.system_tex_file?(p) && p.match?(LeeniDocumentSources::FIGURE_EXT_PATTERN)
     end
-
-    figures.uniq.each do |fig|
-      copy_preserving_path(fig, stage_dir) if File.file?(fig)
-    end
+    figures.each { |fig| copy_preserving_path(fig, stage_dir) if File.file?(fig) }
   end
 
   def stage_local_styles(stage_dir)
@@ -217,36 +207,23 @@ class LatexArxivPackager
     return unless File.file?(fls_path)
 
     stager = LaTeXPackagingShared::Stager.new(stage_dir: stage_dir, junk_dir: junk_dir)
-    LaTeXUtils.safe_read(fls_path).each_line do |line|
-      stage_one_local_style(line, stager)
+    LeeniDocumentSources.read_inputs(fls_path, expand: false).each do |raw|
+      p = LaTeXPackagingShared.project_twin(raw, junk_dir, LeeniDocumentSources::STYLE_EXTS)
+      next if LaTeXUtils.system_tex_file?(p) || !p.match?(LeeniDocumentSources::STYLE_EXT_PATTERN) || !File.file?(p)
+
+      stager.stage_local_style(p)
     end
   rescue SystemCallError
     nil
-  end
-
-  def stage_one_local_style(line, stager)
-    return unless line.start_with?('INPUT ')
-
-    raw = line.delete_prefix('INPUT ').strip
-    return if raw.empty?
-
-    p = LaTeXPackagingShared.project_twin(raw, junk_dir, LaTeXPackagingShared::STYLE_EXTS)
-    return if LaTeXUtils.system_tex_file?(p) || !p.match?(LaTeXPackagingShared::STYLE_EXT_PATTERN) || !File.file?(p)
-
-    stager.stage_local_style(p)
   end
 
   def stage_biblatex_shield(stage_dir)
     return unless detect_biblatex?
 
     emit_arxiv(' -- BibLaTeX detected: bundling local files for arXiv shielding...', color: :cyan)
-    harvested = []
     fls_path = build_artifact('fls')
-    if File.file?(fls_path)
-      content = LaTeXUtils.safe_read(fls_path)
-      content.scan(%r{^INPUT\s+(\S*/biblatex/\S+\.(?:sty|cfg|bbx|cbx|lbx|def))$}).flatten.each do |f|
-        harvested << f if File.file?(f)
-      end
+    harvested = LeeniDocumentSources.read_inputs(fls_path, expand: false).select do |f|
+      f.match?(%r{/biblatex/\S+\.(?:sty|cfg|bbx|cbx|lbx|def)\z}) && File.file?(f)
     end
 
     harvest_kpsewhich_core_files(harvested)

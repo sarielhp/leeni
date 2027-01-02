@@ -8,6 +8,7 @@
 # ==============================================================================
 
 require_relative 'utils'
+require_relative 'document_sources'
 require_relative 'macro_harvester'
 require_relative 'key_suggester'
 
@@ -267,13 +268,7 @@ module LaTeXErrorCatalog
   end
 
   def self.find_source_file(file_path)
-    return nil if file_path.nil? || file_path.to_s.strip.empty?
-
-    clean = file_path.to_s.strip.delete_prefix('"').delete_suffix('"')
-    return clean if File.file?(clean)
-
-    base = File.basename(clean)
-    File.file?(base) ? base : nil
+    LeeniDocumentSources.resolve_source_file(file_path)
   end
 
   def self.parse_env_tags(line)

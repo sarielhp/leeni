@@ -15,6 +15,7 @@ require 'json'
 require 'open3'
 require 'time'
 require_relative 'tmp_space'
+require_relative 'document_sources'
 require_relative 'utils'
 require_relative 'build_workspace'
 require_relative 'quarantine'
@@ -103,36 +104,15 @@ module LeeniReport
 
   # Project-local inputs recorded by -recorder, relative to the project root.
   def project_inputs(build_dir, target)
-    root = File.realpath('.')
-    build_abs = File.expand_path(build_dir)
     fls = File.join(build_dir, "#{File.basename(target, '.tex')}.fls")
     rels = []
-    safe_target = confined_rel_path(target, root)
+    safe_target = LeeniDocumentSources.project_relative(target)
     rels << safe_target if safe_target
-    if File.file?(fls)
-      LaTeXUtils.safe_read(fls).each_line do |line|
-        next unless line.start_with?('INPUT ')
-
-        raw = line.sub(/\AINPUT\s+/, '').strip
-        abs = File.expand_path(raw)
-        next if abs.start_with?("#{build_abs}/")
-
-        rel = confined_rel_path(abs, root)
-        rels << rel if rel
-      end
+    LeeniDocumentSources.read_inputs(fls).each do |abs|
+      rel = LeeniDocumentSources.project_relative(abs, junk_dir: build_dir)
+      rels << rel if rel
     end
     rels.uniq
-  end
-
-  def confined_rel_path(path, real_root)
-    return nil unless File.file?(path)
-
-    real = File.realpath(path)
-    return nil unless LeeniPlatform.inside?(real, real_root)
-
-    real.delete_prefix("#{real_root}/")
-  rescue SystemCallError
-    nil
   end
 
   def copy_sources(build_dir, target, dest)

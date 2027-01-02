@@ -9,6 +9,7 @@
 
 require 'open3'
 require_relative 'arxiv_abstract'
+require_relative 'document_sources'
 require_relative 'flattener'
 require_relative 'platform'
 require_relative 'tex_conditionals'
@@ -211,13 +212,8 @@ module LaTeXMetaExtractor
   end
 
   def self.fls_style_paths(fls_path, base_dir)
-    return [] unless fls_path && File.file?(fls_path)
-
-    LaTeXUtils.safe_read(fls_path).each_line.filter_map do |line|
-      next unless line.start_with?('INPUT ')
-
-      raw = line.delete_prefix('INPUT ').strip
-      File.expand_path(raw, base_dir) if raw.end_with?('.sty') && !LaTeXUtils.system_tex_file?(raw)
+    LeeniDocumentSources.read_inputs(fls_path, root: base_dir).select do |path|
+      path.end_with?('.sty') && !LaTeXUtils.system_tex_file?(path)
     end
   end
 
@@ -543,22 +539,12 @@ module LaTeXMetaExtractor
   end
 
   def self.extract_figure_count(fls_path, base_dir = '.')
-    return 0 unless fls_path && File.file?(fls_path)
-
-    fls_content = LaTeXUtils.safe_read(fls_path)
     cwd = File.expand_path(base_dir)
-    seen = {}
-    fls_content.each_line do |line|
-      next unless line.start_with?('INPUT ')
-
-      path = line.delete_prefix('INPUT ').strip
-      next if path.empty? || path.include?("\0") || LaTeXUtils.system_tex_file?(path)
-      next unless path =~ /\.(pdf|png|jpg|jpeg|mps|eps)$/i
-
-      expanded = File.expand_path(path, cwd)
-      seen[expanded] = true if LeeniPlatform.inside?(expanded, cwd) || expanded == cwd
+    LeeniDocumentSources.read_inputs(fls_path, root: base_dir).count do |expanded|
+      !LaTeXUtils.system_tex_file?(expanded) &&
+        expanded.match?(LeeniDocumentSources::FIGURE_EXT_PATTERN) &&
+        (LeeniPlatform.inside?(expanded, cwd) || expanded == cwd)
     end
-    seen.size
   end
 
   def self.format_comments(page_count, fig_count, extra_comments = nil)

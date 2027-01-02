@@ -25,6 +25,7 @@ module LatexBundler
     version.rb
     platform.rb
     tex_lex.rb
+    document_sources.rb
     tmp_space.rb
     color.rb
     compatibility.rb
@@ -48,7 +49,6 @@ module LatexBundler
     cli_help.rb
     diagnostic_record.rb
     brace_checker.rb
-    document_sources.rb
     final_checks.rb
     pdf_checks.rb
     flattener.rb

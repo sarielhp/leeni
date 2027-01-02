@@ -6,6 +6,8 @@
 # Vendor compatibility environment injection (REVTeX 4.0 fallback).
 # ==============================================================================
 
+require_relative 'document_sources'
+
 module LaTeXCompatibility
   REPO_TEXMF = File.expand_path('../../vendor/revtex4', __dir__).freeze
   INSTALLED_TEXMF = File.expand_path('~/.local/share/leeni/texmf').freeze
@@ -69,10 +71,7 @@ module LaTeXCompatibility
     end
     return [] if roots.empty?
 
-    LaTeXUtils.safe_read(fls_path).each_line.filter_map do |line|
-      next unless line.start_with?('INPUT ')
-
-      raw = File.expand_path(line.delete_prefix('INPUT ').strip)
+    LeeniDocumentSources.read_inputs(fls_path).filter_map do |raw|
       next unless File.file?(raw) && REVTEX_EXTS.include?(File.extname(raw).downcase)
 
       real = File.realpath(raw)

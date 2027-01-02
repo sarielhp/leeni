@@ -14,6 +14,7 @@
 require 'fileutils'
 require 'set'
 require_relative 'platform'
+require_relative 'document_sources'
 require_relative 'archive_dir'
 
 class LeeniFigsArchive
@@ -74,10 +75,7 @@ class LeeniFigsArchive
     logical_root = File.expand_path('.') + File::SEPARATOR
     real_root = File.realpath('.') + File::SEPARATOR
     used = []
-    LaTeXUtils.safe_read(fls).each_line do |line|
-      next unless line.start_with?('INPUT ')
-
-      raw = line.delete_prefix('INPUT ').strip
+    LeeniDocumentSources.read_inputs(fls, expand: false).each do |raw|
       record_used_figure_paths(raw, logical_root, real_root, used)
     end
     used.uniq

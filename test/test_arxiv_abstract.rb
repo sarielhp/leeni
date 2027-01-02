@@ -263,4 +263,44 @@ class TestArxivAbstract < Minitest::Test
       assert_includes defs, '\ReqPkgMacro'
     end
   end
+
+  def test_arxiv_abstract_delimiter_parity_accents_and_tilde
+    refute_includes LaTeXArxivAbstract.format_for_arxiv('\\\\(x\\\\)'), '$'
+    refute_includes LaTeXArxivAbstract.normalize_math_delimiters('\\\\[x\\\\]'), '$'
+
+    cleaned = LaTeXArxivAbstract.format_for_arxiv('\today and \vspace{1em} and \textbf{unclosed')
+    refute_includes cleaned, '\\today'
+    refute_includes cleaned, '\\vspace'
+    refute_includes cleaned, '\\textbf'
+
+    preserved = LaTeXArxivAbstract.format_for_arxiv("Pi\\~{n}ata and caf\\'{e}")
+    assert_includes preserved, '\\~{n}'
+    assert_includes preserved, "\\'{e}"
+  end
+
+  def test_meta_extractor_conditionals_abstract_templates_authors_and_standalone_require
+    tmpl = "\\newcommand{\\tmpl}[1]{\\begin{abstract}#1\\end{abstract}}\n\\begin{abstract}Real\\end{abstract}"
+    assert_equal 'Real', LaTeXMetaExtractor.extract_abstract(tmpl)
+    assert_equal '', LaTeXMetaExtractor.extract_abstract('\newcommand{\tmpl}[1]{\begin{abstract}#1\end{abstract}}')
+
+    deep = ('\iftrue ' * 3000) + 'ok' + ('\fi' * 3000)
+    assert_equal 'ok', LaTeXMetaExtractor.active_tex_source(deep).strip
+    assert_equal ' SAME', LaTeXMetaExtractor.active_tex_source('\ifx\a\a SAME\else DIFF\fi')
+
+    assert_equal 'Long Title', LaTeXMetaExtractor.extract_title('\title [Short]{Long Title}')
+    assert_equal ['Alice Smith'], LaTeXMetaExtractor.extract_author_names('\author [1]{Alice Smith}')
+    assert_equal ['Alice Smith'], LaTeXMetaExtractor.extract_author_names('\author{\fnm{Alice}\sur{Smith}}')
+    assert_equal ['Alice van der Smith Jr'],
+                 LaTeXMetaExtractor.extract_author_names('\author{\fnm{Alice}\spfx{van der}\sur{Smith}\sfx{Jr}}')
+    refute_includes LaTeXMetaExtractor.extract_author_names('\author{Alice \\\\and Bob}').first.to_s, '\\'
+
+    defs = '\newcommand{\note}[2][note]{\thanks{#1 #2}}'
+    assert_equal ['Alice'], LaTeXMetaExtractor.extract_author_names('\author{Alice\note[{a]b}]{x}}', definitions: defs)
+
+    require 'open3'
+    lib = File.expand_path('../lib', __dir__)
+    _out, err, status = Open3.capture3('ruby', '-I', lib, '-rleeni/meta_extractor', '-e',
+                                       'LaTeXMetaExtractor.definitions_source("missing.tex")')
+    assert status.success?, "standalone require failed: #{err}"
+  end
 end

@@ -9,8 +9,10 @@
 
 require 'open3'
 require_relative 'arxiv_abstract'
+require_relative 'flattener'
 require_relative 'platform'
 require_relative 'tex_lex'
+require_relative 'utils'
 
 module LaTeXMetaExtractor
   ARXIV_ABSTRACT_SYMBOLS = LaTeXArxivAbstract::ARXIV_ABSTRACT_SYMBOLS
@@ -121,7 +123,7 @@ module LaTeXMetaExtractor
 
   def self.find_macro_content(text, macro_name)
     text = LeeniTexLex.scrub_utf8(text)
-    pattern = /\\#{Regexp.escape(macro_name)}(?:\[[^\]]*\])?\s*\{/
+    pattern = /\\#{Regexp.escape(macro_name)}\s*(?:\[[^\]]*\])?\s*\{/
     idx = text.index(pattern)
     return nil unless idx
 
@@ -366,54 +368,59 @@ module LaTeXMetaExtractor
   end
 
   def self.resolve_conditionals(source, range_start, range_end, cond_matches, state, out)
-    pos = range_start
-    while pos < range_end && (match = COND_SCAN_TOKEN.match(source, pos))
-      start = match.begin(0)
-      break if start >= range_end
+    stack = [[range_start, range_end]]
+    while (frame = stack.pop)
+      pos, limit = frame
+      while pos < limit && (match = COND_SCAN_TOKEN.match(source, pos))
+        break if match.begin(0) >= limit
 
-      out << source[pos...start]
-      if LeeniTexLex.preceding_backslash_count(source, start).odd? || match.end(0) > range_end
-        out << match[0]
-        pos = match.end(0)
-        next
+        out << source[pos...match.begin(0)]
+        pos, pending = step_cond_match(source, match, limit, cond_matches, state, out)
+        next unless pending
+
+        stack.push([pos, limit], pending)
+        pos = limit
       end
-
-      pos = handle_cond_scan_match(source, match, cond_matches, state, out)
+      out << source[pos...limit] if pos < limit
     end
-    out << source[pos...range_end] if pos < range_end
   end
 
-  def self.handle_cond_scan_match(source, match, cond_matches, state, out)
-    if match[5] || match[8] || match[10]
-      span = cond_matches[match.begin(0)]
-      decision = span ? evaluate_conditional(match, state) : nil
-      return emit_conditional_branch(source, match, span, decision, cond_matches, state, out) if span && !decision.nil?
-
-      finish = span ? span[1][1] : match.end(0)
-      out << source[match.begin(0)...finish]
-      return finish
+  def self.step_cond_match(source, match, limit, cond_matches, state, out)
+    if LeeniTexLex.preceding_backslash_count(source, match.begin(0)).odd? || match.end(0) > limit
+      out << match[0]
+      return [match.end(0), nil]
     end
-
-    record_macro_state(match, state)
-    out << match[0]
-    match.end(0)
+    unless match[5] || match[8] || match[10]
+      record_macro_state(match, state)
+      out << match[0]
+      return [match.end(0), nil]
+    end
+    resolve_cond_token(source, match, cond_matches, state, out)
   end
 
-  def self.emit_conditional_branch(source, match, span, decision, cond_matches, state, out)
+  def self.resolve_cond_token(source, match, cond_matches, state, out)
+    span = cond_matches[match.begin(0)]
+    decision = span ? evaluate_conditional(match, state) : nil
+    return [span[1][1], cond_branch_range(match, span, decision)] if span && !decision.nil?
+
+    finish = span ? span[1][1] : match.end(0)
+    out << source[match.begin(0)...finish]
+    [finish, nil]
+  end
+
+  def self.cond_branch_range(match, span, decision)
     else_span, fi_span = span
-    if decision
-      branch_end = else_span ? else_span[0] : fi_span[0]
-      resolve_conditionals(source, match.end(0), branch_end, cond_matches, state, out)
-    elsif else_span
-      resolve_conditionals(source, else_span[1], fi_span[0], cond_matches, state, out)
-    end
-    fi_span[1]
+    return [match.end(0), else_span ? else_span[0] : fi_span[0]] if decision
+    return [else_span[1], fi_span[0]] if else_span
+
+    nil
   end
 
   def self.evaluate_conditional(match, state)
     if match[5]
       left = match[6]
       right = match[7]
+      return true if left == right
       return !state[:defined].key?(left) if right == 'undefined'
       return !state[:defined].key?(right) if left == 'undefined'
 
@@ -543,8 +550,8 @@ module LaTeXMetaExtractor
   def self.consume_macro_call_args(str, finish, mandatory, optional:)
     if optional
       opt_start = finish + (str[finish..][/\A\s*/]&.length || 0)
-      opt_end = str[opt_start] == '[' ? str.index(']', opt_start + 1) : nil
-      finish = opt_end + 1 if opt_end
+      opt_after = str[opt_start] == '[' ? LaTeXFlattener.balanced_bracket(str, opt_start) : nil
+      finish = opt_after if opt_after
     end
     mandatory.times do
       brace = finish + (str[finish..][/\A\s*/]&.length || 0)
@@ -560,7 +567,7 @@ module LaTeXMetaExtractor
     content = prepare_active_source(content, definitions)
     matches = build_brace_matches(content)
     raw_blocks = []
-    content.scan(/\\author\*?(?:\[[^\]]*\])?\s*\{/) do
+    content.scan(/\\author\*?\s*(?:\[[^\]]*\])?\s*\{/) do
       brace_start = Regexp.last_match.end(0) - 1
       close = matches[brace_start]
       raw_blocks << content[(brace_start + 1)...close] if close
@@ -575,6 +582,7 @@ module LaTeXMetaExtractor
       remove_macro_calls(str, name, argc, optional: has_opt)
     end
     unwrap_macros(str, AUTHOR_NOTE_MACROS, replace_with_inner: false)
+    str.gsub!(/\}\s*(?=\\(?:#{AUTHOR_NAME_MACROS.join('|')})(?![A-Za-z@]))/, '} ')
     unwrap_macros(str, AUTHOR_NAME_MACROS, replace_with_inner: true)
     str
   end
@@ -599,7 +607,7 @@ module LaTeXMetaExtractor
     authors = []
     raw_blocks.each do |raw|
       str = clean_author_block(raw, wrappers)
-      str.split(/\\and(?![A-Za-z])/).each do |block|
+      str.split(/(?<!\\)(?:\\\\)*\K\\and(?![A-Za-z])/).each do |block|
         lines = block.split(/\\\\|\\newline/).map { |l| parse_single_author_line(l) }
         lines.reject! do |l|
           l.empty? || l =~ /department|university|institute|laboratory|school|college|center|address|\b(?:USA|UK|IL|CA|NY)\b|\d{4,}/i
@@ -650,17 +658,18 @@ module LaTeXMetaExtractor
   end
 
   def self.find_abstract_in_body(search, definitions)
-    if search =~ /\\begin\{abstract\}(.*?)\\end\{abstract\}/m
-      Regexp.last_match(1)
-    elsif (idx = search.index(/\\abstract(?![A-Za-z@])\s*\{/))
-      extract_balanced_braces(search, search.index('{', idx))
-    else
-      abstract_wrapper_names(extract_macro_defs(definitions)).each do |name|
-        found = find_macro_content(search, name)
-        return found if found
-      end
-      nil
+    search.scan(/\\begin\{abstract\}(.*?)\\end\{abstract\}/m) do |inner,|
+      return inner unless inner.match?(/#\d/)
     end
+    search.scan(/\\abstract(?![A-Za-z@])\s*\{/) do
+      inner = extract_balanced_braces(search, Regexp.last_match.end(0) - 1)
+      return inner if inner && !inner.match?(/#\d/)
+    end
+    abstract_wrapper_names(extract_macro_defs(definitions)).each do |name|
+      found = find_macro_content(search, name)
+      return found if found
+    end
+    nil
   end
 
   def self.find_preamble_abstract(preamble)

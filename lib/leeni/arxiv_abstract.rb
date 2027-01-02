@@ -54,7 +54,7 @@ module LaTeXArxivAbstract
     "\u0000AM\u0000" => '&', "\u0000US\u0000" => '_',
     "\u0000SH\u0000" => '#'
   }.freeze
-  ACCENT_COMMANDS = /\\(?:['"`^~=.cvurHkbdt](?:\{[^{}]*\}|\s*[A-Za-z]))/
+  ACCENT_COMMANDS = /\\(?:['"`^~=.](?:\{[^{}]*\}|\s*[A-Za-z])|[cvurHkbdt](?:\{[^{}]*\}|\s+[A-Za-z])(?![A-Za-z@]))/
   FORBIDDEN_REF_PATTERN = /\\(?:cite[a-zA-Z*]*|ref|eqref|cref|Cref|autoref|pageref)(?![A-Za-z@])/
 
   # Standard arXiv MathJax TeX/AMS control words split into small category lists.
@@ -327,8 +327,8 @@ module LaTeXArxivAbstract
     out = text.dup
     out.gsub!(/\\begin\{(equation\*?|displaymath|math)\}(.*?)\\end\{\1\}/m) { "$#{Regexp.last_match(2).strip}$" }
     out.gsub!(/(?<!\\)((?:\\\\)*)\$\$(.*?)\$\$/m) { "#{Regexp.last_match(1)}$#{Regexp.last_match(2).strip}$" }
-    out.gsub!(/\\\[(.*?)\\\]/m) { "$#{Regexp.last_match(1).strip}$" }
-    out.gsub!(/\\\((.*?)\\\)/m) { "$#{Regexp.last_match(1).strip}$" }
+    out.gsub!(/(?<!\\)((?:\\\\)*)\\\[(.*?)\\\]/m) { "#{Regexp.last_match(1)}$#{Regexp.last_match(2).strip}$" }
+    out.gsub!(/(?<!\\)((?:\\\\)*)\\\((.*?)\\\)/m) { "#{Regexp.last_match(1)}$#{Regexp.last_match(2).strip}$" }
     out
   end
 
@@ -469,7 +469,7 @@ module LaTeXArxivAbstract
     str.gsub(/\\\\(\[[^\]]*\])?|\\(?:newline|linebreak)(?![A-Za-z@])/, ' ')
        .gsub(/\\(?:quad|qquad)(?![A-Za-z@])/, ' ')
        .gsub(/\\[ ,;:]/, ' ')
-       .gsub('~', ' ')
+       .gsub(/(?<!\\)(?:\\\\)*\K~/, ' ')
        .gsub(%r{\\[!\-/]|\\noindent(?![A-Za-z@])}, '')
        .gsub(/\\(?:LaTeX|TeX|BibTeX)(?![A-Za-z@])/) { |m| m.delete_prefix('\\') }
        .gsub(/\\(?:ldots|dots|textellipsis)(?![A-Za-z@])/, '...')

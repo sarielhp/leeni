@@ -585,7 +585,7 @@ module LaTeXDiagnostics
 
     def report_error_summary(analysis, raw, io: $stdout)
       brace_alerts_count = analysis.brace_errors.count { |e| e[:has_alert] }
-      errors_count = [analysis.errors.size, count_latex_errors(raw, 1)].max
+      errors_count = analysis.errors.empty? ? count_latex_errors(raw, 1) : analysis.errors.size
       alerts_count = analysis.alerts.size + brace_alerts_count
       warnings_count = analysis.warnings.size
       whatevers_count = analysis.whatevers.size

@@ -119,7 +119,7 @@ module LeeniDiagnosticsViewer
   end
 
   def emit_stopped_note(count, opts)
-    return if count.nil? || opts[:json] || opts[:score] || opts[:vscode_lw]
+    return if count.nil? || opts[:json] || opts[:vscode_lw]
 
     plain = opts[:llm] || opts[:compile]
     line = LeeniErrorLimit.format_stopped_note(count, plain: plain)

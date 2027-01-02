@@ -171,4 +171,31 @@ class TestAnalyzeLog < LeeniTestBase
     parsed = JSON.parse(out)
     assert_equal 'paper.tex', parsed.dig('build', 'file')
   end
+
+  def test_stopped_log_score_mode_emits_stopped_note_and_aligns_deduped_count
+    stopped_log = <<~LOG
+      This is XeTeX
+      ./paper.tex:1: Undefined control sequence.
+      l.1 \\foo
+      ./paper.tex:1: Undefined control sequence.
+      l.1 \\foo
+      leeni: LaTeX pass stopped after 2 errors
+    LOG
+    out, _err, status = Open3.capture3(BIN, '-s', '--no-color', '--analyze-log', stdin_data: stopped_log, chdir: @dir)
+    assert_equal 1, status.exitstatus
+    assert_match(/Errors:\s*1\b/i, out)
+    assert_includes out, 'stopped after 2 errors'
+
+    engine = LeeniDiagnosticEngine.new('paper.tex', junk_dir: File.join(@dir, 'junk'), options: { color: false })
+    analysis = engine.analyze_failed_log(stopped_log)
+    summary = StringIO.new
+    engine.report_error_summary(analysis, stopped_log, io: summary)
+    assert_match(/Errors:\s*1\b/i, summary.string)
+
+    empty_analysis = Leeni::DiagnosticAnalysis.new(errors: [], alerts: [], warnings: [], whatevers: [],
+                                                   error_count: 0, brace_errors: [])
+    fallback_summary = StringIO.new
+    engine.report_error_summary(empty_analysis, '! Unclassified boom', io: fallback_summary)
+    assert_match(/Errors:\s*1\b/i, fallback_summary.string)
+  end
 end

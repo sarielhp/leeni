@@ -529,10 +529,11 @@ module LaTeXDiagnostics
     last_log_path ||= find_last_latex_log
     content = LaTeXUtils.safe_read(last_log_path)
     analysis = analyze_log_content(content)
+    stopped_after = LeeniErrorLimit.stopped_after(content)
 
-    errors = [analysis.error_count, analysis.errors.size].max
+    errors = analysis.errors.empty? ? analysis.error_count : analysis.errors.size
     errors = 1 if errors.zero? && status.to_i.positive?
-    write_diagnostics_snapshot(analysis, failed: errors.positive?)
+    write_diagnostics_snapshot(analysis, failed: errors.positive?, stopped_after: stopped_after)
     alerts = analysis.alerts.sum { |i| i[:item_count] || 1 }
     warnings = analysis.warnings.sum { |i| i[:item_count] || 1 }
     whatevers = analysis.whatevers.sum { |i| i[:item_count] || 1 }
@@ -540,12 +541,15 @@ module LaTeXDiagnostics
     suppress_warnings = @options[:suppress_warnings] == true
     suppress_whatevers = @options[:suppress_whatevers] != false
 
+    target_io = @orig_stdout || $stdout
     print_summary_line(
       errors, alerts, warnings, whatevers,
       suppressed_alerts: suppress_alerts && alerts.positive?,
       suppressed_warnings: suppress_warnings && warnings.positive?,
-      suppressed_whatevers: suppress_whatevers && whatevers.positive?
+      suppressed_whatevers: suppress_whatevers && whatevers.positive?,
+      io: target_io
     )
+    emit_stopped_note(content, io: target_io) if stopped_after
 
     # analyze_output returns early for :score, so without this `l -s -W` could
     # never fail -- the flag whose only purpose is a non-zero exit status was

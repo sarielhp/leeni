@@ -155,6 +155,23 @@ class TestDiagnosticsSnapshot < LeeniTestBase
     assert_equal 1, st_w.exitstatus
   end
 
+  def test_stopped_snapshot_score_mode_emits_stopped_note
+    File.write(File.join(@dir, 'stopped.tex'), "\\documentclass{article}\n")
+    payload = LeeniDiagnosticsSnapshot.build_payload(
+      project_dir: @dir, main_file: 'stopped.tex', build_dir: @build_dir,
+      engine: 'xelatex', pdf_path: nil, status: 'failed', success: false, exit_code: 1,
+      final_profile: false, sources: ['stopped.tex'],
+      records_by_tier: { errors: [{ file: 'stopped.tex', line: 1, tier: 'errors', message: 'boom' }] }
+    )
+    payload[:stopped_after_errors] = 5
+    LeeniDiagnosticsSnapshot.write!(build_dir: @build_dir, main_file: 'stopped.tex', payload: payload)
+
+    out, err, st = Open3.capture3(BIN, '--diagnostics', '-s', '--no-color', '--junk-dir', 'build', 'stopped.tex', chdir: @dir)
+    assert_equal 1, st.exitstatus, err
+    assert_match(/Errors:\s*1\b/i, out)
+    assert_includes out, 'stopped after 5 errors'
+  end
+
   def test_subdir_relative_junk_dir_multi_json_sanitization_and_clashes
     sub = File.join(@dir, 'sub')
     sub_build = File.join(sub, 'build')

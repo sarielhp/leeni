@@ -131,7 +131,10 @@ module LatexCLITargets
 
     metadata = LaTeXMetaExtractor.extract(target, pdf_path: pdf_path, fls_path: fls_path, log_path: log_path,
                                                   extra_comments: options[:comments])
-    Array(metadata[:abstract_warnings]).each { |w| warn Rainbow("[WARN] #{w}").yellow }
+    width = LaTeXUtils.terminal_width(default: 80)
+    Array(metadata[:abstract_warnings]).each do |w|
+      warn Rainbow(LaTeXUtils.wrap_text("[WARN] #{w}", width: width, prefix: '[WARN] ')).yellow
+    end
     metadata_text = LaTeXMetaExtractor.format_meta_txt(metadata)
     metadata_file = "arxiv_#{base_name}_meta.txt"
     LaTeXMetaExtractor.write_meta_file(metadata_file, metadata_text)
@@ -143,10 +146,18 @@ module LatexCLITargets
   end
 
   def print_metadata(metadata_text, metadata_file)
-    puts Rainbow("\n========================= Paper Metadata =========================").cyan.bright
-    puts metadata_text
-    puts Rainbow('==================================================================').cyan.bright
-    puts Rainbow("==> Wrote paper metadata to: #{metadata_file}\n").green.bright
+    width = LaTeXUtils.terminal_width(default: 80)
+    bar_len = [width, 66].min
+    title = ' Paper Metadata '
+    side = [(bar_len - title.length) / 2, 1].max
+    top_bar = "#{'=' * side}#{title}#{'=' * [bar_len - side - title.length, 1].max}"
+    puts
+    puts Rainbow(top_bar).cyan.bright
+    puts LaTeXUtils.wrap_text(metadata_text, width: width)
+    puts Rainbow('=' * bar_len).cyan.bright
+    wrote = LaTeXUtils.wrap_text("==> Wrote paper metadata to: #{metadata_file}", width: width, prefix: '==> ', indent: '    ')
+    puts Rainbow(wrote).green.bright
+    puts
   end
 
   # Submission staging consumes compiler recorder data and the reference PDF,

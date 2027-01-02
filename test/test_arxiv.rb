@@ -353,4 +353,61 @@ class TestArxivSupport < Minitest::Test
       end
     end
   end
+
+  def with_env_columns(cols)
+    prev = ENV.fetch('COLUMNS', nil)
+    ENV['COLUMNS'] = cols.to_s
+    yield
+  ensure
+    prev ? ENV['COLUMNS'] = prev : ENV.delete('COLUMNS')
+  end
+
+  def test_arxiv_output_fits_80_columns_and_wraps_narrow_terminals
+    packager = LatexArxivPackager.allocate
+    with_env_columns(80) do
+      out, = capture_io do
+        packager.send(:emit_arxiv, ' -- BibLaTeX detected: bundling local files for arXiv shielding...', color: :cyan)
+        packager.send(:emit_arxiv, '[VERIFIED] arXiv package compiles and matches PDF text and visuals.',
+                      color: :green, bright: true)
+        packager.send(:announce_arxiv_completion, 'arxiv_ann_graph.zip', 'arxiv_ann_graph_meta.txt', 21)
+      end
+      out.each_line do |line|
+        assert_operator LaTeXUtils.visible_width(line.chomp), :<=, 80, "line exceeded 80 cols: #{line.inspect}"
+      end
+    end
+
+    with_env_columns(50) do
+      out, err = capture_io do
+        packager.send(:emit_arxiv, '[VERIFIED] arXiv package compiles and matches PDF text and visuals.',
+                      color: :green, bright: true)
+        packager.send(:emit_arxiv, '[WARN] A very long warning message about a missing citation inside the abstract.',
+                      color: :yellow, io: $stderr)
+        packager.send(:announce_arxiv_completion, 'arxiv_paper.zip', 'arxiv_paper_meta.txt', 12)
+      end
+      (out + err).each_line do |line|
+        assert_operator LaTeXUtils.visible_width(line.chomp), :<=, 50, "line exceeded 50 cols: #{line.inspect}"
+      end
+      assert_match(/\n\s{2,}\S/, out)
+      assert_match(/\n\s{2,}\S/, err)
+    end
+  end
+
+  def test_print_metadata_wraps_stdout_without_modifying_meta_file
+    Dir.mktmpdir do |dir|
+      long_abs = 'This is a long abstract sentence designed to exceed sixty terminal columns when printed to stdout.'
+      tex = "\\documentclass{article}\n\\title{T}\n\\author{A}\n" \
+            "\\begin{document}\\begin{abstract}#{long_abs}\\end{abstract}\\end{document}\n"
+      File.write(File.join(dir, 'paper.tex'), tex)
+      Dir.chdir(dir) do
+        with_env_columns(60) do
+          out, status = Open3.capture2(BIN, '--meta', '--junk-dir', '.build', 'paper.tex')
+          assert status.success?, out
+          out.each_line do |line|
+            assert_operator LaTeXUtils.visible_width(line.chomp), :<=, 60, "meta line exceeded 60 cols: #{line.inspect}"
+          end
+          assert_includes File.read('arxiv_paper_meta.txt'), long_abs
+        end
+      end
+    end
+  end
 end

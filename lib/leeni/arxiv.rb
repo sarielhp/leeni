@@ -15,6 +15,8 @@ require_relative 'tmp_space'
 require_relative 'packaging_shared'
 
 class LatexArxivPackager
+  ARXIV_LINE_PREFIX = /\A(==> | -- |\[(?:VERIFIED|FAIL|WARN|ERROR|ALERT|WARNING)\] )/
+
   attr_reader :builder, :filename, :bfilename, :bdir, :options
 
   def initialize(builder, options = {})
@@ -73,12 +75,13 @@ class LatexArxivPackager
   def quarantine_unverified_package(candidate, zip_filename)
     quarantined = "#{zip_filename}.unverified"
     FileUtils.mv(candidate, quarantined, force: true) if File.file?(candidate)
-    warn Rainbow("[FAIL] Verification failed. Package renamed to #{quarantined} -- do not submit it.").red.bright
+    emit_arxiv("[FAIL] Verification failed (do not submit it); saved #{quarantined}.",
+               color: :red, bright: true, io: $stderr)
     false
   end
 
   def ensure_compiled!
-    puts Rainbow("==> Pre-flight compilation of #{@filename} for arXiv submission...").cyan.bright
+    emit_arxiv("==> Pre-flight compilation of #{@filename} for arXiv submission...", color: :cyan, bright: true)
     prev_no_env = @builder.options[:no_env]
     @builder.options[:no_env] = true
     begin
@@ -90,7 +93,8 @@ class LatexArxivPackager
     fls_path = build_artifact('fls')
     pdf_path = arxiv_reference_pdf
     unless File.file?(fls_path) && pdf_path
-      warn Rainbow('[FAIL] Pre-flight compilation did not produce a usable PDF and recorder file.').red.bright
+      emit_arxiv('[FAIL] Pre-flight compilation did not produce a usable PDF and recorder file.',
+                 color: :red, bright: true, io: $stderr)
       return false
     end
     true
@@ -111,7 +115,7 @@ class LatexArxivPackager
       flattened_tex = LaTeXFlattener.flatten(@filename, '.', @options[:strip_host_patterns],
                                              strip_comments: @options[:strip_comments] != false)
     rescue StandardError => e
-      warn Rainbow("[FAIL] Could not flatten LaTeX source: #{e.message}").red.bright
+      emit_arxiv("[FAIL] Could not flatten LaTeX source: #{e.message}", color: :red, bright: true, io: $stderr)
       return false
     end
     File.binwrite(File.join(stage_dir, @filename), single_bibliography_system(flattened_tex))
@@ -135,7 +139,8 @@ class LatexArxivPackager
     cleaned, changed = LaTeXFlattener.drop_other_bibliography_system(tex, biblatex: biblatex)
     unless changed.zero?
       other = biblatex ? 'BibTeX' : 'biblatex'
-      puts Rainbow(" -- Removed or rewrote #{changed} #{other} command(s): the paper uses #{biblatex ? 'biblatex' : 'BibTeX'}").cyan
+      emit_arxiv(" -- Removed or rewrote #{changed} #{other} command(s): the paper uses #{biblatex ? 'biblatex' : 'BibTeX'}",
+                 color: :cyan)
     end
     cleaned
   end
@@ -148,17 +153,17 @@ class LatexArxivPackager
       next if File.exist?(destination)
 
       FileUtils.cp(source, destination)
-      puts Rainbow(" -- Bundled REVTeX compatibility file: #{File.basename(source)}").cyan
+      emit_arxiv(" -- Bundled REVTeX compatibility file: #{File.basename(source)}", color: :cyan)
     end
   end
 
   def stage_bbl(stage_dir)
     bbl_source, bbl_warnings = LaTeXPackagingShared.shipped_bbl(@bfilename, junk_dir)
-    bbl_warnings.each { |w| warn Rainbow("[WARN] #{w}").yellow }
+    bbl_warnings.each { |w| emit_arxiv("[WARN] #{w}", color: :yellow, io: $stderr) }
     if bbl_source
       FileUtils.cp(bbl_source, File.join(stage_dir, "#{@bfilename}.bbl"))
     else
-      warn Rainbow("[WARN] No bibliography entries found in #{@bfilename}.bbl!").yellow
+      emit_arxiv("[WARN] No bibliography entries found in #{@bfilename}.bbl!", color: :yellow, io: $stderr)
     end
   end
 
@@ -171,7 +176,8 @@ class LatexArxivPackager
       if File.realpath(src).start_with?(real_cwd)
         copy_preserving_path(src, stage_dir)
       else
-        warn Rainbow("[WARN] #{src} is outside the paper directory; not included in the arXiv package").yellow
+        emit_arxiv("[WARN] #{src} is outside the paper directory; not included in the arXiv package",
+                   color: :yellow, io: $stderr)
       end
     end
   end
@@ -224,7 +230,7 @@ class LatexArxivPackager
   def stage_biblatex_shield(stage_dir)
     return unless detect_biblatex?
 
-    puts Rainbow(' -- BibLaTeX detected: bundling local distribution files for arXiv shielding...').cyan
+    emit_arxiv(' -- BibLaTeX detected: bundling local files for arXiv shielding...', color: :cyan)
     harvested = []
     fls_path = build_artifact('fls')
     if File.file?(fls_path)
@@ -252,7 +258,7 @@ class LatexArxivPackager
         path, stat = Open3.capture2('kpsewhich', core)
         harvested << path.strip if stat&.success? && File.file?(path.strip)
       rescue SystemCallError => e
-        warn Rainbow(" -- Warning: kpsewhich execution failed: #{e.message}").yellow
+        emit_arxiv(" -- Warning: kpsewhich execution failed: #{e.message}", color: :yellow, io: $stderr)
       end
     end
   end
@@ -270,7 +276,7 @@ class LatexArxivPackager
 
   def build_arxiv_zip(stage_dir, zip_filename)
     unless LaTeXUtils.command_available?('zip')
-      warn Rainbow("[ERROR] 'zip' command not found in PATH! Cannot create archive.").red.bright
+      emit_arxiv("[ERROR] 'zip' command not found in PATH! Cannot create archive.", color: :red, bright: true, io: $stderr)
       return false
     end
 
@@ -283,7 +289,7 @@ class LatexArxivPackager
     valid = status.success? && File.file?(candidate) && File.size(candidate).positive?
     return candidate if valid
 
-    warn Rainbow("[FAIL] Failed to create #{zip_filename}: #{zip_out}").red.bright
+    emit_arxiv("[FAIL] Failed to create #{zip_filename}: #{zip_out}", color: :red, bright: true, io: $stderr)
     false
   ensure
     FileUtils.rm_f(candidate) if candidate && !valid && File.file?(candidate)
@@ -302,24 +308,24 @@ class LatexArxivPackager
 
     meta = LaTeXMetaExtractor.extract(@filename, pdf_path: pdf_path, fls_path: fls_path, log_path: log_path,
                                                  extra_comments: comments)
-    Array(meta[:abstract_warnings]).each { |w| warn Rainbow("[WARN] #{w}").yellow }
+    Array(meta[:abstract_warnings]).each { |w| emit_arxiv("[WARN] #{w}", color: :yellow, io: $stderr) }
     meta_txt = LaTeXMetaExtractor.format_meta_txt(meta)
     LaTeXMetaExtractor.write_meta_file(meta_filename, meta_txt)
   end
 
   def verify_arxiv_sandbox!(zip_filename, reference_pdf = arxiv_reference_pdf)
     zip_abs = File.expand_path(zip_filename)
-    puts Rainbow('==> Verifying arXiv archive in isolated /tmp sandbox...').cyan.bright
+    emit_arxiv('==> Verifying arXiv archive in isolated /tmp sandbox...', color: :cyan, bright: true)
 
     unless LaTeXUtils.command_available?('unzip')
-      warn Rainbow("[ERROR] 'unzip' command not found in PATH! Cannot verify archive.").red.bright
+      emit_arxiv("[ERROR] 'unzip' command not found in PATH! Cannot verify archive.", color: :red, bright: true, io: $stderr)
       return false
     end
 
     LeeniTmp.mktmpdir('arxiv-verify') do |tmpdir|
       unzip_out, unzip_stat = Open3.capture2e('unzip', '-q', LeeniPlatform.safe_arg_path(zip_abs), '-d', tmpdir)
       unless unzip_stat.success?
-        warn Rainbow("[FAIL] Failed to extract #{zip_filename}: #{unzip_out}").red.bright
+        emit_arxiv("[FAIL] Failed to extract #{zip_filename}: #{unzip_out}", color: :red, bright: true, io: $stderr)
         return false
       end
 
@@ -342,15 +348,15 @@ class LatexArxivPackager
       return false unless verify_arxiv_authors_match(new_pdf)
 
       if @options[:arxiv_visual_verify] == false
-        puts Rainbow('[VERIFIED] arXiv package matches the original PDF text; visual comparison skipped.').green.bright
+        emit_arxiv('[VERIFIED] arXiv package matches original PDF text (visual check skipped).', color: :green, bright: true)
       else
         return false unless verify_arxiv_pdf_visual_match(reference_pdf, new_pdf)
 
-        puts Rainbow('[VERIFIED] arXiv package compiles cleanly and matches the original PDF text and page visuals.').green.bright
+        emit_arxiv('[VERIFIED] arXiv package compiles and matches PDF text and visuals.', color: :green, bright: true)
       end
       true
     else
-      warn Rainbow('[FAIL] Sandbox verification failed for arXiv package!').red.bright
+      emit_arxiv('[FAIL] Sandbox verification failed for arXiv package!', color: :red, bright: true, io: $stderr)
       warn compile_out
       false
     end
@@ -362,39 +368,40 @@ class LatexArxivPackager
 
     downgraded = type3[:glyph_kind] == :vector || Array(@options[:alert_as_warning]).map(&:to_s).include?('type3_font')
     tier = downgraded ? 'WARNING' : 'ALERT'
-    warn Rainbow("[#{tier}] arXiv package PDF: #{LaTeXPdfChecks.type3_font_message(type3)}").yellow.bright
+    emit_arxiv("[#{tier}] arXiv package PDF: #{LaTeXPdfChecks.type3_font_message(type3)}",
+               color: :yellow, bright: true, io: $stderr)
   end
 
   def verify_arxiv_pdf_match(reference_pdf, rebuilt_pdf)
     unless LaTeXUtils.command_available?('pdftotext')
-      warn Rainbow("[FAIL] arXiv verification requires 'pdftotext' to compare PDF text.").red.bright
+      emit_arxiv("[FAIL] arXiv verification requires 'pdftotext' to compare PDF text.", color: :red, bright: true, io: $stderr)
       return false
     end
 
     unless reference_pdf && File.file?(reference_pdf) && File.size(reference_pdf).positive?
-      warn Rainbow('[FAIL] arXiv verification could not find the fresh original PDF.').red.bright
+      emit_arxiv('[FAIL] arXiv verification could not find the fresh original PDF.', color: :red, bright: true, io: $stderr)
       return false
     end
     unless File.file?(rebuilt_pdf) && File.size(rebuilt_pdf).positive?
-      warn Rainbow('[FAIL] arXiv verification could not find the rebuilt PDF.').red.bright
+      emit_arxiv('[FAIL] arXiv verification could not find the rebuilt PDF.', color: :red, bright: true, io: $stderr)
       return false
     end
 
     original_text, original_err, original_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(reference_pdf), '-')
     rebuilt_text, rebuilt_err, rebuilt_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(rebuilt_pdf), '-')
     unless original_status.success? && rebuilt_status.success?
-      warn Rainbow('[FAIL] arXiv verification could not extract PDF text with pdftotext.').red.bright
+      emit_arxiv('[FAIL] arXiv verification could not extract PDF text with pdftotext.', color: :red, bright: true, io: $stderr)
       warn original_err unless original_status.success? || original_err.empty?
       warn rebuilt_err unless rebuilt_status.success? || rebuilt_err.empty?
       return false
     end
 
     if original_text == rebuilt_text
-      puts Rainbow(' -- Original and rebuilt PDF text layout exactly matches.').green
+      emit_arxiv(' -- Original and rebuilt PDF text layout exactly matches.', color: :green)
       return true
     end
 
-    warn Rainbow(' -- Original and rebuilt PDF text layout differs.').red.bright
+    emit_arxiv(' -- Original and rebuilt PDF text layout differs.', color: :red, bright: true, io: $stderr)
     false
   end
 
@@ -405,7 +412,7 @@ class LatexArxivPackager
     if authors.empty?
       message = '[FAIL] arXiv verification could not extract any authors from the original source. ' \
                 'Add a non-empty \\author declaration.'
-      warn Rainbow(message).red.bright
+      emit_arxiv(message, color: :red, bright: true, io: $stderr)
       return false
     end
 
@@ -413,7 +420,7 @@ class LatexArxivPackager
     unless placeholders.empty?
       message = "[FAIL] arXiv verification found placeholder author name(s): #{placeholders.join(', ')}. " \
                 'Replace Unknown/Anonymous with real names.'
-      warn Rainbow(message).red.bright
+      emit_arxiv(message, color: :red, bright: true, io: $stderr)
       return false
     end
 
@@ -423,17 +430,19 @@ class LatexArxivPackager
     unresolved = authors.select { |name| name.include?('\\') }
     unless unresolved.empty?
       macros = unresolved.flat_map { |name| name.scan(/\\[a-zA-Z]+|\\./) }.uniq
-      warn Rainbow("[FAIL] arXiv verification could not resolve author name(s): #{unresolved.join(', ')}.").red.bright
+      emit_arxiv("[FAIL] arXiv verification could not resolve author name(s): #{unresolved.join(', ')}.",
+                 color: :red, bright: true, io: $stderr)
       message = "        Unrecognised macro(s): #{macros.join(' ')}. " \
                 'Add them to LaTeXMetaExtractor::SYMBOL_ACCENTS, LETTER_ACCENTS or LIGATURE_MACROS.'
-      warn Rainbow(message).red
+      emit_arxiv(message, color: :red, io: $stderr, indent: '        ')
       return false
     end
 
     first_page, error, status = Open3.capture3('pdftotext', '-f', '1', '-l', '1', '-layout',
                                                LeeniPlatform.safe_arg_path(rebuilt_pdf), '-')
     unless status.success?
-      warn Rainbow('[FAIL] arXiv verification could not extract the rebuilt PDF first page for author verification.').red.bright
+      emit_arxiv('[FAIL] arXiv verification could not extract the rebuilt PDF first page for author verification.',
+                 color: :red, bright: true, io: $stderr)
       warn error unless error.to_s.empty?
       return false
     end
@@ -444,10 +453,11 @@ class LatexArxivPackager
       return false
     end
 
-    puts Rainbow(' -- All extracted author names appear on the rebuilt PDF first page.').green
+    emit_arxiv(' -- All extracted author names appear on the rebuilt PDF first page.', color: :green)
     true
   rescue StandardError => e
-    warn Rainbow("[FAIL] arXiv author verification failed while reading the original source: #{e.message}").red.bright
+    emit_arxiv("[FAIL] arXiv author verification failed while reading the original source: #{e.message}",
+               color: :red, bright: true, io: $stderr)
     false
   end
 
@@ -456,7 +466,8 @@ class LatexArxivPackager
       suggestion = arxiv_author_suggestion(name, first_page)
       suggestion ? "#{name} (near match: #{suggestion})" : name
     end
-    warn Rainbow("[FAIL] arXiv verification could not find author name(s) on the PDF first page: #{details.join(', ')}.").red.bright
+    emit_arxiv("[FAIL] arXiv verification could not find author name(s) on the PDF first page: #{details.join(', ')}.",
+               color: :red, bright: true, io: $stderr)
   end
 
   def arxiv_placeholder_author?(name)
@@ -502,13 +513,13 @@ class LatexArxivPackager
 
   def verify_arxiv_pdf_visual_match(reference_pdf, rebuilt_pdf)
     unless LaTeXUtils.command_available?('pdftoppm')
-      warn Rainbow("[FAIL] arXiv visual verification requires 'pdftoppm'.").red.bright
+      emit_arxiv("[FAIL] arXiv visual verification requires 'pdftoppm'.", color: :red, bright: true, io: $stderr)
       return false
     end
 
     paths = [reference_pdf, rebuilt_pdf]
     unless paths.all? { |path| path && File.file?(path) && File.size(path).positive? }
-      warn Rainbow('[FAIL] arXiv visual verification could not find both PDFs.').red.bright
+      emit_arxiv('[FAIL] arXiv visual verification could not find both PDFs.', color: :red, bright: true, io: $stderr)
       return false
     end
     paths.map! { |path| File.expand_path(path) }
@@ -523,7 +534,8 @@ class LatexArxivPackager
 
   def compare_rendered_pages(original_pages, rebuilt_pages)
     unless original_pages.size == rebuilt_pages.size
-      warn Rainbow("[FAIL] arXiv visual verification page count differs (#{original_pages.size} vs #{rebuilt_pages.size}).").red.bright
+      emit_arxiv("[FAIL] arXiv visual verification page count differs (#{original_pages.size} vs #{rebuilt_pages.size}).",
+                 color: :red, bright: true, io: $stderr)
       return false
     end
     return false if original_pages.empty?
@@ -532,7 +544,7 @@ class LatexArxivPackager
       rebuilt = rebuilt_pages[index]
       next if FileUtils.compare_file(original, rebuilt)
 
-      warn Rainbow("[FAIL] arXiv visual verification differs on page #{index + 1}.").red.bright
+      emit_arxiv("[FAIL] arXiv visual verification differs on page #{index + 1}.", color: :red, bright: true, io: $stderr)
       return false
     end
     true
@@ -545,7 +557,8 @@ class LatexArxivPackager
     unless status.success?
       detail = output.to_s.strip
       detail = ": #{detail}" unless detail.empty?
-      warn Rainbow("[FAIL] arXiv visual verification could not render #{File.basename(pdf)} with pdftoppm#{detail}.").red.bright
+      emit_arxiv("[FAIL] arXiv visual verification could not render #{File.basename(pdf)} with pdftoppm#{detail}.",
+                 color: :red, bright: true, io: $stderr)
       return nil
     end
 
@@ -554,12 +567,14 @@ class LatexArxivPackager
                .select { |path| File.file?(path) }
     pages.sort_by! { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
     if pages.empty? || pages.any? { |path| File.empty?(path) }
-      warn Rainbow("[FAIL] arXiv visual verification rendered no pages for #{File.basename(pdf)}.").red.bright
+      emit_arxiv("[FAIL] arXiv visual verification rendered no pages for #{File.basename(pdf)}.",
+                 color: :red, bright: true, io: $stderr)
       return nil
     end
     pages
   rescue SystemCallError => e
-    warn Rainbow("[FAIL] arXiv visual verification could not run pdftoppm: #{e.message}").red.bright
+    emit_arxiv("[FAIL] arXiv visual verification could not run pdftoppm: #{e.message}",
+               color: :red, bright: true, io: $stderr)
     nil
   end
 
@@ -579,16 +594,45 @@ class LatexArxivPackager
     LaTeXPackagingShared.sandbox_environment(tmpdir)
   end
 
-  def announce_arxiv_completion(zip_filename, meta_filename, file_count)
-    size_str = if File.file?(zip_filename)
-                 sz = File.size(zip_filename)
-                 sz > 1024 * 1024 ? "#{(sz / (1024.0 * 1024.0)).round(1)} MB" : "#{(sz / 1024.0).round(1)} KB"
-               else
-                 'unknown size'
-               end
+  def arxiv_terminal_width
+    LaTeXUtils.terminal_width(default: 80)
+  end
 
-    puts Rainbow("\n==> arXiv Preparation Complete!").green.bright
-    puts "  [1] Submission Archive : #{Rainbow(zip_filename).bold} (#{size_str}, #{file_count} files)"
-    puts "  [2] Paper Metadata     : #{Rainbow(meta_filename).bold} (ready to copy-paste into arXiv form)\n\n"
+  def wrap_arxiv_message(text, indent: nil)
+    width = arxiv_terminal_width
+    prefix = text[ARXIV_LINE_PREFIX, 1]
+    cont = indent || (prefix && prefix.length <= width - 20 ? ' ' * prefix.length : '    ')
+    LaTeXUtils.wrap_text(text, width: width, prefix: prefix, indent: cont)
+  end
+
+  def emit_arxiv(text, color: nil, bright: false, io: $stdout, indent: nil)
+    wrapped = wrap_arxiv_message(text, indent: indent)
+    styled = color ? Rainbow(wrapped).public_send(color) : wrapped
+    styled = styled.bright if color && bright
+    io.puts styled
+  end
+
+  def announce_arxiv_completion(zip_filename, meta_filename, file_count)
+    size_str = format_archive_size(zip_filename)
+    puts
+    emit_arxiv('==> arXiv Preparation Complete!', color: :green, bright: true)
+    emit_completion_item(1, 'Submission Archive', zip_filename, "(#{size_str}, #{file_count} files)")
+    emit_completion_item(2, 'Paper Metadata    ', meta_filename, '(arXiv form ready)')
+    puts
+  end
+
+  def emit_completion_item(index, label, path, detail)
+    width = arxiv_terminal_width
+    prefix = "  [#{index}] #{label} : "
+    cont = prefix.length <= width - 20 ? ' ' * prefix.length : '      '
+    wrapped = LaTeXUtils.wrap_text("#{prefix}#{path} #{detail}", width: width, prefix: prefix, indent: cont)
+    puts wrapped.sub(path) { Rainbow(path).bold.to_s }
+  end
+
+  def format_archive_size(zip_filename)
+    return 'unknown size' unless File.file?(zip_filename)
+
+    sz = File.size(zip_filename)
+    sz > 1024 * 1024 ? "#{(sz / (1024.0 * 1024.0)).round(1)} MB" : "#{(sz / 1024.0).round(1)} KB"
   end
 end

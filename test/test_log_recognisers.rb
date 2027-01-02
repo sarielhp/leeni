@@ -582,6 +582,44 @@ class TestLogRecognisers < Minitest::Test
     # Same warning body on different lines stays separate
     dup_w = builder.send(:extract_warnings, "Package foo Warning: note on input line 5.\nPackage foo Warning: note on input line 20.\n")
     assert_equal([5, 20], dup_w.map { |w| w[:line] })
+  end
+
+  def test_source_location_fuzz_regressions
+    Dir.mktmpdir('leeni_srcloc_reg') do |dir|
+      main = File.join(dir, 'main.tex')
+      File.write(main, <<~'TEX')
+        \documentclass{article}
+        \usepackage{minted}
+        \begin{document}
+        \includegraphics{prefixfig}
+        \includegraphics*{fig}
+        \input{a}
+        \end{document}
+      TEX
+      e = LeeniDiagnosticEngine.new(main, junk_dir: File.join(dir, 'junk'), options: { color: false })
+
+      # Clamped backward frame search (no 1e8 loop)
+      assert_nil e.locate_frame_parameter('Single ampersand used with wrong catcode', File.join(dir, 'missing.tex'), 100_000_000)
+
+      # Repeated lines in frame_offset must not blow up
+      repeated = Array.new(6000) { |i| i.even? ? 'duplicate' : 'line' }
+      assert_nil e.frame_offset(repeated, repeated)
+
+      # Escaped regex char in page, anchored stem, figure extensions, star form
+      assert_equal [main, 5], e.locate_image_request('fig.pdf', '(')
+      assert_equal [main, 6], e.locate_missing_resource_request('a.tex')
+      assert_equal [main, 5], e.locate_missing_resource_request('fig.png')
+      assert_equal [main, 5], e.locate_driver_file_request('Could not find file: fig.pdf')
+
+      # newminted default <lang>code and optional [envname]
+      declared = e.declared_verbatim_environments("\\newminted{python}{}\n\\newminted[myenv]{ruby}{}\n")
+      assert declared.key?('pythoncode')
+      assert declared.key?('myenv')
+
+      # Empty tokens return nil instead of matching every line
+      assert_nil e.locate_key_source({ id: :keyval_unknown_key, token: '' }, main, 3)
+      assert_nil e.locate_dropped_text('')
+    end
 
     # 5. Wrapped 79-char Overfull/Underfull header recovers line span
     wrapped = "Overfull \\vbox (12.34567pt too high) has occurred while \\output is active at li\nnes 12345--123456\n"

@@ -42,8 +42,10 @@ module LaTeXDiagnostics
 
       body = LaTeXUtils.source_lines(file).map { |text| text.gsub('^^I', "\t").strip } # TeX writes a tab as ^^I
       collect_source_candidates.each do |source|
-        offset = frame_offset(body, LaTeXUtils.source_lines(source).map(&:strip))
-        return [source, line.to_i + offset] if offset
+        src_lines = LaTeXUtils.source_lines(source)
+        offset = frame_offset(body, src_lines.map(&:strip))
+        target = offset && (line.to_i + offset)
+        return [source, target] if target&.between?(1, src_lines.size)
       end
       nil
     end
@@ -51,7 +53,7 @@ module LaTeXDiagnostics
     def frame_offset(body, source)
       where = Hash.new { |h, k| h[k] = [] }
       source.each_with_index { |text, idx| where[text] << idx }
-      distinctive = body.each_with_index.select { |text, _| text.length > 3 && where.key?(text) }
+      distinctive = body.each_with_index.select { |text, _| text.length > 3 && where.key?(text) && where[text].size <= 8 }
       votes = distinctive.flat_map { |text, idx| where[text].map { |at| at - idx } }.tally
       best, count = votes.max_by { |_, n| n }
       best if count && count >= 3 && count * 2 >= distinctive.size
@@ -105,7 +107,8 @@ module LaTeXDiagnostics
     end
 
     COMMENT_DECLARATION = /\\(?:excludecomment|specialcomment|processcomment)\s*\{([^}]+)\}/
-    VERBATIM_DECLARATION = /\\(?:DefineVerbatimEnvironment|newtcblisting|newminted)\s*\{([^}]+)\}/
+    VERBATIM_DECLARATION = /\\(?:DefineVerbatimEnvironment|newtcblisting)\s*\{([^}]+)\}/
+    MINTED_DECLARATION = /\\newminted(?:\s*\[([^\]]+)\])?\s*\{([^}]+)\}/
     LISTING_DECLARATION = /\\lstnewenvironment\s*\{([^}]+)\}\s*(?:\[[^\]]*\]\s*)*\{([^\n]*)/
     # An environment whose begin code opens a fancyvrb one (minted, Verbatim)
     # without \VerbatimEnvironment: fancyvrb then looks for \end{minted},
@@ -121,6 +124,10 @@ module LaTeXDiagnostics
       declared = {}
       text.scan(COMMENT_DECLARATION) { |(name)| declared[name] = { end: name, line_start: true } }
       text.scan(VERBATIM_DECLARATION) { |(name)| declared[name] = { end: name, line_start: false } }
+      text.scan(MINTED_DECLARATION) do |opt, lang|
+        env_name = opt&.strip.to_s.empty? ? "#{lang}code" : opt.strip
+        declared[env_name] = { end: env_name, line_start: false }
+      end
       text.scan(WRAPPED_VERBATIM) do |name, between, inner|
         declared[name] = { end: inner, line_start: false } unless between.include?('\VerbatimEnvironment')
       end
@@ -157,13 +164,15 @@ module LaTeXDiagnostics
     # A Lua error names its chunk ("[\directlua]:1:"), not a file: the TeX
     # line that ran the code is the l.N context, in the file TeX is reading.
     def locate_lua_chunk(file, err_text, file_stack)
-      return nil unless file.to_s.match?(/\A\[.*\]\z/)
+      file_str = LeeniTexLex.scrub_utf8(file)
+      return nil unless file_str.match?(/\A\[.*\]\z/)
 
-      tex_line = err_text[/^l\.(\d+)/, 1]
+      err_str = LeeniTexLex.scrub_utf8(err_text)
+      tex_line = err_str[/^l\.(\d+)/, 1]
       return nil unless tex_line
 
       source = current_log_file(file_stack)
-      chunk_line = file.to_s[/\]:(\d+)/, 1] || err_text[/\[\\directlua\]:(\d+):/, 1]
+      chunk_line = file_str[/\]:(\d+)/, 1] || err_str[/\[\\directlua\]:(\d+):/, 1]
       [source, lua_source_line(source, tex_line.to_i, chunk_line.to_i) || tex_line.to_i]
     end
 
@@ -204,6 +213,7 @@ module LaTeXDiagnostics
     # Remembered while one log is read (extract_errors starts afresh): the
     # errors of a broken preamble ask for the same few packages every time.
     def locate_load_of(path)
+      path = LeeniTexLex.scrub_utf8(path)
       return nil unless path.match?(DISTRIBUTION_STYLE)
 
       @load_locations ||= {}
@@ -229,11 +239,15 @@ module LaTeXDiagnostics
     # \includegraphics or \special that asked for it. A message naming no file
     # stays without a location: guessing one would mislead.
     def locate_driver_file_request(message)
-      file = message.to_s[DRIVER_MISSING_FILE, 1]
+      file = LeeniTexLex.scrub_utf8(message)[DRIVER_MISSING_FILE, 1]
       stem = File.basename(file.to_s).sub(/\.[A-Za-z0-9]+\z/, '')
       return nil if stem.empty?
 
-      pattern = /\\(?:includegraphics\s*\*?\s*(?:\[[^\]]*\])?\s*\{|special\s*\{)[^}]*#{Regexp.escape(stem)}/
+      escaped = Regexp.escape(stem)
+      pattern = /
+        \\(?:includegraphics\s*\*?\s*(?:\[[^\]]*\])?\s*\{|special\s*\{)
+        [^}]*(?<![A-Za-z0-9_.-])#{escaped}(?:\.[A-Za-z0-9]+)?(?=[},"\s]|\z)
+      /x
       collect_source_candidates.each do |src_file|
         LaTeXUtils.source_lines(src_file).each.with_index(1) do |line, line_no|
           return [src_file, line_no] if LaTeXUtils.strip_latex_comments(line).match?(pattern)
@@ -245,17 +259,19 @@ module LaTeXDiagnostics
     # The \includegraphics of the image, preferring the one that asks for the
     # failing page; the driver names the file as found, extension and all.
     def locate_image_request(path, page)
-      stem = File.basename(path.to_s).sub(/\.[A-Za-z0-9]+\z/, '')
+      stem = File.basename(LeeniTexLex.scrub_utf8(path)).sub(/\.[A-Za-z0-9]+\z/, '')
       return nil if stem.empty?
 
-      pattern = /\\includegraphics\s*\*?\s*(?:\[(?<opts>[^\]]*)\])?\s*\{[^}]*#{Regexp.escape(stem)}(?:\.[A-Za-z0-9]+)?\s*\}/
+      escaped = Regexp.escape(stem)
+      pattern = /\\includegraphics\s*\*?\s*(?:\[(?<opts>[^\]]*)\])?\s*\{[^}]*(?<![A-Za-z0-9_.-])#{escaped}(?:\.[A-Za-z0-9]+)?\s*\}/
       hits = collect_source_candidates.flat_map do |file|
         LaTeXUtils.source_lines(file).each.with_index(1).filter_map do |line, line_no|
           m = LaTeXUtils.strip_latex_comments(line).match(pattern)
           [file, line_no, m[:opts].to_s] if m
         end
       end
-      best = hits.find { |_f, _l, opts| page && opts.match?(/\bpage\s*=\s*\{?#{page}\b/) } || hits.first
+      page_re = page && /\bpage\s*=\s*\{?#{Regexp.escape(LeeniTexLex.scrub_utf8(page))}\b/
+      best = hits.find { |_f, _l, opts| page_re && opts.match?(page_re) } || hits.first
       best&.first(2)
     end
 
@@ -287,8 +303,11 @@ module LaTeXDiagnostics
     # The index of the nearest line at or above FROM matching PATTERN, when
     # the search meets the frame's \begin{frame}; nil outside a frame.
     def nearest_in_frame(lines, from, pattern)
+      start = [from, lines.size - 1].min
+      return nil if start.negative?
+
       found = nil
-      from.downto(0) do |idx|
+      start.downto(0) do |idx|
         text = LaTeXUtils.strip_latex_comments(lines[idx].to_s)
         found ||= idx if text.match?(pattern)
         return found if text.match?(/\\begin\{frame\}/)
@@ -358,7 +377,10 @@ module LaTeXDiagnostics
     def locate_key_source(classification, file, line)
       return nil unless classification&.[](:id) == :keyval_unknown_key && line.to_i.positive?
 
-      key = /(?<![\w@])#{Regexp.escape(classification[:token].to_s)}(?![\w@])/
+      token = LeeniTexLex.scrub_utf8(classification[:token])
+      return nil if token.empty?
+
+      key = /(?<![\w@])#{Regexp.escape(token)}(?![\w@])/
       lines = LaTeXUtils.source_lines(file)
       (line.to_i - 1).downto([line.to_i - 50, 0].max) do |idx|
         text = lines[idx] && LaTeXUtils.strip_latex_comments(lines[idx])
@@ -384,6 +406,8 @@ module LaTeXDiagnostics
     # up in the source with whitespace removed; a run of one or two characters
     # (a stray ';' or two) falls back to its first character.
     def locate_dropped_text(text)
+      text = LeeniTexLex.scrub_utf8(text)
+      return nil if text.empty?
       return locate_short_dropped_text(text) if text.size <= 2
 
       probes = [text, text[0, 8]]
@@ -437,7 +461,8 @@ module LaTeXDiagnostics
     end
 
     def locate_missing_character(glyph)
-      return nil if glyph.to_s.empty? || glyph.to_s.start_with?('^^')
+      glyph = LeeniTexLex.scrub_utf8(glyph)
+      return nil if glyph.empty? || glyph.start_with?('^^')
 
       # An invisible glyph is named by code point in the message; search for the character itself.
       glyph = [Regexp.last_match(1).hex].pack('U') if glyph =~ /\AU\+([0-9A-Fa-f]{4,6})\z/
@@ -452,13 +477,17 @@ module LaTeXDiagnostics
     def locate_missing_resource_request(resource)
       # epstopdf asks for x-eps-converted-to.pdf where the source names x.eps;
       # listings names a missing file name(.ext).
-      stem = resource.to_s.sub(/\(\.\w+\)\z/, '').sub(/-eps-converted-to\.pdf\z/i, '').sub(/\.(?:tex|sty|cls|bib)\z/i, '')
+      stem = LeeniTexLex.scrub_utf8(resource)
+                        .sub(/\(\.\w+\)\z/, '')
+                        .sub(/-eps-converted-to\.pdf\z/i, '')
+                        .sub(/\.(?:tex|sty|cls|bib|pdf|png|jpg|jpeg|eps|mps)\z/i, '')
       return nil if stem.empty?
 
+      escaped = Regexp.escape(stem)
       pattern = /
-        \\(?:input|include|documentclass|LoadClass|usepackage|RequirePackage|includegraphics|bibliography|addbibresource|
-          lstinputlisting|inputminted|verbatiminput)\s*
-        (?:\[[^\]]*\])?\s*\{[^}]*#{Regexp.escape(stem)}[^}]*\}
+        \\(?:input|include|documentclass|LoadClass|usepackage|RequirePackage|includegraphics\s*\*?|bibliography|
+          addbibresource|lstinputlisting|inputminted|verbatiminput)\s*
+        (?:\[[^\]]*\])?\s*\{[^}]*(?<![A-Za-z0-9_.-])#{escaped}(?:\.[A-Za-z0-9]+)?(?=[},\s])
       /x
       collect_source_candidates.each do |file|
         LaTeXUtils.source_lines(file).each.with_index(1) do |line, line_no|

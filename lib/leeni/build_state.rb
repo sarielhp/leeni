@@ -45,7 +45,8 @@ module LeeniBuildState
     saved_ctime_ns = meta['ctime_ns']
     saved_ino = meta['ino']
     return false unless [saved_size, saved_mtime_ns, saved_ctime_ns, saved_ino, saved_at_ns].all?(Integer)
-    return false unless now_ns >= saved_at_ns && (saved_at_ns - saved_mtime_ns) >= RACY_STAT_WINDOW_NS
+    return false unless now_ns >= saved_at_ns && (saved_at_ns - saved_mtime_ns) >= RACY_STAT_WINDOW_NS &&
+                        (saved_at_ns - saved_ctime_ns) >= RACY_STAT_WINDOW_NS
 
     stat_identity(stat) == [saved_size, saved_mtime_ns, saved_ctime_ns, saved_ino]
   end
@@ -54,7 +55,8 @@ module LeeniBuildState
     return false if sources[path]
 
     stat = File.stat(path)
-    saved_at_ns.is_a?(Integer) ? stat_mtime_ns(stat) > saved_at_ns : stat.mtime.to_i > build_time
+    cutoff_ns = saved_at_ns.is_a?(Integer) ? saved_at_ns : build_time * 1_000_000_000
+    stat_mtime_ns(stat) > cutoff_ns
   rescue SystemCallError
     true
   end

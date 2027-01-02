@@ -240,4 +240,30 @@ class TestErrorLimit < Minitest::Test
     w2 = watch(0)
     assert w2.feed("./a.tex:1: Real error\n./a.tex:2: Package pgf Error: No shape named `x' is known.\nl.1 x\n")
   end
+
+  def test_warning_heads_and_mismatched_line_context_do_not_stop_pass
+    refute watch(0).feed("./main.tex:5: LaTeX Warning: Reference x undefined.\nl.5 \\ref{x}\n")
+    refute watch(0).feed("See chap.tex:12: details\nl.99 text\n")
+    refute watch(0).feed("./main.tex:5: Package foo Warning: Something.\nl.5 bar\n")
+  end
+
+  def test_missing_snapshot_preserves_pre_pass_output_and_marker
+    Dir.mktmpdir('leeni_limit_missing_snap') do |dir|
+      b = builder(dir)
+      junk = File.join(dir, 'junk')
+      FileUtils.mkdir_p(junk)
+      aux = File.join(junk, 'paper.aux')
+      File.write(aux, 'OLD')
+      stopped = watch(0)
+      stopped.feed("./a.tex:1: Boom\nl.1 x\n")
+
+      before = b.send(:pass_outputs_before, stopped)
+      FileUtils.rm_rf(before[:dir])
+      File.write(aux, 'NEW')
+      b.send(:settle_pass_outputs, stopped, before, Time.now + 10)
+
+      assert_path_exists aux, 'must not delete pre-pass output when snapshot is missing'
+      refute_path_exists File.join(junk, LeeniErrorLimit::RESTORED_MARK)
+    end
+  end
 end

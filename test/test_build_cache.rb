@@ -364,32 +364,36 @@ class TestBuildCache < Minitest::Test
 
   def test_stat_cache_fast_path_skips_sha256_for_settled_unchanged_sources
     in_cached_project('refs') do |builder, bib_path|
-      # Backdate source files >2s before saving state so they are outside the 1s racy window.
+      # Backdate mtime and effective ctime >2.1s before saving state so both are outside the racy window.
       older = Time.now - 5
       File.utime(older, older, 'paper.tex', bib_path)
-      write_pdf_and_state(builder, bib_path)
+      orig_ctime = builder.method(:stat_ctime_ns)
+      settled_ctime = ->(stat) { orig_ctime.call(stat) - 5_000_000_000 }
+      builder.stub(:stat_ctime_ns, settled_ctime) do
+        write_pdf_and_state(builder, bib_path)
 
-      hashed = []
-      orig_sha = Digest::SHA256.method(:file)
-      sha_spy = lambda do |path|
-        hashed << path
-        orig_sha.call(path)
+        hashed = []
+        orig_sha = Digest::SHA256.method(:file)
+        sha_spy = lambda do |path|
+          hashed << path
+          orig_sha.call(path)
+        end
+        Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
+        assert_empty hashed, "Expected stat cache to skip SHA256, but hashed: #{hashed.inspect}"
+
+        # Touching a file without editing content falls back to SHA256 and stays up to date.
+        later = Time.now + 10
+        File.utime(later, later, 'paper.tex')
+        hashed.clear
+        Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
+        assert_includes hashed, 'paper.tex'
+
+        # Changing file size invalidates immediately without hashing.
+        File.write('paper.tex', "#{File.read('paper.tex')}extra\n")
+        hashed.clear
+        Digest::SHA256.stub(:file, sha_spy) { refute builder.send(:targets_up_to_date?) }
+        assert_empty hashed
       end
-      Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
-      assert_empty hashed, "Expected stat cache to skip SHA256, but hashed: #{hashed.inspect}"
-
-      # Touching a file without editing content falls back to SHA256 and stays up to date.
-      later = Time.now + 10
-      File.utime(later, later, 'paper.tex')
-      hashed.clear
-      Digest::SHA256.stub(:file, sha_spy) { assert builder.send(:targets_up_to_date?) }
-      assert_includes hashed, 'paper.tex'
-
-      # Changing file size invalidates immediately without hashing.
-      File.write('paper.tex', "#{File.read('paper.tex')}extra\n")
-      hashed.clear
-      Digest::SHA256.stub(:file, sha_spy) { refute builder.send(:targets_up_to_date?) }
-      assert_empty hashed
     end
   end
 
@@ -477,6 +481,29 @@ class TestBuildCache < Minitest::Test
       assert_includes File.read('junk/paper.bbl'), 'Built'
       assert builder.send(:targets_up_to_date?),
              '--no-export must not invalidate cache or overwrite junk .bbl from a newer root .bbl'
+    end
+  end
+
+  def test_build_state_legacy_subsecond_and_ctime_racy_window
+    in_cached_project('refs') do |builder, _bib_path|
+      File.write('new.tex', "x\n")
+      File.utime(Time.at(1_700_000_000.9), Time.at(1_700_000_000.9), 'new.tex')
+      assert builder.send(:untracked_root_file_newer?, 'new.tex', {}, 1_700_000_000, nil),
+             'legacy integer-second comparison must notice subsecond newer file'
+
+      stat = File.stat('paper.tex')
+      mtime_ns = builder.send(:stat_mtime_ns, stat)
+      ctime_ns = builder.send(:stat_ctime_ns, stat)
+      meta = { 'size' => stat.size, 'mtime_ns' => mtime_ns, 'ctime_ns' => ctime_ns,
+               'ino' => stat.ino, 'sha' => Digest::SHA256.file('paper.tex').hexdigest }
+      # Force saved_at_ns well after mtime_ns but within RACY_STAT_WINDOW_NS of ctime_ns
+      saved_at_ns = ctime_ns + 1_000_000_000
+      meta['mtime_ns'] = saved_at_ns - 10_000_000_000
+      stat_stub = Struct.new(:bytes, :mtime_ns, :ctime_ns, :ino)
+                        .new(stat.size, meta['mtime_ns'], ctime_ns, stat.ino)
+      builder.define_singleton_method(:stat_identity) { |s| [s.bytes, s.mtime_ns, s.ctime_ns, s.ino] }
+      refute builder.send(:stat_cache_hit?, stat_stub, meta, saved_at_ns, saved_at_ns + 5_000_000_000),
+             'stat_cache_hit? must reject entries whose ctime is inside RACY_STAT_WINDOW_NS'
     end
   end
 end

@@ -20,6 +20,7 @@
 
 require 'digest'
 require 'fileutils'
+require 'set'
 require_relative 'tmp_space'
 
 module LeeniErrorLimit
@@ -55,8 +56,9 @@ module LeeniErrorLimit
     # Two things make an error: its first line, and the "l.<line>" context TeX
     # prints below it. A document can typeset or \typeout text like the first
     # line; without the second it never counts or stops a pass.
-    ERROR_HEAD = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: (?!warnings?\b|\(see\b))/in
-    ERROR_CONTEXT = /\Al\.\d+ /n
+    ERROR_HEAD = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: (?!warnings?\b|\(see\b|(?:LaTeX|(?:Package|Class)\s+\S+)\s+Warning:))/in
+    FILE_LINE_HEAD = /\A(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:(\d+): /n
+    ERROR_CONTEXT = /\Al\.(\d+) /n
     LEAD_IN = /\ARunaway argument\?/n
     EXCLUDED_HEAD = /\A(?:! Emergency stop\.|==> Fatal error occurred|!  ==> Fatal error)/n
     MISSING_CHAR = /\A(?:! |(?:[A-Za-z]:)?[^\s:][^:]*\.\w+:\d+: )Missing character:/n
@@ -72,7 +74,7 @@ module LeeniErrorLimit
       @ignore = ignore
       @count = @offset = 0
       @partial = ''.b
-      @head_offset = @lead_in = @cut = nil
+      @head_offset = @head_line = @lead_in = @cut = nil
       @head_lines = @lead_in_lines = 0
     end
 
@@ -143,8 +145,8 @@ module LeeniErrorLimit
         @lead_in_lines = 0
       elsif line.match?(ERROR_HEAD) && !excluded_head?(line)
         handle_error_head(line)
-      elsif @head_offset && line.match?(ERROR_CONTEXT)
-        confirm_error
+      elsif @head_offset && (ctx = line.match(ERROR_CONTEXT))
+        confirm_error if @head_line.nil? || ctx[1].to_i == @head_line
       end
     end
 
@@ -157,13 +159,16 @@ module LeeniErrorLimit
       return unless @head_offset
 
       @head_lines += 1
-      @head_offset = nil if blank || @head_lines > MAX_HEAD_LINES
+      return unless blank || @head_lines > MAX_HEAD_LINES
+
+      @head_offset = @head_line = nil
     end
 
     def handle_error_head(line)
       return if @ignore && line.match?(@ignore)
 
       @head_offset = @lead_in || @offset
+      @head_line = line.match(FILE_LINE_HEAD)&.[](1)&.to_i
       @head_lines = 0
       @lead_in = nil
     end
@@ -171,7 +176,7 @@ module LeeniErrorLimit
     def confirm_error
       return @cut = @head_offset if @count >= @limit
 
-      @head_offset = nil
+      @head_offset = @head_line = nil
       @count += 1
     end
 
@@ -206,16 +211,17 @@ module LeeniErrorLimit
 
       dir = LeeniTmp.mktmpdir('error-limit')
       files = {}
-      pass_outputs.each_with_index { |path, idx| snapshot_output(path, File.join(dir, idx.to_s), files) }
-      { dir: dir, files: files }
+      failed = Set.new
+      pass_outputs.each_with_index { |path, idx| snapshot_output(path, File.join(dir, idx.to_s), files, failed) }
+      { dir: dir, files: files, failed: failed }
     end
 
-    def snapshot_output(path, dest, files)
+    def snapshot_output(path, dest, files, failed)
       stat = File.stat(path)
       FileUtils.cp(path, dest, preserve: true)
       files[path] = { snap: dest, mtime: stat.mtime, size: stat.size, sha: Digest::SHA256.file(path).hexdigest }
     rescue SystemCallError
-      nil
+      failed << path
     end
 
     def discard_pass_snapshot(snapshot)
@@ -238,8 +244,10 @@ module LeeniErrorLimit
 
     def restore_pass_outputs(before, since)
       files = before ? before[:files] : {}
+      failed = before ? Array(before[:failed]).to_set : Set.new
       again = File.exist?(restored_mark)
-      remove_affected_outputs(files, since, drop_all: again)
+      unrestorable = again ? Set.new : unrestorable_paths(files, failed)
+      remove_affected_outputs(files, since, drop_all: again, skip: unrestorable)
       return FileUtils.rm_f(restored_mark) if again
 
       files.each do |path, meta|
@@ -247,15 +255,19 @@ module LeeniErrorLimit
 
         LeeniPlatform.atomic_copy(meta[:snap], path, preserve_mtime: true)
       end
-      FileUtils.touch(restored_mark)
+      FileUtils.touch(restored_mark) if unrestorable.empty?
     rescue SystemCallError
       nil
     end
 
-    def remove_affected_outputs(files, since, drop_all:)
+    def unrestorable_paths(files, failed)
+      failed | files.reject { |_, meta| File.file?(meta[:snap]) }.keys
+    end
+
+    def remove_affected_outputs(files, since, drop_all:, skip: Set.new)
       keep_bbl = drop_all && respond_to?(:regenerable_bibliography?, true) && !regenerable_bibliography?
       pass_outputs.each do |path|
-        next if keep_bbl && path.downcase.end_with?('.bbl')
+        next if skip.include?(path) || (keep_bbl && path.downcase.end_with?('.bbl'))
         next unless drop_all || output_changed?(path, files[path], since)
 
         FileUtils.rm_f(path)

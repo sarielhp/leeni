@@ -115,4 +115,14 @@ class TestConfigSave < Minitest::Test
     assert_includes updated_str, '  "a": 5,'
     refute_includes updated_str, '// "a": 1,'
   end
+
+  def test_jsonc_editor_handles_bom_and_non_object_nested_section
+    bom = "\uFEFF{\n  \"a\": 1\n}"
+    assert_includes LeeniJsoncEditor.update_key(bom, 'a', 2), '"a": 2'
+
+    non_obj = "{\n  \"sec\": null\n}"
+    updated = LeeniJsoncEditor.update_nested_key(non_obj, 'sec', 'k', 2)
+    assert_equal 1, updated.scan('"sec"').size
+    assert_includes updated, '"sec": { "k": 2 }'
+  end
 end

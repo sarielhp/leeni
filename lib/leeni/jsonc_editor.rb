@@ -45,10 +45,10 @@ module LeeniJsoncEditor
     close_idx, entries = scan_object_entries(content, open_idx)
     return content unless close_idx
 
-    sec = entries.reverse_each.find { |e| e[:key] == section && content[e[:value_start]] == '{' }
+    sec = entries.reverse_each.find { |e| e[:key] == section }
     if sec
       inner = content[sec[:value_start]...sec[:value_end]]
-      updated = update_key(inner, key, val)
+      updated = content[sec[:value_start]] == '{' ? update_key(inner, key, val) : "{ #{JSON.generate(key)}: #{json_scalar(val)} }"
       return "#{content[0...sec[:value_start]]}#{updated}#{content[sec[:value_end]..]}"
     end
 
@@ -121,7 +121,8 @@ module LeeniJsoncEditor
 
   def find_root_open_brace(content)
     len = content.length
-    i = skip_ws_and_comments(content, 0, len)
+    start = content.start_with?("\uFEFF") ? 1 : 0
+    i = skip_ws_and_comments(content, start, len)
     i < len && content[i] == '{' ? i : nil
   end
 

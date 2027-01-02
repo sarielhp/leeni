@@ -219,4 +219,28 @@ class TestArxivAbstract < Minitest::Test
     bad = "a\xFFb".dup.force_encoding(Encoding::UTF_8)
     assert_equal 'ab', LaTeXArxivAbstract.format_for_arxiv(bad)
   end
+
+  def test_macro_byte_cap_ensuremath_linear_and_nested_two_arg_macros
+    rep_defs = { 'a' => { argc: 0, body: 'y' * 1000 } }
+    assert_operator LaTeXArxivAbstract.expand_macros('\a' * 100, rep_defs).bytesize, :<=,
+                    LaTeXArxivAbstract::MAX_EXPANDED_BYTES + 2048
+
+    bomb_defs = ('a'..'j').each_with_index.to_h do |name, idx|
+      nxt = idx < 9 ? "\\#{('a'.ord + idx + 1).chr}" : 'x' * 1000
+      [name, { argc: 0, body: "#{nxt}#{nxt}" }]
+    end
+    assert_operator LaTeXArxivAbstract.expand_macros('\a', bomb_defs).bytesize, :<=,
+                    LaTeXArxivAbstract::MAX_EXPANDED_BYTES + 2048
+
+    Timeout.timeout(1) do
+      LaTeXArxivAbstract.format_for_arxiv('\ensuremath{' * 2000)
+    end
+
+    assert_equal 'x', LaTeXArxivAbstract.format_for_arxiv('\href{u}{\href{v}{x}}')
+    assert_equal 'x', LaTeXArxivAbstract.format_for_arxiv('\textcolor{red}{\textcolor{blue}{x}}')
+    assert_equal 'a', LaTeXArxivAbstract.format_for_arxiv('\texorpdfstring{\texorpdfstring{a}{b}}{c}')
+    assert_equal '\\\\href{u}{text}', LaTeXArxivAbstract.unwrap_two_arg_macro('\\\\href{u}{text}'.dup, 'href', keep: :second)
+    assert_equal 'hrefutext', LaTeXArxivAbstract.format_for_arxiv('\\\\href{u}{text}')
+    refute_includes LaTeXArxivAbstract.format_for_arxiv('\\\\ensuremath{x}'), '$'
+  end
 end

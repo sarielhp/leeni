@@ -164,18 +164,35 @@ module LaTeXArxivAbstract
   end
 
   def self.expand_macros_loop(text, defs, expanding, depth, state)
-    return text if depth >= MAX_EXPANSION_DEPTH || state[:bytes] >= MAX_EXPANDED_BYTES
+    if depth >= MAX_EXPANSION_DEPTH || state[:bytes] >= MAX_EXPANDED_BYTES
+      out = +''
+      append_bounded(out, text, state)
+      return out
+    end
 
     out = +''
     pos = 0
     while (match = /\\([A-Za-z@]+)/.match(text, pos))
       start = match.begin(0)
-      out << text[pos...start]
-      state[:bytes] += start - pos
+      append_bounded(out, text[pos...start], state)
+      return out if state[:bytes] >= MAX_EXPANDED_BYTES
+
       pos = expand_macro_match(text, match, defs, expanding, depth, state, out)
-      return out << text[pos..] if state[:bytes] >= MAX_EXPANDED_BYTES
+      return out if state[:bytes] >= MAX_EXPANDED_BYTES
     end
-    out << text[pos..]
+    append_bounded(out, text[pos..], state)
+    out
+  end
+
+  def self.append_bounded(out, chunk, state)
+    return if chunk.nil? || chunk.empty?
+
+    room = MAX_EXPANDED_BYTES - state[:bytes]
+    return if room <= 0
+
+    slice = chunk.bytesize <= room ? chunk : chunk.byteslice(0, room).scrub('')
+    out << slice
+    state[:bytes] += slice.bytesize
   end
 
   def self.expand_macro_match(text, match, defs, expanding, depth, state, out)
@@ -183,22 +200,19 @@ module LaTeXArxivAbstract
     name = match[1]
     spec = defs[name]
     unless spec && !expanding.key?(name) && LeeniTexLex.preceding_backslash_count(text, start).even?
-      out << match[0]
-      state[:bytes] += match[0].length
+      append_bounded(out, match[0], state)
       return match.end(0)
     end
 
     parsed = consume_macro_arguments(text, match.end(0), spec)
     unless parsed
-      out << match[0]
-      state[:bytes] += match[0].length
+      append_bounded(out, match[0], state)
       return match.end(0)
     end
 
     args, finish = parsed
     substituted = substitute_macro_args(spec[:body], args)
-    expanded = expand_macros_loop(substituted, defs, expanding.merge(name => true), depth + 1, state)
-    out << expanded
+    out << expand_macros_loop(substituted, defs, expanding.merge(name => true), depth + 1, state)
     finish
   end
 
@@ -400,12 +414,19 @@ module LaTeXArxivAbstract
   def self.mask_ensuremath(segment, ensure_math)
     return segment unless segment.include?('\\ensuremath')
 
+    brace_matches = build_brace_matches(segment)
     out = +''
     pos = 0
     while (match = /\\ensuremath(?![A-Za-z@])\s*\{/.match(segment, pos))
-      out << segment[pos...match.begin(0)]
+      start = match.begin(0)
+      out << segment[pos...start]
+      if LeeniTexLex.preceding_backslash_count(segment, start).odd?
+        out << match[0]
+        pos = match.end(0)
+        next
+      end
       brace = match.end(0) - 1
-      close = find_matching_brace(segment, brace)
+      close = brace_matches[brace]
       unless close
         out << match[0]
         pos = match.end(0)
@@ -416,6 +437,23 @@ module LaTeXArxivAbstract
       pos = close + 1
     end
     out << segment[pos..]
+  end
+
+  def self.build_brace_matches(text)
+    matches = {}
+    stack = []
+    i = 0
+    while i < text.length
+      ch = text[i]
+      if ch == '\\'
+        i += 2
+        next
+      end
+      stack << i if ch == '{'
+      matches[stack.pop] = i if ch == '}' && stack.any?
+      i += 1
+    end
+    matches
   end
 
   def self.clean_text_macros(str)
@@ -474,6 +512,11 @@ module LaTeXArxivAbstract
     re = /\\#{Regexp.escape(name)}(?![A-Za-z@])\s*\{/
     pos = 0
     while (match = re.match(str, pos))
+      if LeeniTexLex.preceding_backslash_count(str, match.begin(0)).odd?
+        pos = match.end(0)
+        next
+      end
+
       first_start = match.end(0) - 1
       first_close = find_matching_brace(str, first_start)
       break unless first_close
@@ -484,7 +527,7 @@ module LaTeXArxivAbstract
 
       replacement = keep == :first ? str[(first_start + 1)...first_close] : str[(second_start + 1)...second_close]
       str[match.begin(0)..second_close] = replacement
-      pos = match.begin(0) + replacement.length
+      pos = match.begin(0)
     end
     str
   end

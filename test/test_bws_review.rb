@@ -131,7 +131,7 @@ class TestBwsReview < Minitest::Test
       # load. The ignored TERM and the pid both survive the exec.
       code = 'echo $$ > child.pid; trap "" TERM; exec sleep 30'
       text, status = Open3.capture2e('ruby', BIN, source, '--output', output, '--bws', fake_bws(root),
-                                     '--timeout', LeeniTestLoad.scale(0.3, load).to_s, '--', '/bin/sh', '-c', code)
+                                     '--timeout', LeeniTestLoad.scale(1.0, load).to_s, '--', '/bin/sh', '-c', code)
       assert_equal 124, status.exitstatus, text
       assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, :<, LeeniTestLoad.scale(6, load)
       pid = Integer(File.read(File.join(output, 'child.pid')))

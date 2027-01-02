@@ -548,6 +548,40 @@ class TestLogRecognisers < Minitest::Test
     errs_q = builder.send(:parse_errors, log_quoted)
     assert_equal 2, errs_q.size
     assert_equal 'my file.tex', errs_q.last[:file]
+  end
+
+  def test_log_parsing_fuzz3_regressions
+    # Binary ASCII-8BIT string must not raise Encoding::CompatibilityError
+    sanitized = LaTeXUtils.sanitize_terminal_text("Package foo Warning: \xFF\xFE bad\n".b)
+    assert_equal Encoding::UTF_8, sanitized.encoding
+    assert_predicate sanitized, :valid_encoding?
+
+    # 'deadline 42' must not parse as line 42
+    w_dl = builder.send(:extract_warnings, "Package foo Warning: deadline 42 exceeded\n")
+    assert_equal 0, w_dl.first[:line]
+
+    # (pdftex.def) continuation with stray ')' and Error: with ')' must not pop file stack
+    log_dot = "(./chap.tex\nPackage pdftex.def Warning: see\n(pdftex.def) stray ) paren\n! Undefined control sequence.\nl.5 \\foo\n)\n"
+    assert_equal './chap.tex', builder.send(:parse_errors, log_dot).first[:file]
+    log_err = "(./chap.tex\nError: something ) broken\n! Undefined control sequence.\nl.7 \\bar\n)\n"
+    assert_equal './chap.tex', builder.send(:parse_errors, log_err).last[:file]
+
+    # Missing file keeps l.5 after '! Emergency stop.'
+    log_miss = "! LaTeX Error: File `missing.tex' not found.\nType X to quit.\n! Emergency stop.\nl.5 \\input{missing}\n"
+    errs_m = builder.send(:parse_errors, log_miss)
+    assert_equal 5, errs_m.first[:line]
+
+    # Standard help lines do not cut off l.5
+    log_help = "! LaTeX Error: Bad math.\nSee manual.\nLine 1\nLine 2\nLine 3\nLine 4\nLine 5\nl.5 x\n"
+    assert_equal 5, builder.send(:parse_errors, log_help).first[:line]
+
+    # Unwrapped box line 7 followed by '1 extra text' stays line 7
+    box_w = builder.send(:extract_warnings, "Overfull \\hbox (1.0pt too wide) in paragraph at lines 7\n1 extra text\n")
+    assert_equal 7, box_w.first[:line]
+
+    # Same warning body on different lines stays separate
+    dup_w = builder.send(:extract_warnings, "Package foo Warning: note on input line 5.\nPackage foo Warning: note on input line 20.\n")
+    assert_equal([5, 20], dup_w.map { |w| w[:line] })
 
     # 5. Wrapped 79-char Overfull/Underfull header recovers line span
     wrapped = "Overfull \\vbox (12.34567pt too high) has occurred while \\output is active at li\nnes 12345--123456\n"

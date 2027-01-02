@@ -20,6 +20,7 @@ module LaTeXDiagnostics
       /LaTeX Warning: (?:Hyper reference|Reference)\s+[`'"](.+?)[`'"](?:\s+on page (\d+))?\s+undefined(?:\s+on input line \d+)?\.?/i
 
     def clean_box_diagnostic(box_line, prefix_type = :warning)
+      box_line = LeeniTexLex.scrub_utf8(box_line)
       prefix = case prefix_type
                when :alert then 'Alert:'
                when :note then 'Note:'
@@ -47,6 +48,7 @@ module LaTeXDiagnostics
     end
 
     def clean_diagnostic_warning(text)
+      text = LeeniTexLex.scrub_utf8(text)
       return text if @options[:emacs]
 
       str = text.strip
@@ -119,6 +121,8 @@ module LaTeXDiagnostics
       raw = item[:raw_text] || item[:text]
       if raw =~ /(?:Hyper reference|Reference)\s+[`'"](.+?)[`'"](?:\s+on page \d+)?\s+undefined/i
         [:undef_ref, item[:file], item[:line], Regexp.last_match(1)]
+      elsif item[:line].to_i.positive?
+        [item[:file], item[:line], item[:text]]
       else
         item[:text]
       end
@@ -169,7 +173,7 @@ module LaTeXDiagnostics
         file_name = Regexp.last_match(1)
         line_no = Regexp.last_match(2).to_i
         line_str = Regexp.last_match(2)
-      elsif clean =~ /\bon\s+input\s+lines?\s*(\d+)/i || clean =~ /(?:at|on|in)?\s*(?:input\s+)?lines?\s*(\d+)/i
+      elsif clean =~ /\bon\s+input\s+lines?\s*(\d+)/i || clean =~ /(?:at|on|in)?\s*(?:input\s+)?\blines?\s*(\d+)/i
         line_no = Regexp.last_match(1).to_i
         line_str = Regexp.last_match(1)
       end
@@ -201,7 +205,9 @@ module LaTeXDiagnostics
 
     def resolve_box_line_span(box_line, extra_lines)
       line_no, line_str, line_end = parse_box_line_span(box_line)
-      wrapped_cont = line_end.nil? && extra_lines.first&.match?(/\A(?:\d|--|nes?\b|es?\b|s?\b)/i)
+      first = extra_lines.first.to_s
+      wrapped_cont = line_end.nil? &&
+                     (first.start_with?('--') || (box_line.length >= 75 && first.match?(/\A(?:\d|nes?\b|es?\b|s?\b)/i)))
       return [line_no, line_str, line_end] unless line_no.zero? || wrapped_cont
 
       parse_box_line_span("#{box_line}#{extra_lines.join}")
@@ -273,7 +279,7 @@ module LaTeXDiagnostics
     def extract_warnings(content, verbose: false)
       raw_warnings = []
       seen_warnings = {}
-      lines = content.lines
+      lines = LeeniTexLex.scrub_utf8(content).lines
       file_stack = [@filename]
       bib = { key: nil, file: nil }
       i = 0
@@ -326,7 +332,7 @@ module LaTeXDiagnostics
     # the files would be read as its file name.
     LUA_ERROR_AFTER_TEXT = /(?<=\))(?=\[\\directlua\]:\d+: |\[string "[^"\n]*"\]:\d+: )/
     def join_error_continuations(content)
-      content.gsub(ERROR_CONTINUATION) { "#{Regexp.last_match(1)} " }.gsub(LUA_ERROR_AFTER_TEXT, "\n")
+      LeeniTexLex.scrub_utf8(content).gsub(ERROR_CONTINUATION) { "#{Regexp.last_match(1)} " }.gsub(LUA_ERROR_AFTER_TEXT, "\n")
     end
 
     # A frame of a Lua stack traceback ("[\directlua]:7: in main chunk.")
@@ -335,6 +341,7 @@ module LaTeXDiagnostics
     LUA_TRACEBACK_FRAME = /\A\s*(?:\[string "[^"\n]*"\]|\S+):\d+: in (?:main chunk|function|upvalue|local|global|field|method|for iterator|\?)|\A\s*stack traceback:/
 
     def error_line_match(line)
+      line = LeeniTexLex.scrub_utf8(line)
       return [false, nil] if typeset_source_echo?(line) || line.match?(FATAL_ABORT_PATTERN) || line.match?(WARNING_LINE_PATTERN)
       # A frame of a script run by TeX (extractbb, TeX.SE 549254) is not a
       # place in the document; only a frame of TeX's own Lua stands alone.
@@ -353,14 +360,15 @@ module LaTeXDiagnostics
       err_block = [lines[start_idx]]
       missing_file = lines[start_idx].match?(/File `?[^']+'? not found/i)
       # A Lua error's stack traceback comes before the l.N that places it.
-      block_limit = missing_file || lines[start_idx].match?(/\]:\d+: /) ? 14 : 6
+      block_limit = missing_file || lines[start_idx].match?(/\]:\d+: /) ? 14 : 12
       i = start_idx + 1
       while i < lines.size && err_block.size < block_limit
         curr = lines[i]
-        break if curr =~ FATAL_ABORT_PATTERN ||
+        break if (curr =~ FATAL_ABORT_PATTERN && !missing_file_location?(curr, missing_file)) ||
                  (curr =~ /^.+:\d+:\s+(?!warning\b)/i && !missing_file_location?(curr, missing_file) &&
                   !curr.match?(LUA_TRACEBACK_FRAME)) ||
-                 curr =~ /^!\s+\S+/ || curr =~ /^Runaway argument\?/ ||
+                 (curr =~ /^!\s+\S+/ && !missing_file_location?(curr, missing_file)) ||
+                 curr =~ /^(?:Runaway argument\?|LIT_LBL:|BIB_ENTRY:|LEENI_FLOAT_IN_BOX:|\[\d+\])/ ||
                  curr =~ WARNING_LINE_PATTERN ||
                  curr =~ /^(?:Overfull|Underfull) \\(?:hbox|vbox)/ ||
                  curr =~ /^\s*\)/ || file_open_line?(curr)

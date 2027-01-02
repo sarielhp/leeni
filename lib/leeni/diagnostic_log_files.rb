@@ -9,7 +9,7 @@
 
 module LaTeXDiagnostics
   module LogFiles
-    PKG_WARNING_CONT = /\A\([a-zA-Z0-9_-]+\)\s/
+    PKG_WARNING_CONT = /\A\([-\w.@*]+\)\s/
 
     def track_log_file(line, file_stack)
       return if skip_log_file_tracking?(line)
@@ -29,7 +29,7 @@ module LaTeXDiagnostics
 
     def skip_log_file_tracking?(line)
       line =~ WARNING_LINE_PATTERN ||
-        line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ ||
+        line =~ /^(?:Overfull|Underfull)/ || line =~ /^!\s+/ || line =~ /^Error:\s+/i ||
         line =~ /^Missing character:/ || line =~ /^(?:LIT_LBL|BIB_ENTRY|LEENI_FLOAT_IN_BOX):/ ||
         line =~ /^l\.\d+\b/ || line =~ /^<(?:argument|inserted text|to be read again|recently read|read \d+)>/ ||
         line.match?(%r{^\s*(?:\[\])?\\[A-Z][A-Z0-9]*/\S+\s})

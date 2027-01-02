@@ -108,6 +108,35 @@ class TestDiagnosticsSnapshot < LeeniTestBase
     assert_compile_score_and_human_modes
   end
 
+  def test_snapshot_sanitizes_file_and_handles_malformed_record_types
+    rec = LeeniDiagnosticsViewer.symbolize_record(
+      'index' => [], 'tier' => 'errors', 'file' => "\e]52;c;QUJD\abad.tex",
+      'line' => {}, 'col' => [], 'doc_url' => "https://x\e]52;c;A\a", 'message' => 'boom'
+    )
+    assert_equal 0, rec[:index]
+    assert_nil rec[:line]
+    assert_nil rec[:col]
+    refute_includes rec[:file], "\e"
+    refute_includes rec[:doc_url], "\e"
+
+    payload = {
+      'format' => 1, 'project_dir' => @dir, 'main_file' => 'bad.tex', 'build_dir' => @build_dir,
+      'engine' => 'xelatex', 'pdf_path' => 'bad.pdf', 'status' => 'failed', 'success' => false,
+      'exit_code' => 1, 'final_profile' => false, 'sources' => ['bad.tex'],
+      'diagnostics' => [
+        { 'index' => 0, 'tier' => 'errors', 'file' => "\e]52;c;QUJD\abad.tex",
+          'line' => 1, 'message' => 'boom' }
+      ]
+    }
+    File.write(File.join(@dir, 'bad.tex'), "\\documentclass{article}\n")
+    LeeniDiagnosticsSnapshot.write!(build_dir: @build_dir, main_file: 'bad.tex', payload: payload)
+
+    out, err, st = Open3.capture3(BIN, '--diagnostics', '--no-color', '--junk-dir', 'build', 'bad.tex', chdir: @dir)
+    assert_equal 1, st.exitstatus, err
+    refute_includes out, "\e"
+    assert_includes out, 'boom'
+  end
+
   private
 
   def setup_sample_snapshot

@@ -145,8 +145,19 @@ module LeeniDiagnosticsViewer
     %i[message hint token snippet].each do |field|
       rec[field] = LaTeXUtils.sanitize_terminal_text(rec[field]) if rec[field].is_a?(String)
     end
-    rec[:index] = rec[:index].to_i
+    rec[:file] = rec[:file].is_a?(String) ? LaTeXUtils.sanitize_terminal_text(rec[:file], single_line: true) : nil
+    rec[:doc_url] = LaTeXUtils.sanitize_terminal_text(rec[:doc_url], single_line: true) if rec[:doc_url].is_a?(String)
+    rec[:index] = safe_int(rec[:index]) || 0
+    rec[:line] = safe_int(rec[:line]) if rec.key?(:line)
+    rec[:col] = safe_int(rec[:col]) if rec.key?(:col)
     rec
+  end
+
+  def safe_int(val)
+    return val if val.is_a?(Integer)
+    return nil unless val.is_a?(String)
+
+    Integer(val, 10, exception: false)
   end
 
   def normalize_tier_key(tier)

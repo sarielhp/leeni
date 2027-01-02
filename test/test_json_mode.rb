@@ -183,4 +183,12 @@ class TestJsonMode < Minitest::Test
       assert_includes File.read(made), 'Made.'
     end
   end
+
+  def test_json_rejects_conflicting_output_flags
+    %w[--raw --trace --score].each do |flag|
+      _out, err, status = Open3.capture3(@bin_path, '--json', flag, 'paper.tex')
+      assert_equal 2, status.exitstatus, "expected exit 2 for --json #{flag}"
+      assert_includes err, flag
+    end
+  end
 end

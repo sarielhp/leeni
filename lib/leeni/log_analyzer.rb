@@ -156,7 +156,7 @@ module LeeniLogAnalyzer
     has_fatal = cleaned.match?(LaTeXDiagnostics::FATAL_ABORT_PATTERN)
     error_count = engine.count_latex_errors(content, has_fatal ? 1 : 0)
 
-    if options[:score]
+    if options[:score] && !options[:json]
       engine.output_score(log_file, error_count.positive? ? 1 : 0)
       return error_count.positive? ? 1 : 0
     end

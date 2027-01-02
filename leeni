@@ -186,10 +186,7 @@ module LatexCLI
 
   def self.validate_output_mode!(options, prog_name)
     validate_theme_arg!(options, prog_name)
-    if options[:json] && options[:llm]
-      warn "#{prog_name}: error: --json and --llm cannot be used together"
-      exit 2
-    end
+    validate_json_clashes!(options, prog_name)
     if options[:compile] && options[:emacs_explicit]
       warn "#{prog_name}: error: --compile and --emacs cannot be used together"
       warn '  Use --compile for GNU standard compiler diagnostics (file:line:col: severity: msg)'
@@ -206,6 +203,16 @@ module LatexCLI
     validate_make_indep!(options, prog_name)
     LatexBibMissing.validate_options!(options, prog_name)
     LatexBibFix.validate_options!(options, prog_name)
+  end
+
+  def self.validate_json_clashes!(options, prog_name)
+    return unless options[:json]
+
+    clash = [[:llm, '--llm'], [:raw, '--raw'], [:trace, '--trace'], [:score, '--score']].find { |key, _| options[key] }
+    return unless clash
+
+    warn "#{prog_name}: error: --json cannot be combined with #{clash[1]}"
+    exit 2
   end
 
   def self.validate_theme_arg!(options, prog_name)

@@ -9,6 +9,7 @@
 
 require_relative 'diagnostic_record'
 require_relative 'tex_lex'
+require_relative 'utils'
 
 class LaTeXBraceChecker
   VERBATIM_ENVS = %w[
@@ -33,14 +34,18 @@ class LaTeXBraceChecker
   # non-letter will do. \lstinline / \mintinline additionally accept a
   # language name (including c++, c#, objective-c) and either brace-delimited
   # or custom-delimited code.
-  INLINE_VERB_PATTERN = /\A\\verb\*?([^a-zA-Z0-9\s])(.*?)\1/
-  INLINE_CODE_PATTERN = /\A\\(?:lstinline|mintinline)\*?(?:\[[^\]]*\])?(?:\{[^}]+\})?(?:\{[^{}]*\}|([^a-zA-Z0-9\s{])(.*?)\1)/
+  INLINE_VERB_PATTERN = /\A\\verb\*?([^a-zA-Z\s])(.*?)\1/
+  INLINE_LST_HEAD = /\A\\lstinline\*?(?:\[[^\]]*\])?/
+  INLINE_MINT_HEAD = /\A\\mintinline\*?(?:\[[^\]]*\])?/
+  INLINE_DELIM_CODE = /\A([^a-zA-Z\s{])(.*?)\1/
+  MAX_BRACE_ERRORS = 50
+  MAX_SNIPPET_CHARS = 200
 
   # A '%' inside a URL argument is a percent-escape, not a comment. Consuming
   # the whole argument here keeps scan_line's comment handling from truncating
   # the line and reporting the macro's own brace as unclosed. \href takes only
   # its first argument; the second is ordinary text and is scanned normally.
-  URL_MACRO_PATTERN = /\A\\(?:url|nolinkurl|path|href)\{/
+  URL_MACRO_PATTERN = /\A\\(?:url|nolinkurl|path|href)\s*\{/
 
   MACRO_DEFINITION_PATTERN = /\\(?:(?:re)?new(?:command|environment)|providecommand|
                                DeclareRobustCommand|(?:e|g|x)?def)\b/x
@@ -57,8 +62,52 @@ class LaTeXBraceChecker
                    tiny scriptsize footnotesize small normalsize large Large].freeze
   VERBATIM_START_PATTERN = /\\begin\{(#{Regexp.union(VERBATIM_ENVS).source})\}/
 
+  def self.valid_file_path?(path)
+    path.is_a?(String) && !path.include?("\0") && File.file?(path)
+  end
+
+  def self.inline_code_length(rest)
+    if (m = rest.match(INLINE_LST_HEAD))
+      inline_code_arg_length(rest, m[0].length)
+    elsif (m = rest.match(INLINE_MINT_HEAD))
+      _, after_lang = LeeniTexLex.balanced_brace_group(rest, m[0].length)
+      after_lang > m[0].length ? inline_code_arg_length(rest, after_lang) : nil
+    end
+  end
+
+  def self.inline_code_arg_length(rest, pos)
+    if rest[pos] == '{'
+      _, after = LeeniTexLex.balanced_brace_group(rest, pos)
+      return after > pos ? after : nil
+    end
+    m = rest[pos..]&.match(INLINE_DELIM_CODE)
+    m ? pos + m[0].length : nil
+  end
+
+  # Consumes a \url/\href first argument allowing balanced nested {} and escaped \{ \}.
+  def self.url_argument_length(rest)
+    m = rest.match(URL_MACRO_PATTERN)
+    return nil unless m
+
+    idx = m[0].length
+    depth = 1
+    while idx < rest.length
+      ch = rest[idx]
+      if ch == '\\'
+        idx += 2
+        next
+      end
+      depth += 1 if ch == '{'
+      depth -= 1 if ch == '}'
+      return idx + 1 if depth.zero?
+
+      idx += 1
+    end
+    nil
+  end
+
   def self.check_file(path)
-    return [] unless File.file?(path)
+    return [] unless valid_file_path?(path)
 
     content = LaTeXUtils.safe_read(path)
     uncommented = content.each_line.map { |l| LaTeXUtils.strip_latex_comments(l) }.join
@@ -73,7 +122,7 @@ class LaTeXBraceChecker
   ESCAPE_OR_BRACE_CATCODE = /\\catcode\s*`\\?[\\{}]/
 
   def self.check_inverted_labels(path)
-    return [] unless File.file?(path)
+    return [] unless valid_file_path?(path)
 
     content = LaTeXUtils.safe_read(path)
     scan_inverted_labels(path, content)
@@ -95,6 +144,7 @@ class LaTeXBraceChecker
   # Masks inline \verb/\lstinline/\mintinline spans with spaces (preserving
   # column offsets) and strips real % comments outside those spans.
   def self.mask_inline_code_and_comments(raw_line)
+    raw_line = LeeniTexLex.scrub_utf8(raw_line)
     out = +''
     i = 0
     len = raw_line.length
@@ -122,14 +172,15 @@ class LaTeXBraceChecker
     return [raw_line[start, count + 1], count + 1] if i < len && raw_line[i] == '%'
 
     last_bs = i - 1
-    m = raw_line[last_bs..].match(INLINE_VERB_PATTERN) || raw_line[last_bs..].match(INLINE_CODE_PATTERN)
-    return [raw_line[start, count], count] unless m
+    rest = raw_line[last_bs..]
+    span_len = rest[INLINE_VERB_PATTERN]&.length || inline_code_length(rest) || url_argument_length(rest)
+    return [raw_line[start, count], count] unless span_len
 
-    ["#{raw_line[start, last_bs - start]}#{' ' * m[0].length}", (last_bs - start) + m[0].length]
+    ["#{raw_line[start, last_bs - start]}#{' ' * span_len}", (last_bs - start) + span_len]
   end
 
   def self.check_invisible_characters(path)
-    return [] unless File.file?(path)
+    return [] unless valid_file_path?(path)
 
     content = LaTeXUtils.safe_read(path).encode('UTF-8', invalid: :replace, undef: :replace)
     found = content.each_line.with_index(1).flat_map do |raw, line_no|
@@ -174,7 +225,7 @@ class LaTeXBraceChecker
   end
 
   def self.check_empty_citations(path)
-    return [] unless File.file?(path)
+    return [] unless valid_file_path?(path)
 
     alerts = []
     each_non_verbatim_line(LaTeXUtils.safe_read(path)) do |line, line_no|
@@ -317,7 +368,7 @@ class LaTeXBraceChecker
 
   def initialize(path, content)
     @path = path
-    @lines = content.lines
+    @lines = LeeniTexLex.scrub_utf8(content).lines
     @env_stack = []
     @brace_stack = []
     @errors = []
@@ -338,7 +389,7 @@ class LaTeXBraceChecker
   private
 
   def scan_line(raw_line, line_no)
-    @in_macro_definition = raw_line.match?(MACRO_DEFINITION_PATTERN)
+    @in_macro_definition = LaTeXUtils.strip_latex_comments(raw_line).match?(MACRO_DEFINITION_PATTERN)
     col = 0
     len = raw_line.length
     while col < len
@@ -404,30 +455,13 @@ class LaTeXBraceChecker
     elsif rest =~ /\A\\\]/
       process_env_end('\\[', line_no)
       bs_start + 2
-    elsif (m = rest.match(INLINE_VERB_PATTERN) || rest.match(INLINE_CODE_PATTERN))
+    elsif (m = rest.match(INLINE_VERB_PATTERN))
       bs_start + m[0].length
-    elsif (url_len = url_argument_length(rest))
+    elsif (code_len = self.class.inline_code_length(rest))
+      bs_start + code_len
+    elsif (url_len = self.class.url_argument_length(rest))
       bs_start + url_len
     end
-  end
-
-  # Consumes a \url/\href first argument allowing balanced nested {} and escaped \{ \}.
-  def url_argument_length(rest)
-    m = rest.match(URL_MACRO_PATTERN)
-    return nil unless m
-
-    idx = m[0].length
-    depth = 1
-    while idx < rest.length
-      ch = rest[idx]
-      idx += 1 if ch == '\\' && idx + 1 < rest.length
-      depth += 1 if ch == '{'
-      depth -= 1 if ch == '}'
-      return idx + 1 if depth.zero?
-
-      idx += 1
-    end
-    nil
   end
 
   def handle_begin_env(name, line_no, bs_start, match_len)
@@ -465,6 +499,8 @@ class LaTeXBraceChecker
 
   def process_closing_brace(raw_line, line_no, col)
     if @brace_stack.empty?
+      return if @errors.size >= MAX_BRACE_ERRORS
+
       @errors << build_error(
         line_no, col + 1,
         "Extra closing brace '}' with no matching open brace",
@@ -488,6 +524,8 @@ class LaTeXBraceChecker
 
   def check_eof_unclosed
     @brace_stack.each do |unclosed|
+      break if @errors.size >= MAX_BRACE_ERRORS
+
       alert_msg = nil
       if unclosed[:mismatch]
         m = unclosed[:mismatch]
@@ -508,9 +546,11 @@ class LaTeXBraceChecker
   end
 
   def build_error(line_no, col_no, message, snippet, alert_msg: nil)
+    shown = snippet.to_s
+    shown = "#{shown[0, MAX_SNIPPET_CHARS]}..." if shown.length > MAX_SNIPPET_CHARS
     err_block = ["! [leeni] #{message}"]
     err_block << "  Alert: #{alert_msg}" if alert_msg
-    err_block << "l.#{line_no} #{snippet}"
+    err_block << "l.#{line_no} #{shown}"
 
     Leeni::DiagnosticItem.new(
       file: @path,

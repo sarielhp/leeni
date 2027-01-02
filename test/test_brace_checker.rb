@@ -273,4 +273,27 @@ class TestBraceChecker < Minitest::Test
       assert_equal 1, write_and_check.call('eqnarray', "\\begin{eqnarray*}\n\\label{e}\nx\n\\end{eqnarray*}\n", :check_inverted_labels).size
     end
   end
+
+  def test_fuzz3_brace_checker_regressions
+    # Digit delimiters, nested braces in lstinline/mintinline, whitespace before url brace
+    assert_empty LaTeXBraceChecker.new('doc.tex', "\\verb1{x1\n\\lstinline1{{{1\n").scan
+    assert_empty LaTeXBraceChecker.new('doc.tex', "\\lstinline{foo{bar}%baz}\n\\mintinline{cpp}{int a[] = {1}; x % y}\n").scan
+    assert_empty LaTeXBraceChecker.new('doc.tex', "\\url {http://a/%20b}\n\\href {http://a/%20b}{x}\n").scan
+    # Trailing comment containing \newcommand must not skip verbatim entry
+    assert_empty LaTeXBraceChecker.new('doc.tex', "\\begin{verbatim} % \\newcommand\n{\n\\end{verbatim}\n").scan
+    # Error cap and snippet truncation prevent quadratic memory
+    many = LaTeXBraceChecker.new('doc.tex', "#{'{' * 5000}\n").scan
+    assert_equal LaTeXBraceChecker::MAX_BRACE_ERRORS, many.size
+    assert_operator many.first[:err_block].join.length, :<, 400
+    # Nil/NUL path guards and invalid UTF-8 scrubbing
+    assert_empty LaTeXBraceChecker.check_file(nil)
+    assert_empty LaTeXBraceChecker.check_file("bad\0path")
+    assert_empty LaTeXBraceChecker.new('doc.tex', "a\xFFb\n".dup.force_encoding('UTF-8')).scan
+
+    Dir.mktmpdir('leeni_url_mask') do |dir|
+      p = File.join(dir, 'u.tex')
+      File.write(p, "\\url{http://a/%20b} \\cite{}\n")
+      assert_equal 1, LaTeXBraceChecker.check_empty_citations(p).size
+    end
+  end
 end

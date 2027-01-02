@@ -39,6 +39,14 @@ module LeeniErrorLimit
     "TeX was stopped after #{count} #{error_word(count)}, so later ones are not listed ('l -a' compiles to the end; --max-errors NUM)."
   end
 
+  def format_stopped_note(count, plain:, width: nil)
+    text = note(count.to_i)
+    return "leeni: note: #{text}" if plain
+
+    body = width ? LaTeXUtils.wrap_text("▸ #{text}", width: width) : "▸ #{text}"
+    Rainbow(body).yellow
+  end
+
   # Coerces a config/CLI value to a non-negative integer, falling back to `default`
   # for booleans or non-numeric strings rather than crashing or silently disabling.
   def parse(value, default: DEFAULT)

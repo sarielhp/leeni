@@ -87,14 +87,7 @@ module LaTeXDiagnostics
   end
 
   def latex_error_line?(line)
-    return false if typeset_source_echo?(line)
-    return false if line =~ FATAL_ABORT_PATTERN || line =~ WARNING_LINE_PATTERN
-    return false if line.match?(LUA_TRACEBACK_FRAME) && !line.match?(/\A\s*\[/)
-
-    line.match?(/^!\s+\S/) ||
-      line.match?(/^Runaway argument\?/) ||
-      line.match?(/^Error:\s/i) ||
-      line.match?(/^.+?:\d+:\s+(?!warning\b)(?!\(see\b)\S/i)
+    error_line_match(line).first
   end
 
   def typeset_source_echo?(line)
@@ -228,10 +221,13 @@ module LaTeXDiagnostics
   end
 
   def snapshot_succeeded?(analysis, records_by_tier, failed:)
-    has_errors = failed || records_by_tier[:errors].any? || analysis.error_count.to_i.positive?
-    has_werror = @options && @options[:werror] == true &&
-                 (records_by_tier[:alerts].any? || records_by_tier[:warnings].any?)
-    !(has_errors || has_werror)
+    error_present = failed || records_by_tier[:errors].any? || analysis.error_count.to_i.positive?
+    !LeeniDiagnosticsSnapshot.failed?(
+      error_present: error_present,
+      alerts: records_by_tier[:alerts],
+      warnings: records_by_tier[:warnings],
+      werror: @options && @options[:werror] == true
+    )
   end
 
   def snapshot_pdf_path(succeeded)

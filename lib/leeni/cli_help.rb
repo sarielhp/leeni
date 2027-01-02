@@ -22,37 +22,13 @@ module LatexCLI
   end
 
   def self.terminal_columns
-    cols = ENV['COLUMNS']&.to_i
-    unless cols&.positive?
-      cols = begin
-        IO.console&.winsize&.last
-      rescue StandardError
-        nil
-      end
-    end
-    cols = 80 if cols.nil? || cols <= 0
-    cols.clamp(40, 120)
+    LaTeXUtils.terminal_width(default: 80, max: 120).clamp(40, 120)
   end
 
   def self.wrap_words(words, width)
-    lines = []
-    curr = []
-    len = 0
-    words.each do |w|
-      if curr.empty?
-        curr << w
-        len = w.length
-      elsif len + 1 + w.length <= width
-        curr << w
-        len += 1 + w.length
-      else
-        lines << curr.join(' ')
-        curr = [w]
-        len = w.length
-      end
-    end
-    lines << curr.join(' ') unless curr.empty?
-    lines
+    return [] if words.empty?
+
+    LaTeXUtils.assemble_wrapped_lines(words, width, '', '').split("\n")
   end
 
   def self.wrap_help_line(line, width)

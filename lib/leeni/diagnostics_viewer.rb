@@ -121,14 +121,18 @@ module LeeniDiagnosticsViewer
   def emit_stopped_note(count, opts)
     return if count.nil? || opts[:json] || opts[:score] || opts[:vscode_lw]
 
-    note = LeeniErrorLimit.note(count.to_i)
-    opts[:llm] || opts[:compile] ? warn("leeni: note: #{note}") : puts(Rainbow("▸ #{note}").yellow)
+    plain = opts[:llm] || opts[:compile]
+    line = LeeniErrorLimit.format_stopped_note(count, plain: plain)
+    plain ? warn(line) : puts(line)
   end
 
   def snapshot_failed?(snapshot, by_tier, opts)
-    has_errors = by_tier[:errors].any? || snapshot['success'] == false
-    has_werror = opts[:werror] == true && (by_tier[:alerts].any? || by_tier[:warnings].any?)
-    has_errors || has_werror
+    LeeniDiagnosticsSnapshot.failed?(
+      error_present: by_tier[:errors].any? || snapshot['success'] == false,
+      alerts: by_tier[:alerts],
+      warnings: by_tier[:warnings],
+      werror: opts[:werror] == true
+    )
   end
 
   def partition_records(diagnostics)

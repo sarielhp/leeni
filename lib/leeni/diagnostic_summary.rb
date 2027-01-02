@@ -450,10 +450,7 @@ module LaTeXDiagnostics
       count = LeeniErrorLimit.stopped_after(content)
       return unless count
 
-      note = LeeniErrorLimit.note(count)
-      return io.puts("leeni: note: #{note}") if compile_mode?
-
-      io.puts Rainbow(LaTeXUtils.wrap_text("▸ #{note}", width: terminal_columns)).yellow
+      io.puts LeeniErrorLimit.format_stopped_note(count, plain: compile_mode?, width: terminal_columns)
     end
 
     # A failed pass reports its errors and, as -llm does, its alerts: a silent

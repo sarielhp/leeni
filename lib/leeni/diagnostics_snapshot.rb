@@ -69,6 +69,10 @@ module LeeniDiagnosticsSnapshot
       data['diagnostics'].all?(Hash)
   end
 
+  def failed?(error_present:, alerts:, warnings:, werror:)
+    error_present || (werror == true && (alerts.any? || warnings.any?))
+  end
+
   def write!(build_dir:, main_file:, payload:)
     return nil unless build_dir && File.directory?(build_dir)
 

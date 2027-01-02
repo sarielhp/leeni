@@ -453,4 +453,51 @@ class TestArxivSupport < Minitest::Test
       end
     end
   end
+
+  def test_verify_arxiv_authors_reads_inputted_author_file
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p('junk')
+        File.write('authors.tex', "\\author{Alice Smith}\n")
+        File.write('paper.tex', "\\documentclass{article}\n\\input{authors}\n\\begin{document}Hi.\\end{document}\n")
+        File.write('junk/paper.fls', "INPUT ./paper.tex\nINPUT ./authors.tex\n")
+        File.write('rebuilt.pdf', 'dummy')
+
+        builder = LatexBuilder.new('paper.tex', { junk_dir: 'junk' })
+        packager = LatexArxivPackager.new(builder, {})
+        ok_status = Struct.new(:success?).new(true)
+        Open3.stub(:capture3, ['Alice Smith', '', ok_status]) do
+          capture_io { assert packager.send(:verify_arxiv_authors_match, 'rebuilt.pdf') }
+        end
+      end
+    end
+  end
+
+  def test_stage_local_styles_and_packager_share_extended_style_exts
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p(%w[junk styles stage])
+        File.write('paper.tex', "\\documentclass{article}\n\\begin{document}x\\end{document}\n")
+        File.write('styles/mystyle.sty', '% sty')
+        File.write('myclass.clo', '% clo')
+        File.write('myfont.fd', '% fd')
+        File.write('myclass.cfg', '% cfg')
+        File.write('junk/paper.fls',
+                   "PWD #{dir}\nINPUT ./styles/mystyle.sty\nINPUT ./myclass.clo\n" \
+                   "INPUT ./myfont.fd\nINPUT ./myclass.cfg\n")
+
+        builder = LatexBuilder.new('paper.tex', { junk_dir: 'junk' })
+        LatexArxivPackager.new(builder, {}).send(:stage_local_styles, 'stage')
+        assert_path_exists 'stage/styles/mystyle.sty'
+        assert_path_exists 'stage/mystyle.sty'
+        assert_path_exists 'stage/myclass.clo'
+        assert_path_exists 'stage/myfont.fd'
+        assert_path_exists 'stage/myclass.cfg'
+
+        deps = LatexPackager.new(builder).send(:collect_fls_dependencies, 'junk/paper.fls')
+        assert_includes deps[:styles], 'myfont.fd'
+        assert_includes deps[:styles], 'myclass.cfg'
+      end
+    end
+  end
 end

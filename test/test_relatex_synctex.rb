@@ -305,4 +305,17 @@ class TestRelatexSynctex < LeeniTestBase
       assert_nil pid_before_restart, 'expected @relatex_pid to be cleared before restarting relatex'
     end
   end
+
+  def test_abandon_preview_raises_build_failed_when_document_engine_missing
+    in_paper do
+      File.write('pass.log', "! error\n")
+      b = builder(xelatex_preview: true)
+      b.instance_variable_set(:@relatex_document_engine, 'no_such_engine')
+      LaTeXUtils.stub(:command_available?, false) do
+        capture_io do
+          assert_raises(LatexBuildRuntime::BuildFailed) { b.send(:abandon_preview, 'pass.log') }
+        end
+      end
+    end
+  end
 end

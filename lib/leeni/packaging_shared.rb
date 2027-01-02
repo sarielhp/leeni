@@ -4,6 +4,9 @@ require 'fileutils'
 require 'set'
 
 module LaTeXPackagingShared
+  STYLE_EXTS = %w[.sty .cls .clo .def .bbx .cbx .rtx .fd .cfg .lbx .dbx .ldf].freeze
+  STYLE_EXT_PATTERN = /\.(?:#{STYLE_EXTS.map { |ext| ext.delete_prefix('.') }.join('|')})\z/i
+
   module_function
 
   def sandbox_environment(tmpdir)

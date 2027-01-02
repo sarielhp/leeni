@@ -16,7 +16,7 @@ require_relative 'flattener'
 require_relative 'packaging_shared'
 
 class LatexPackager
-  STYLE_EXTS = %w[.sty .cls .clo .def .bbx .cbx .rtx].freeze
+  STYLE_EXTS = LaTeXPackagingShared::STYLE_EXTS
 
   attr_reader :builder, :filename, :bfilename, :bdir, :options
 

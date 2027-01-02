@@ -182,7 +182,11 @@ module LeeniRelatexSynctex
       @relatex_pid = nil
       @preview_abandoned = true
       @engine_name = @relatex_document_engine
-      LaTeXUtils.check_program(@engine_name)
+      unless LaTeXUtils.command_available?(@engine_name)
+        msg = "Error: Required LaTeX engine '#{@engine_name}' not found in PATH."
+        json_mode? ? diagnostics.emit_json_preflight_failure(msg, category: :missing_program) : warn(msg)
+        raise LatexBuildRuntime::BuildFailed, msg
+      end
       @pdferr = "#{@junk_dir}/err_#{@engine_name}"
       relatex_note("XeLaTeX preview failed; rebuilding with #{@engine_name}.")
       start_relatex_synctex

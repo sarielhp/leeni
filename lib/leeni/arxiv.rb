@@ -219,23 +219,27 @@ class LatexArxivPackager
 
     real_cwd = File.realpath(Dir.pwd)
     LaTeXUtils.safe_read(fls_path).each_line do |line|
-      next unless line.start_with?('INPUT ')
-
-      raw = line.delete_prefix('INPUT ').strip
-      next if raw.empty?
-
-      p = LaTeXPackagingShared.project_twin(raw, junk_dir, %w[.sty .cls .def])
-      next if LaTeXUtils.system_tex_file?(p)
-      next unless p =~ /\.(sty|cls|def)$/i
-      next unless File.file?(p)
-
-      real_p = File.realpath(p)
-      next unless real_p == real_cwd || LeeniPlatform.inside?(real_p, real_cwd)
-
-      FileUtils.cp(real_p, File.join(stage_dir, File.basename(p)))
+      stage_one_local_style(line, real_cwd, stage_dir)
     end
   rescue SystemCallError
     nil
+  end
+
+  def stage_one_local_style(line, real_cwd, stage_dir)
+    return unless line.start_with?('INPUT ')
+
+    raw = line.delete_prefix('INPUT ').strip
+    return if raw.empty?
+
+    p = LaTeXPackagingShared.project_twin(raw, junk_dir, LaTeXPackagingShared::STYLE_EXTS)
+    return if LaTeXUtils.system_tex_file?(p) || !p.match?(LaTeXPackagingShared::STYLE_EXT_PATTERN) || !File.file?(p)
+
+    real_p = File.realpath(p)
+    return unless real_p == real_cwd || LeeniPlatform.inside?(real_p, real_cwd)
+
+    copy_preserving_path(p, stage_dir)
+    root_dest = File.join(stage_dir, File.basename(p))
+    FileUtils.cp(real_p, root_dest) unless File.exist?(root_dest)
   end
 
   def stage_biblatex_shield(stage_dir)
@@ -423,7 +427,12 @@ class LatexArxivPackager
   end
 
   def verify_arxiv_authors_match(rebuilt_pdf)
-    source = LaTeXUtils.safe_read(@filename)
+    source = begin
+      flattened = LaTeXFlattener.flatten(@filename, File.dirname(@filename), strip_comments: true)
+      flattened.empty? ? LaTeXUtils.safe_read(@filename) : flattened
+    rescue StandardError
+      LaTeXUtils.safe_read(@filename)
+    end
     fls_path = @builder ? build_artifact('fls') : nil
     definitions = LaTeXMetaExtractor.definitions_source(@filename, '.', fls_path: fls_path)
     authors = LaTeXMetaExtractor.extract_author_names(source, definitions: definitions)

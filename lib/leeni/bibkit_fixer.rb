@@ -16,6 +16,7 @@
 # ==============================================================================
 
 require 'set'
+require_relative 'tex_lex'
 require_relative 'bibkit_collection'
 
 module Bibkit
@@ -73,20 +74,7 @@ module Bibkit
     end
 
     def self.balanced?(text)
-      depth = 0
-      i = 0
-      while i < text.length
-        ch = text[i]
-        if ch == '\\'
-          i += 2
-          next
-        end
-        depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
-        return false if depth.negative?
-
-        i += 1
-      end
-      depth.zero?
+      LeeniTexLex.braces_balanced?(text)
     end
   end
 

@@ -639,21 +639,7 @@ module LaTeXArxivAbstract
   end
 
   def self.braces_balanced?(text)
-    depth = 0
-    i = 0
-    while i < text.length
-      ch = text[i]
-      if ch == '\\'
-        i += 2
-        next
-      end
-      depth += 1 if ch == '{'
-      depth -= 1 if ch == '}'
-      return false if depth.negative?
-
-      i += 1
-    end
-    depth.zero?
+    LeeniTexLex.braces_balanced?(text)
   end
 
   def self.collect_unsupported_mathjax(math, unsupported)

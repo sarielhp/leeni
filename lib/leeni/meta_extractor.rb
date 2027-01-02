@@ -83,26 +83,7 @@ module LaTeXMetaExtractor
   end
 
   def self.extract_balanced_braces(text, start_pos)
-    return nil if start_pos.nil? || text[start_pos] != '{'
-
-    depth = 0
-    i = start_pos
-    len = text.length
-    while i < len
-      c = text[i]
-      if c == '\\'
-        i += 2
-        next
-      end
-      if c == '{'
-        depth += 1
-      elsif c == '}'
-        depth -= 1
-        return text[(start_pos + 1)...i] if depth.zero?
-      end
-      i += 1
-    end
-    nil
+    LeeniTexLex.balanced_brace_group(text, start_pos).first
   end
 
   def self.find_macro_content(text, macro_name)

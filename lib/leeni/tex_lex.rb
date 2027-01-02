@@ -119,6 +119,51 @@ module LeeniTexLex
     nil
   end
 
+  # True when every unescaped '{' is balanced by a matching '}' with no stray '}'.
+  def braces_balanced?(text)
+    depth = 0
+    i = 0
+    len = text.length
+    while i < len
+      ch = text[i]
+      if ch == '\\'
+        i += 2
+        next
+      end
+      depth += 1 if ch == '{'
+      depth -= 1 if ch == '}'
+      return false if depth.negative?
+
+      i += 1
+    end
+    depth.zero?
+  end
+
+  # Reads a balanced { ... } group beginning at `start` ('{'), optionally
+  # ignoring braces inside % line comments.
+  # Returns [contents, index_after_closing_brace], or [nil, start] if unclosed.
+  def balanced_brace_group(text, start, skip_comments: false)
+    return [nil, start] if start.nil? || text[start] != '{'
+
+    depth = 0
+    i = start
+    len = text.length
+    while i < len
+      ch = text[i]
+      if skip_comments && ch == '%'
+        i = text.index("\n", i) || len
+      elsif ch == '\\'
+        i += 2
+      else
+        depth += { '{' => 1, '}' => -1 }.fetch(ch, 0)
+        return [text[(start + 1)...i], i + 1] if depth.zero?
+
+        i += 1
+      end
+    end
+    [nil, start]
+  end
+
   # Matches any control word in `names` without matching a longer identifier prefix.
   def control_word_pattern(names)
     /\\(?:#{Regexp.union(names).source})(?![A-Za-z@])/

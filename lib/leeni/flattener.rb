@@ -248,27 +248,7 @@ module LaTeXFlattener
   # Maps each unescaped, uncommented '{' offset to the index just past its
   # matching '}', making conditional scanning strictly O(n).
   def self.build_brace_matches(chunk)
-    matches = {}
-    stack = []
-    i = 0
-    while i < chunk.length
-      ch = chunk[i]
-      if ch == '%'
-        i = chunk.index("\n", i) || chunk.length
-        next
-      end
-      if ch == '\\'
-        i += 2
-        next
-      end
-      if ch == '{'
-        stack << i
-      elsif ch == '}' && stack.any?
-        matches[stack.pop] = i + 1
-      end
-      i += 1
-    end
-    matches
+    LeeniTexLex.brace_matches(chunk, skip_comments: true).transform_values { |i| i + 1 }
   end
 
   def self.emit_literal_macro(output, macro, idx)
@@ -313,27 +293,7 @@ module LaTeXFlattener
   # ignoring braces inside % line comments.
   # Returns [contents, index_after_closing_brace], or [nil, start] if unclosed.
   def self.balanced_group(text, start)
-    depth = 0
-    i = start
-    while i < text.length
-      ch = text[i]
-      if ch == '%'
-        i = text.index("\n", i) || text.length
-        next
-      end
-      if ch == '\\'
-        i += 2
-        next
-      end
-      if ch == '{'
-        depth += 1
-      elsif ch == '}'
-        depth -= 1
-        return [text[(start + 1)...i], i + 1] if depth.zero?
-      end
-      i += 1
-    end
-    [nil, start]
+    LeeniTexLex.balanced_brace_group(text, start, skip_comments: true)
   end
 
   # Reads a balanced optional [...] argument beginning at `start` ('['),

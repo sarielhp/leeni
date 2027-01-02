@@ -249,14 +249,21 @@ module LeeniJsoncEditor
     end
   end
 
-  def skip_comment_only(content, i, len)
+  # Returns the index of '\n' (or len) for '//', the index past '*/' (or len)
+  # for '/*', or nil when content[i, 2] does not start a comment.
+  def comment_end(content, i, len)
     if content[i, 2] == '//'
-      (content.index("\n", i + 2) || (len - 1)) + 1
+      content.index("\n", i + 2) || len
     elsif content[i, 2] == '/*'
       close = content.index('*/', i + 2)
       close ? close + 2 : len
-    else
-      i
     end
+  end
+
+  def skip_comment_only(content, i, len)
+    end_idx = comment_end(content, i, len)
+    return i unless end_idx
+
+    content[end_idx] == "\n" ? end_idx + 1 : end_idx
   end
 end

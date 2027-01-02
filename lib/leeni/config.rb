@@ -189,12 +189,7 @@ module LaTeXConfig
   end
 
   def self.skip_comment(content, i, len)
-    if content[i, 2] == '//'
-      content.index("\n", i) || len
-    elsif content[i, 2] == '/*'
-      end_idx = content.index('*/', i + 2)
-      end_idx ? end_idx + 2 : len
-    end
+    LeeniJsoncEditor.comment_end(content, i, len)
   end
 
   # Removes comments and trailing commas in a single string-aware pass so

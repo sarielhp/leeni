@@ -80,4 +80,23 @@ class TestTexLex < Minitest::Test
     assert_match pat, '\cite{a}'
     refute_match pat, '\citet{a}'
   end
+
+  def test_braces_balanced_and_balanced_brace_group
+    require TEX_LEX_PATH
+    assert LeeniTexLex.braces_balanced?('')
+    assert LeeniTexLex.braces_balanced?('{a{b}c}')
+    assert LeeniTexLex.braces_balanced?('\{\{')
+    assert LeeniTexLex.braces_balanced?('a\\}b')
+    refute LeeniTexLex.braces_balanced?('{unclosed')
+    refute LeeniTexLex.braces_balanced?('}{')
+    refute LeeniTexLex.braces_balanced?('{a}}')
+
+    assert_equal ['a{b}c', 7], LeeniTexLex.balanced_brace_group('{a{b}c}rest', 0)
+    assert_equal ['a\\}b', 6], LeeniTexLex.balanced_brace_group('{a\\}b}x', 0)
+    assert_equal ["% }\nx", 7], LeeniTexLex.balanced_brace_group("{% }\nx}y", 0, skip_comments: true)
+    assert_equal ['% ', 4], LeeniTexLex.balanced_brace_group("{% }\nx}y", 0, skip_comments: false)
+    assert_equal [nil, 0], LeeniTexLex.balanced_brace_group('{unclosed', 0)
+    assert_equal [nil, 0], LeeniTexLex.balanced_brace_group('nope', 0)
+    assert_equal [nil, nil], LeeniTexLex.balanced_brace_group('{a}', nil)
+  end
 end

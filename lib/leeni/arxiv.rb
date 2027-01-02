@@ -166,10 +166,9 @@ class LatexArxivPackager
   def stage_bbl(stage_dir)
     bbl_source, bbl_warnings = LaTeXPackagingShared.shipped_bbl(@bfilename, junk_dir)
     bbl_warnings.each { |w| emit_arxiv("[WARN] #{w}", color: :yellow, io: $stderr) }
-    real_cwd = File.realpath(Dir.pwd)
-    real_junk = File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
-    if bbl_source && LaTeXPackagingShared.confined_output_file?(bbl_source, real_cwd, real_junk)
-      FileUtils.cp(bbl_source, File.join(stage_dir, "#{@bfilename}.bbl"))
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: stage_dir, junk_dir: junk_dir)
+    if bbl_source && stager.copy_confined_file(bbl_source, "#{@bfilename}.bbl")
+      nil
     elsif bbl_source
       emit_arxiv("[WARN] #{bbl_source} resolves outside the paper directory; not included in the arXiv package",
                  color: :yellow, io: $stderr)
@@ -217,15 +216,15 @@ class LatexArxivPackager
     fls_path = build_artifact('fls')
     return unless File.file?(fls_path)
 
-    real_cwd = File.realpath(Dir.pwd)
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: stage_dir, junk_dir: junk_dir)
     LaTeXUtils.safe_read(fls_path).each_line do |line|
-      stage_one_local_style(line, real_cwd, stage_dir)
+      stage_one_local_style(line, stager)
     end
   rescue SystemCallError
     nil
   end
 
-  def stage_one_local_style(line, real_cwd, stage_dir)
+  def stage_one_local_style(line, stager)
     return unless line.start_with?('INPUT ')
 
     raw = line.delete_prefix('INPUT ').strip
@@ -234,12 +233,7 @@ class LatexArxivPackager
     p = LaTeXPackagingShared.project_twin(raw, junk_dir, LaTeXPackagingShared::STYLE_EXTS)
     return if LaTeXUtils.system_tex_file?(p) || !p.match?(LaTeXPackagingShared::STYLE_EXT_PATTERN) || !File.file?(p)
 
-    real_p = File.realpath(p)
-    return unless real_p == real_cwd || LeeniPlatform.inside?(real_p, real_cwd)
-
-    copy_preserving_path(p, stage_dir)
-    root_dest = File.join(stage_dir, File.basename(p))
-    FileUtils.cp(real_p, root_dest) unless File.exist?(root_dest)
+    stager.stage_local_style(p)
   end
 
   def stage_biblatex_shield(stage_dir)
@@ -257,16 +251,8 @@ class LatexArxivPackager
 
     harvest_kpsewhich_core_files(harvested)
 
-    real_cwd = File.realpath(Dir.pwd)
-    real_junk = File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
-    harvested.uniq.each do |f|
-      real = LaTeXPackagingShared.realpath_or(f, nil)
-      next unless real && (LaTeXUtils.system_tex_file?(real) ||
-                           LaTeXPackagingShared.confined_output_file?(f, real_cwd, real_junk))
-
-      dest = File.join(stage_dir, File.basename(f))
-      FileUtils.cp(real, dest) unless File.exist?(dest)
-    end
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: stage_dir, junk_dir: junk_dir)
+    harvested.uniq.each { |f| stager.copy_confined_file(f, allow_system_tex: true) }
   end
 
   def harvest_kpsewhich_core_files(harvested)

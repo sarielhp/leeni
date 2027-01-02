@@ -299,17 +299,14 @@ class LatexPackager
   end
 
   def copy_target_outputs(stage_dir)
-    real_cwd = File.realpath(Dir.pwd)
-    real_junk = File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: stage_dir, junk_dir: junk_dir)
     pdf_candidates = ["#{@bfilename}.pdf", File.join(junk_dir, "#{@bfilename}.pdf")]
-    pdf_source = pdf_candidates.find { |f| LaTeXPackagingShared.confined_output_file?(f, real_cwd, real_junk) }
-    FileUtils.cp(pdf_source, File.join(stage_dir, "#{@bfilename}.pdf")) if pdf_source
+    pdf_source = pdf_candidates.find { |f| LaTeXPackagingShared.confined_output_file?(f, stager.real_cwd, stager.real_junk) }
+    stager.copy_confined_file(pdf_source, "#{@bfilename}.pdf") if pdf_source
 
     bbl_source, bbl_warnings = LaTeXPackagingShared.shipped_bbl(@bfilename, junk_dir)
     bbl_warnings.each { |w| warn Rainbow("[WARN] #{w}").yellow }
-    return unless bbl_source && LaTeXPackagingShared.confined_output_file?(bbl_source, real_cwd, real_junk)
-
-    FileUtils.cp(bbl_source, File.join(stage_dir, "#{@bfilename}.bbl"))
+    stager.copy_confined_file(bbl_source, "#{@bfilename}.bbl") if bbl_source
   end
 
   def stage_main_tex(stage_dir, has_styles: false)

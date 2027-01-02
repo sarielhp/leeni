@@ -312,4 +312,22 @@ class TestSecurityHardening < LeeniTestBase
     File.write(snap, '{"format":1,"diagnostics":[123]}')
     assert_nil LeeniDiagnosticsSnapshot.read(@dir, 'paper.tex')
   end
+
+  def test_safe_write_under_and_stager_enforce_confinement
+    written = LeeniPlatform.safe_write_under(@dir, 'sub/ok.txt', "hi\n")
+    assert_equal "hi\n", File.read(written)
+    assert_raises(ArgumentError) { LeeniPlatform.safe_write_under(@dir, '../escape.txt', 'x') }
+
+    File.symlink(@outside, File.join(@dir, 'symdir'))
+    assert_raises(Errno::ELOOP) { LeeniPlatform.safe_write_under(@dir, 'symdir/evil.txt', 'x') }
+    File.symlink(@secret, File.join(@dir, 'symfile'))
+    assert_raises(Errno::ELOOP) { LeeniPlatform.safe_write_under(@dir, 'symfile', 'x') }
+
+    stage = File.join(@outside, 'stager_out')
+    FileUtils.mkdir_p(stage)
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: stage, project_root: @dir)
+    refute stager.copy_confined_file(File.join(@dir, 'symfile'), 'leak.txt')
+    assert stager.write_file('nested/note.txt', "ok\n")
+    assert_equal "ok\n", File.read(File.join(stage, 'nested', 'note.txt'))
+  end
 end

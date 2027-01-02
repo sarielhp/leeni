@@ -171,6 +171,19 @@ module LeeniPlatform
     FileUtils.rm_f(tmp) if tmp
   end
 
+  # Writes `content` atomically to `rel_path` strictly under `base_dir`,
+  # rejecting absolute paths, '..' traversal, and any symlinked component.
+  def safe_write_under(base_dir, rel_path, content, mode: nil)
+    raw = rel_path.to_s
+    raise ArgumentError, "Unsafe relative path: #{rel_path}" if raw.empty? || absolute_path?(raw) ||
+                                                                raw.split(%r{[/\\]}).include?('..')
+
+    target = File.join(base_dir, raw)
+    raise Errno::ELOOP, "Refusing to write through symlink: #{target}" if symlink_in_path?(raw, base: base_dir)
+
+    atomic_write(target, content, mode: mode)
+  end
+
   # Copies `src` to `dst` atomically via a same-directory temp file + rename.
   def atomic_copy(src, dst, preserve_mtime: false)
     dir = File.dirname(dst)

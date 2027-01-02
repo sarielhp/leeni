@@ -171,4 +171,55 @@ module LaTeXPackagingShared
   rescue StandardError
     fallback
   end
+
+  # Single confined staging boundary for archive builders: verifies realpaths
+  # stay inside project_root (or junk_dir, or system TeX trees when opted in)
+  # before copying or writing into stage_dir.
+  class Stager
+    attr_reader :stage_dir, :real_cwd, :real_junk
+
+    def initialize(stage_dir:, project_root: Dir.pwd, junk_dir: nil)
+      @stage_dir = stage_dir
+      @real_cwd = File.realpath(project_root)
+      @real_junk = junk_dir && File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
+    end
+
+    def copy_preserving_path(src, recursive: false)
+      LaTeXPackagingShared.copy_preserving_path(src, @stage_dir, recursive: recursive)
+    end
+
+    def copy_confined_file(src, dest_name = File.basename(src), allow_system_tex: false)
+      return false unless src && File.file?(src)
+
+      real = LaTeXPackagingShared.realpath_or(src, nil)
+      return false unless real && allowed_file?(src, real, allow_system_tex: allow_system_tex)
+
+      dest = File.join(@stage_dir, dest_name)
+      FileUtils.cp(real, dest) unless File.exist?(dest)
+      true
+    end
+
+    def stage_local_style(src)
+      return false unless src && File.file?(src)
+
+      real = LaTeXPackagingShared.realpath_or(src, nil)
+      return false unless real && (real == @real_cwd || LeeniPlatform.inside?(real, @real_cwd))
+
+      copy_preserving_path(src)
+      root_dest = File.join(@stage_dir, File.basename(src))
+      FileUtils.cp(real, root_dest) unless File.exist?(root_dest)
+      true
+    end
+
+    def write_file(rel_path, content)
+      LeeniPlatform.safe_write_under(@stage_dir, rel_path, content)
+    end
+
+    private
+
+    def allowed_file?(src, real, allow_system_tex:)
+      (allow_system_tex && LaTeXUtils.system_tex_file?(real)) ||
+        LaTeXPackagingShared.confined_output_file?(src, @real_cwd, @real_junk)
+    end
+  end
 end

@@ -277,7 +277,8 @@ module LaTeXConfig
     tasks = raw_tasks.reject { |t| t.is_a?(Hash) && [VSCODE_TASK_LABEL, 'Build LaTeX (latex_it)'].include?(t['label']) }
     tasks << default_vscode_task
     data['tasks'] = tasks
-    LeeniPlatform.atomic_write(tasks_file, "#{JSON.pretty_generate(data)}\n")
+    LeeniPlatform.safe_write_under(File.dirname(vscode_dir), File.join(File.basename(vscode_dir), 'tasks.json'),
+                                   "#{JSON.pretty_generate(data)}\n")
     tasks_file
   end
 
@@ -310,7 +311,8 @@ module LaTeXConfig
     data['latex-workshop.latex.autoBuild.cleanAndRetry.enabled'] = false
     data['latex-workshop.view.pdf.viewer'] ||= 'tab'
 
-    LeeniPlatform.atomic_write(settings_file, "#{JSON.pretty_generate(data)}\n")
+    LeeniPlatform.safe_write_under(File.dirname(vscode_dir), File.join(File.basename(vscode_dir), 'settings.json'),
+                                   "#{JSON.pretty_generate(data)}\n")
     settings_file
   end
 

@@ -212,7 +212,7 @@ class LatexBuilder
 
     unless @options[:no_export]
       update_target_file(junk_synctex, "#{@bfilename}.synctex.gz")
-      update_target_file(junk_bbl, "#{@bfilename}.bbl") if LaTeXUtils.bbl_has_entries?(junk_bbl)
+      export_root_bbl(junk_bbl)
       update_target_file(junk_pdf, "#{@bfilename}.pdf", update_on_diff: @options[:update_on_diff])
     end
 
@@ -225,6 +225,18 @@ class LatexBuilder
 
     analyze_output
     save_build_state!
+  end
+
+  # Refresh @input_snapshots for our own exported .bbl so save_build_state!
+  # does not treat leeni's export as a concurrent source modification.
+  def export_root_bbl(junk_bbl)
+    return unless LaTeXUtils.bbl_has_entries?(junk_bbl)
+
+    root_bbl = "#{@bfilename}.bbl"
+    update_target_file(junk_bbl, root_bbl)
+    return unless @input_snapshots && File.file?(root_bbl)
+
+    @input_snapshots[root_bbl] = { mtime: File.mtime(root_bbl).to_f, sha: Digest::SHA256.file(root_bbl).hexdigest }
   end
 
   # Re-reporting from cached log keeps cache fast and verbose flags honest.

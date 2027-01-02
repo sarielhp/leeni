@@ -30,7 +30,7 @@ module LeeniTestSuite
     test_tex_trees.rb test_security_hardening.rb test_readonly_and_archive_safety.rb test_concurrency_and_lifecycle.rb
     test_diagnostics_and_machine_modes.rb test_env_cache_bibkit_flattener.rb test_cli_and_config_hardening.rb
     test_parser_fuzz.rb test_analyze_log.rb test_diagnostics_snapshot.rb
-    test_error_limit.rb
+    test_error_limit.rb test_tex_lex.rb test_arxiv_abstract.rb test_repo_invariants.rb
   ].freeze
   MEDIUM_TESTS = %w[
     test_compile_mode.rb test_pathological_latex.rb test_llm_mode.rb test_json_mode.rb

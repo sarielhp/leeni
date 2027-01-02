@@ -515,4 +515,20 @@ class TestBuildCache < Minitest::Test
       assert_path_exists 'paper.aux', 'cached up-to-date builds must inspect before paper_cleanup mutates files'
     end
   end
+
+  def test_exporting_generated_bbl_does_not_taint_build_state
+    in_cached_project('refs') do |builder, _bib_path|
+      builder.send(:snapshot_build_inputs!)
+      bbl = "\\begin{thebibliography}{1}\n\\bibitem{k} Knuth.\n\\end{thebibliography}\n"
+      File.write('junk/paper.bbl', bbl)
+      File.write('junk/paper.pdf', '%PDF-1.5 new')
+      capture_io { builder.send(:finalize_build_outputs, nil) }
+
+      state_path = 'junk/.build_state.json'
+      assert_path_exists state_path, 'exporting our own generated .bbl must not taint and drop .build_state.json'
+      state = JSON.parse(File.read(state_path))
+      assert state.dig('sources', 'paper.bbl'), 'expected exported paper.bbl in build state sources'
+      assert_instance_of Array, state['citations']
+    end
+  end
 end

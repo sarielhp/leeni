@@ -212,4 +212,11 @@ class TestArxivAbstract < Minitest::Test
       assert_equal 'A } α B', LaTeXMetaExtractor.extract_abstract('\begin{abstract}A } \alpha B\end{abstract}')
     end
   end
+
+  def test_empty_and_invalid_utf8_abstracts
+    assert_equal '', LaTeXArxivAbstract.format_for_arxiv('')
+    assert_equal '', LaTeXMetaExtractor.extract_abstract('\begin{abstract}\end{abstract}')
+    bad = "a\xFFb".dup.force_encoding(Encoding::UTF_8)
+    assert_equal 'ab', LaTeXArxivAbstract.format_for_arxiv(bad)
+  end
 end

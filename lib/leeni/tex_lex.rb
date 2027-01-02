@@ -52,7 +52,9 @@ module LeeniTexLex
   # explicitly: true preserves line numbers for diagnostics, false drops
   # comment-only lines completely.
   def strip_latex_comments(content, keep_comment_only_lines:)
-    return '' if content.nil? || content.empty?
+    return +'' if content.nil? || content.empty?
+
+    content = scrub_utf8(content)
     return content.dup if keep_comment_only_lines && !content.match?(/[%\r]/)
 
     content.gsub(/\r\n?/, "\n").lines.map do |line|

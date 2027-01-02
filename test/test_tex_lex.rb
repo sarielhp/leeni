@@ -47,4 +47,15 @@ class TestTexLex < Minitest::Test
     assert LeeniTexLex.scrub_utf8(bad).valid_encoding?
     assert_raises(ArgumentError) { LeeniTexLex.strip_latex_comments('x % y') }
   end
+
+  def test_strip_latex_comments_returns_mutable_empty_and_scrubs_invalid_utf8
+    require TEX_LEX_PATH
+    empty = LeeniTexLex.strip_latex_comments('', keep_comment_only_lines: false)
+    assert_equal '', empty
+    refute_predicate empty, :frozen?
+
+    bad = "a\xFFb".dup.force_encoding(Encoding::UTF_8)
+    cleaned = LeeniTexLex.strip_latex_comments(bad, keep_comment_only_lines: false)
+    assert_predicate cleaned, :valid_encoding?
+  end
 end

@@ -575,11 +575,8 @@ class LaTeXBibManager
   end
 
   def bib_file_changed?(path, bbl_mtime)
-    return true if begin
-      File.mtime(path)
-    rescue StandardError
-      0
-    end > bbl_mtime
+    mtime = safe_file_mtime(path)
+    return true if mtime.nil? || mtime > bbl_mtime
 
     last_sha = @last_bib_sources&.dig(path, 'sha')
     return false unless last_sha
@@ -590,5 +587,11 @@ class LaTeXBibManager
       nil
     end
     current_sha != last_sha
+  end
+
+  def safe_file_mtime(path)
+    File.mtime(path)
+  rescue SystemCallError
+    nil
   end
 end

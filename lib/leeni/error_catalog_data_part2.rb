@@ -9,6 +9,8 @@
 # Loaded by lib/leeni/error_catalog_data.rb, which concatenates both parts.
 # ==============================================================================
 
+require_relative 'error_catalog_package_data'
+
 module LaTeXErrorCatalog
   CATALOG_PART2 = [
     {

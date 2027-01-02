@@ -197,13 +197,17 @@ module LatexBuildRuntime
   end
 
   def sync_bbl_before_compile
+    @root_bbl_synced = false
     root_bbl = "#{@bfilename}.bbl"
     junk_bbl = File.join(@junk_dir, root_bbl)
     return regenerate_bbl_from_scratch(junk_bbl) if clean_build_regenerates_bbl?(root_bbl)
 
     if File.exist?(root_bbl) && LaTeXUtils.bbl_has_entries?(root_bbl)
       FileUtils.mkdir_p(@junk_dir)
-      LeeniPlatform.atomic_copy(root_bbl, junk_bbl, preserve_mtime: true) if newer_root_bbl?(root_bbl, junk_bbl)
+      if newer_root_bbl?(root_bbl, junk_bbl)
+        @root_bbl_synced = !File.exist?(junk_bbl) || !FileUtils.identical?(root_bbl, junk_bbl)
+        LeeniPlatform.atomic_copy(root_bbl, junk_bbl, preserve_mtime: true)
+      end
     elsif restore_root_bbl?(root_bbl, junk_bbl) && !File.symlink?(root_bbl)
       LeeniPlatform.atomic_copy(junk_bbl, root_bbl, preserve_mtime: true)
     end
@@ -712,6 +716,8 @@ module LatexBuildRuntime
   end
 
   def bibliography_inputs_stale?
+    return true if @root_bbl_synced
+
     junk_bbl = File.join(@junk_dir, "#{@bfilename}.bbl")
     return true if LeeniBblProvenance.stale_verdict(@junk_dir, junk_bbl) == true
 

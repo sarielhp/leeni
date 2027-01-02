@@ -570,6 +570,8 @@ class LatexBuilder
     fls_path = File.join(@junk_dir, "#{@bfilename}.fls")
     deps = extract_fls_dependencies(fls_path) + external_fls_dependencies(fls_path)
     deps << @filename if File.exist?(@filename)
+    root_bbl = "#{@bfilename}.bbl"
+    deps << root_bbl if !@options[:no_export] && File.file?(root_bbl) && LaTeXUtils.bbl_has_entries?(root_bbl)
     discover_bib_files.each { |b| deps << b }
     deps.uniq
   end

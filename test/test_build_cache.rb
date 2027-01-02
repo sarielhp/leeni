@@ -440,4 +440,43 @@ class TestBuildCache < Minitest::Test
       refute builder.send(:targets_up_to_date?)
     end
   end
+
+  def test_modified_shipped_root_bbl_invalidates_cache
+    in_cached_project('refs') do |builder, bib_path|
+      bbl_v1 = "\\begin{thebibliography}{1}\n\\bibitem{a} First\n\\end{thebibliography}\n"
+      bbl_v2 = "\\begin{thebibliography}{1}\n\\bibitem{a} Second\n\\end{thebibliography}\n"
+      File.write('paper.bbl', bbl_v1)
+      File.write('junk/paper.bbl', bbl_v1)
+      write_pdf_and_state(builder, bib_path)
+      assert builder.send(:targets_up_to_date?)
+
+      later = Time.now + 60
+      File.write('paper.bbl', bbl_v2)
+      File.utime(later, later, 'paper.bbl')
+      builder.send(:paper_cleanup)
+
+      refute builder.send(:targets_up_to_date?),
+             'modifying a shipped root .bbl must invalidate the up-to-date cache even after paper_cleanup syncs it'
+    end
+  end
+
+  def test_no_export_ignores_newer_shipped_root_bbl
+    in_cached_project('refs', no_export: true) do |builder, bib_path|
+      bbl_v1 = "\\begin{thebibliography}{1}\n\\bibitem{a} Built\n\\end{thebibliography}\n"
+      bbl_v2 = "\\begin{thebibliography}{1}\n\\bibitem{a} External\n\\end{thebibliography}\n"
+      File.write('paper.bbl', bbl_v1)
+      File.write('junk/paper.bbl', bbl_v1)
+      write_pdf_and_state(builder, bib_path)
+      assert builder.send(:targets_up_to_date?)
+
+      later = Time.now + 60
+      File.write('paper.bbl', bbl_v2)
+      File.utime(later, later, 'paper.bbl')
+      builder.send(:paper_cleanup)
+
+      assert_includes File.read('junk/paper.bbl'), 'Built'
+      assert builder.send(:targets_up_to_date?),
+             '--no-export must not invalidate cache or overwrite junk .bbl from a newer root .bbl'
+    end
+  end
 end

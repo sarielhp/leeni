@@ -41,4 +41,16 @@ class TestPdfChecks < Minitest::Test
     msg = LaTeXPdfChecks.page_size_message(LaTeXPdfChecks.mixed_page_sizes(info))
     assert_includes msg, 'on pages 21, 22, 23, 24, 25, 26, ... (20 pages)'
   end
+
+  def test_pdf_page_count_default_and_compare_missing_files
+    assert_nil LaTeXPdfChecks.pdf_page_count('/nonexistent/file.pdf', default: nil)
+    assert_equal 1, LaTeXPdfChecks.pdf_page_count('/nonexistent/file.pdf')
+
+    if LaTeXUtils.command_available?('pdftotext')
+      assert_equal :missing_original, LaTeXPdfChecks.compare_text('/nonexistent/a.pdf', '/nonexistent/b.pdf')[:status]
+    end
+    return unless LaTeXUtils.command_available?('pdftoppm')
+
+    assert_equal :missing_file, LaTeXPdfChecks.compare_visual('/nonexistent/a.pdf', '/nonexistent/b.pdf')[:status]
+  end
 end

@@ -9,7 +9,9 @@
 # rejection that TeX never mentions.
 # ==============================================================================
 
+require 'fileutils'
 require 'open3'
+require_relative 'tmp_space'
 require_relative 'utils'
 
 module LaTeXPdfChecks
@@ -66,15 +68,92 @@ module LaTeXPdfChecks
 
   # ---------------------------------------------------- page count and Type 3 fonts
 
-  def self.pdf_page_count(pdf_path)
-    return 1 unless LaTeXUtils.command_available?('pdfinfo') && File.file?(pdf_path)
+  def self.pdf_page_count(pdf_path, default: 1)
+    return default unless pdf_path && File.file?(pdf_path) && LaTeXUtils.command_available?('pdfinfo')
 
-    out, status = Open3.capture2e('pdfinfo', LeeniPlatform.safe_arg_path(pdf_path))
-    return 1 unless status.success?
+    out, _err, status = Open3.capture3('pdfinfo', LeeniPlatform.safe_arg_path(pdf_path))
+    return default unless status.success?
 
-    out =~ /Pages:\s+(\d+)/ ? Regexp.last_match(1).to_i : 1
+    out =~ /^Pages:\s*(\d+)/ ? Regexp.last_match(1).to_i : default
   rescue StandardError
-    1
+    default
+  end
+
+  # Extracts PDF text via pdftotext using capture3 so stderr never pollutes stdout.
+  def self.extract_text(pdf_path, layout: true, on_cmd: nil, on_status: nil)
+    cmd = ['pdftotext']
+    cmd << '-layout' if layout
+    cmd << LeeniPlatform.safe_arg_path(pdf_path) << '-'
+    on_cmd&.call(ENV.to_h, cmd)
+    out, err, status = Open3.capture3(*cmd)
+    on_status&.call(status)
+    [out, err, status]
+  end
+
+  def self.compare_text(original_pdf, rebuilt_pdf)
+    return { status: :missing_tool } unless LaTeXUtils.command_available?('pdftotext')
+    return { status: :missing_original } unless nonempty_file?(original_pdf)
+    return { status: :missing_rebuilt } unless nonempty_file?(rebuilt_pdf)
+
+    orig_text, orig_err, orig_stat = extract_text(original_pdf)
+    rebuilt_text, rebuilt_err, rebuilt_stat = extract_text(rebuilt_pdf)
+    unless orig_stat.success? && rebuilt_stat.success?
+      return { status: :extract_failed, original_ok: orig_stat.success?, rebuilt_ok: rebuilt_stat.success?,
+               original_err: orig_err, rebuilt_err: rebuilt_err }
+    end
+
+    { status: orig_text == rebuilt_text ? :match : :diff }
+  end
+
+  def self.compare_visual(original_pdf, rebuilt_pdf, dpi: 150, tmp_prefix: 'pdf-visual')
+    return { status: :missing_tool } unless LaTeXUtils.command_available?('pdftoppm')
+    return { status: :missing_file } unless nonempty_file?(original_pdf) && nonempty_file?(rebuilt_pdf)
+
+    paths = [File.expand_path(original_pdf), File.expand_path(rebuilt_pdf)]
+    LeeniTmp.mktmpdir(tmp_prefix) do |tmpdir|
+      rendered = paths.each_with_index.map { |pdf, idx| render_pdf_pages(pdf, File.join(tmpdir, idx.to_s), dpi: dpi) }
+      failure = rendered.find { |entry| entry.is_a?(Hash) }
+      return failure if failure
+
+      compare_rendered_page_lists(rendered[0], rendered[1])
+    end
+  rescue SystemCallError => e
+    { status: :render_error, error: e.message }
+  end
+
+  def self.nonempty_file?(path)
+    !path.nil? && File.file?(path) && File.size(path).positive?
+  end
+
+  def self.render_pdf_pages(pdf, directory, dpi: 150)
+    FileUtils.mkdir_p(directory)
+    prefix = File.join(directory, 'page')
+    cmd = ['pdftoppm']
+    cmd += ['-r', dpi.to_s] if dpi
+    cmd << LeeniPlatform.safe_arg_path(pdf) << prefix
+    output, status = Open3.capture2e(*cmd)
+    return { status: :render_failed, pdf: pdf, error: output.to_s.strip } unless status.success?
+
+    pages = Dir.glob("#{File.basename(prefix)}-*.ppm", base: directory)
+               .map { |rel| File.join(directory, rel) }
+               .select { |path| File.file?(path) }
+               .sort_by { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
+    return { status: :no_pages, pdf: pdf } if pages.empty? || pages.any? { |path| File.empty?(path) }
+
+    pages
+  rescue SystemCallError => e
+    { status: :render_error, pdf: pdf, error: e.message }
+  end
+
+  def self.compare_rendered_page_lists(original_pages, rebuilt_pages)
+    if original_pages.size != rebuilt_pages.size
+      return { status: :page_count_diff, original_count: original_pages.size, rebuilt_count: rebuilt_pages.size }
+    end
+
+    original_pages.each_with_index do |original, index|
+      return { status: :page_diff, page: index + 1 } unless FileUtils.compare_file(original, rebuilt_pages[index])
+    end
+    { status: :match }
   end
 
   def self.check_type3_fonts(pdf_path)

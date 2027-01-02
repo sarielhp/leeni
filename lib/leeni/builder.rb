@@ -21,6 +21,7 @@ require_relative 'compatibility'
 require_relative 'diagnostic_engine'
 require_relative 'brace_checker'
 require_relative 'document_sources'
+require_relative 'pdf_checks'
 require_relative 'bib_manager'
 require_relative 'build_runtime'
 require_relative 'index_pass'
@@ -725,10 +726,9 @@ class LatexBuilder
   end
 
   def trace_or_capture_pdftotext(path)
-    cmd = ['pdftotext', '-layout', LeeniPlatform.safe_arg_path(path), '-']
-    trace_command(ENV.to_h, cmd) if @options[:trace]
-    out, status = Open3.capture2e(*cmd)
-    trace_status(status) if @options[:trace]
+    on_cmd = @options[:trace] ? ->(env, cmd) { trace_command(env, cmd) } : nil
+    on_status = @options[:trace] ? ->(status) { trace_status(status) } : nil
+    out, _err, status = LaTeXPdfChecks.extract_text(path, layout: true, on_cmd: on_cmd, on_status: on_status)
     [out, status]
   end
 

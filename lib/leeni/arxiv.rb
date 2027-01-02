@@ -357,36 +357,32 @@ class LatexArxivPackager
   end
 
   def verify_arxiv_pdf_match(reference_pdf, rebuilt_pdf)
-    unless LaTeXUtils.command_available?('pdftotext')
-      emit_arxiv("[FAIL] arXiv verification requires 'pdftotext' to compare PDF text.", color: :red, bright: true, io: $stderr)
-      return false
-    end
-
-    unless reference_pdf && File.file?(reference_pdf) && File.size(reference_pdf).positive?
-      emit_arxiv('[FAIL] arXiv verification could not find the fresh original PDF.', color: :red, bright: true, io: $stderr)
-      return false
-    end
-    unless File.file?(rebuilt_pdf) && File.size(rebuilt_pdf).positive?
-      emit_arxiv('[FAIL] arXiv verification could not find the rebuilt PDF.', color: :red, bright: true, io: $stderr)
-      return false
-    end
-
-    original_text, original_err, original_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(reference_pdf), '-')
-    rebuilt_text, rebuilt_err, rebuilt_status = Open3.capture3('pdftotext', '-layout', LeeniPlatform.safe_arg_path(rebuilt_pdf), '-')
-    unless original_status.success? && rebuilt_status.success?
-      emit_arxiv('[FAIL] arXiv verification could not extract PDF text with pdftotext.', color: :red, bright: true, io: $stderr)
-      warn original_err unless original_status.success? || original_err.empty?
-      warn rebuilt_err unless rebuilt_status.success? || rebuilt_err.empty?
-      return false
-    end
-
-    if original_text == rebuilt_text
+    result = LaTeXPdfChecks.compare_text(reference_pdf, rebuilt_pdf)
+    case result[:status]
+    when :match
       emit_arxiv(' -- Original and rebuilt PDF text layout exactly matches.', color: :green)
-      return true
+      true
+    when :diff
+      emit_arxiv(' -- Original and rebuilt PDF text layout differs.', color: :red, bright: true, io: $stderr)
+      false
+    else
+      report_arxiv_pdf_text_failure(result)
+      false
     end
+  end
 
-    emit_arxiv(' -- Original and rebuilt PDF text layout differs.', color: :red, bright: true, io: $stderr)
-    false
+  def report_arxiv_pdf_text_failure(result)
+    msg = case result[:status]
+          when :missing_tool then "[FAIL] arXiv verification requires 'pdftotext' to compare PDF text."
+          when :missing_original then '[FAIL] arXiv verification could not find the fresh original PDF.'
+          when :missing_rebuilt then '[FAIL] arXiv verification could not find the rebuilt PDF.'
+          else '[FAIL] arXiv verification could not extract PDF text with pdftotext.'
+          end
+    emit_arxiv(msg, color: :red, bright: true, io: $stderr)
+    return unless result[:status] == :extract_failed
+
+    warn result[:original_err] unless result[:original_ok] || result[:original_err].to_s.empty?
+    warn result[:rebuilt_err] unless result[:rebuilt_ok] || result[:rebuilt_err].to_s.empty?
   end
 
   def verify_arxiv_authors_match(rebuilt_pdf)
@@ -502,70 +498,26 @@ class LatexArxivPackager
   end
 
   def verify_arxiv_pdf_visual_match(reference_pdf, rebuilt_pdf)
-    unless LaTeXUtils.command_available?('pdftoppm')
-      emit_arxiv("[FAIL] arXiv visual verification requires 'pdftoppm'.", color: :red, bright: true, io: $stderr)
-      return false
-    end
+    result = LaTeXPdfChecks.compare_visual(reference_pdf, rebuilt_pdf, dpi: 150, tmp_prefix: 'arxiv-visual')
+    return true if result[:status] == :match
 
-    paths = [reference_pdf, rebuilt_pdf]
-    unless paths.all? { |path| path && File.file?(path) && File.size(path).positive? }
-      emit_arxiv('[FAIL] arXiv visual verification could not find both PDFs.', color: :red, bright: true, io: $stderr)
-      return false
-    end
-    paths.map! { |path| File.expand_path(path) }
-
-    LeeniTmp.mktmpdir('arxiv-visual') do |tmpdir|
-      rendered = paths.each_with_index.map { |pdf, idx| render_arxiv_pdf_pages(pdf, File.join(tmpdir, idx.to_s)) }
-      return false unless rendered.all?
-
-      compare_rendered_pages(rendered[0], rendered[1])
-    end
+    emit_arxiv(arxiv_visual_failure_message(result), color: :red, bright: true, io: $stderr)
+    false
   end
 
-  def compare_rendered_pages(original_pages, rebuilt_pages)
-    unless original_pages.size == rebuilt_pages.size
-      emit_arxiv("[FAIL] arXiv visual verification page count differs (#{original_pages.size} vs #{rebuilt_pages.size}).",
-                 color: :red, bright: true, io: $stderr)
-      return false
+  def arxiv_visual_failure_message(result)
+    case result[:status]
+    when :missing_tool then "[FAIL] arXiv visual verification requires 'pdftoppm'."
+    when :missing_file then '[FAIL] arXiv visual verification could not find both PDFs.'
+    when :page_count_diff
+      "[FAIL] arXiv visual verification page count differs (#{result[:original_count]} vs #{result[:rebuilt_count]})."
+    when :page_diff then "[FAIL] arXiv visual verification differs on page #{result[:page]}."
+    when :render_failed
+      detail = result[:error].to_s.empty? ? '' : ": #{result[:error]}"
+      "[FAIL] arXiv visual verification could not render #{File.basename(result[:pdf])} with pdftoppm#{detail}."
+    when :no_pages then "[FAIL] arXiv visual verification rendered no pages for #{File.basename(result[:pdf])}."
+    else "[FAIL] arXiv visual verification could not run pdftoppm: #{result[:error]}"
     end
-    return false if original_pages.empty?
-
-    original_pages.each_with_index do |original, index|
-      rebuilt = rebuilt_pages[index]
-      next if FileUtils.compare_file(original, rebuilt)
-
-      emit_arxiv("[FAIL] arXiv visual verification differs on page #{index + 1}.", color: :red, bright: true, io: $stderr)
-      return false
-    end
-    true
-  end
-
-  def render_arxiv_pdf_pages(pdf, directory)
-    FileUtils.mkdir_p(directory)
-    prefix = File.join(directory, 'page')
-    output, status = Open3.capture2e('pdftoppm', '-r', '150', LeeniPlatform.safe_arg_path(pdf), prefix)
-    unless status.success?
-      detail = output.to_s.strip
-      detail = ": #{detail}" unless detail.empty?
-      emit_arxiv("[FAIL] arXiv visual verification could not render #{File.basename(pdf)} with pdftoppm#{detail}.",
-                 color: :red, bright: true, io: $stderr)
-      return nil
-    end
-
-    pages = Dir.glob("#{File.basename(prefix)}-*.ppm", base: File.dirname(prefix))
-               .map { |rel| File.join(File.dirname(prefix), rel) }
-               .select { |path| File.file?(path) }
-    pages.sort_by! { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
-    if pages.empty? || pages.any? { |path| File.empty?(path) }
-      emit_arxiv("[FAIL] arXiv visual verification rendered no pages for #{File.basename(pdf)}.",
-                 color: :red, bright: true, io: $stderr)
-      return nil
-    end
-    pages
-  rescue SystemCallError => e
-    emit_arxiv("[FAIL] arXiv visual verification could not run pdftoppm: #{e.message}",
-               color: :red, bright: true, io: $stderr)
-    nil
   end
 
   def count_zip_entries(zip_filename)

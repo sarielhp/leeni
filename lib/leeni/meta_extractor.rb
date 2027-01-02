@@ -11,6 +11,7 @@ require 'open3'
 require_relative 'arxiv_abstract'
 require_relative 'document_sources'
 require_relative 'flattener'
+require_relative 'pdf_checks'
 require_relative 'platform'
 require_relative 'tex_conditionals'
 require_relative 'tex_lex'
@@ -525,10 +526,8 @@ module LaTeXMetaExtractor
   end
 
   def self.extract_page_count(pdf_path, log_path)
-    if pdf_path && File.file?(pdf_path) && LaTeXUtils.command_available?('pdfinfo')
-      out, _err, status = Open3.capture3('pdfinfo', LeeniPlatform.safe_arg_path(pdf_path))
-      return Regexp.last_match(1).to_i if status.success? && out =~ /^Pages:\s*(\d+)/
-    end
+    pages = LaTeXPdfChecks.pdf_page_count(pdf_path, default: nil)
+    return pages if pages
 
     if log_path && File.file?(log_path)
       content = LaTeXUtils.safe_read(log_path)

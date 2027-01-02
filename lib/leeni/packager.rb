@@ -12,6 +12,7 @@ require 'json'
 require 'open3'
 require 'rbconfig'
 require_relative 'tmp_space'
+require_relative 'pdf_checks'
 require_relative 'flattener'
 require_relative 'packaging_shared'
 
@@ -445,63 +446,44 @@ class LatexPackager
   end
 
   def verify_pdf_visual_match(original, rebuilt)
-    unless LaTeXUtils.command_available?('pdftoppm')
-      warn Rainbow("[FAIL] --zip-alone verification requires 'pdftoppm'.").red.bright
-      return false
+    result = LaTeXPdfChecks.compare_visual(original, rebuilt, dpi: 150, tmp_prefix: 'zip-visual')
+    if result[:status] == :match
+      puts Rainbow(' -- All PDF pages match visually at 150 dpi.').green
+      return true
     end
 
-    LeeniTmp.mktmpdir('zip-visual') do |directory|
-      pages = [original, rebuilt].each_with_index.map do |pdf, index|
-        prefix = File.join(directory, "pdf#{index}")
-        output, status = Open3.capture2e('pdftoppm', '-r', '150', LeeniPlatform.safe_arg_path(pdf), prefix)
-        unless status.success?
-          warn Rainbow("[FAIL] Could not render PDF for verification: #{output}").red.bright
-          return false
-        end
-        Dir.glob("#{File.basename(prefix)}-*.ppm", base: File.dirname(prefix))
-           .map { |rel| File.join(File.dirname(prefix), rel) }
-           .sort_by { |path| path[/-(\d+)\.ppm\z/, 1].to_i }
-      end
-      matching = !pages[0].empty? && pages[0].size == pages[1].size &&
-                 pages[0].zip(pages[1]).all? { |left, right| File.size(left).positive? && FileUtils.compare_file(left, right) }
-      unless matching
-        warn Rainbow("[FAIL] Rebuilt PDF pages differ visually from #{@bfilename}.pdf.").red.bright
-        return false
-      end
-      puts Rainbow(' -- All PDF pages match visually at 150 dpi.').green
-      true
-    end
-  rescue SystemCallError => e
-    warn Rainbow("[FAIL] Could not compare PDF pages: #{e.message}").red.bright
+    msg = case result[:status]
+          when :missing_tool then "[FAIL] --zip-alone verification requires 'pdftoppm'."
+          when :render_failed then "[FAIL] Could not render PDF for verification: #{result[:error]}"
+          when :render_error then "[FAIL] Could not compare PDF pages: #{result[:error]}"
+          else "[FAIL] Rebuilt PDF pages differ visually from #{@bfilename}.pdf."
+          end
+    warn Rainbow(msg).red.bright
     false
   end
 
   def verify_pdf_diff(orig_pdf, new_pdf)
-    unless LaTeXUtils.command_available?('pdftotext')
+    result = LaTeXPdfChecks.compare_text(orig_pdf, new_pdf)
+    case result[:status]
+    when :missing_tool
       if @options[:zip_alone]
         warn Rainbow("[FAIL] --zip-alone verification requires 'pdftotext'.").red.bright
         return false
       end
       puts Rainbow(" -- PDF text comparison skipped: 'pdftotext' is unavailable.").yellow
-      return true
-    end
-
-    unless File.file?(orig_pdf) && File.file?(new_pdf)
+      true
+    when :missing_original, :missing_rebuilt
       warn Rainbow(" -- PDF text comparison failed: #{@bfilename}.pdf or the rebuilt PDF is missing.").red.bright
-      return false
-    end
-
-    t1, s1 = Open3.capture2e('pdftotext', '-layout', LeeniPlatform.safe_arg_path(orig_pdf), '-')
-    t2, s2 = Open3.capture2e('pdftotext', '-layout', LeeniPlatform.safe_arg_path(new_pdf), '-')
-    return false unless s1.success? && s2.success?
-
-    if t1 == t2
+      false
+    when :match
       puts Rainbow(" -- Text layout exact match confirmed between #{@bfilename}.pdf and the --no-env rebuild.").green
-      return true
+      true
+    when :diff
+      warn Rainbow(" -- PDF text layout differs between #{@bfilename}.pdf and the --no-env rebuild.").red.bright
+      false
+    else
+      false
     end
-
-    warn Rainbow(" -- PDF text layout differs between #{@bfilename}.pdf and the --no-env rebuild.").red.bright
-    false
   end
 
   def sandbox_environment(tmpdir)

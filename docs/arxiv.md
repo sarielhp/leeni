@@ -21,7 +21,7 @@ l --arxiv --meta paper.tex
 
 This creates:
 - `arxiv_<document>.zip`: Sanitized, flattened archive ready for arXiv upload.
-- `arxiv_<document>_meta.txt`: Formatted metadata (when `--meta` is used).
+- `arxiv_<document>_meta.txt`: Formatted metadata (written by both `--arxiv` and `--meta`).
 
 > [!NOTE]
 > For preparing publisher/journal archives (IEEE, Springer, Elsevier) that require flat `.tex` files without stripping comments or applying arXiv-specific constraints, use `--zip-flat`. See [Packaging Modes Comparison](advanced_topics.md#packaging-modes-comparison).
@@ -46,7 +46,7 @@ arXiv prefers a single `.tex` file or a shallow hierarchy. The flattener (`LaTeX
 
 ### Active Figure Discovery
 - Queries the LaTeX compiler recorder (`.fls`) to identify graphics files actually loaded during compilation.
-- Packages only the necessary `.pdf`, `.png`, or `.jpg` figures.
+- Packages only the necessary `.pdf`, `.png`, `.jpg`, or `.eps` figures.
 - Strictly excludes raw figure sources (`.fig`, `.ipe`, `.svg`, `.asy`, `.gp`, `.gnuplot`, `.py`, `.R`) and backup copies (`*.bak`, `figs/bak/`).
 
 ### Bibliography Sources
@@ -73,6 +73,8 @@ Before finalizing the package, `leeni` tests the generated zip inside an isolate
    - Use `--no-arxiv-verify` to skip sandbox verification entirely.
 4. **Author Verification**: Parses expected author names from the TeX source and verifies that each author appears on the first page of the generated PDF. Normalizes accents, umlauts, whitespace, and punctuation. Identifies near-match misspellings via edit distance.
 
+Once all checks pass, any stale `arxiv_<document>.zip.unverified` left from an earlier failed run is removed.
+
 ---
 
 ## 4. Metadata Extraction (`--meta`)
@@ -84,10 +86,10 @@ l --meta paper.tex
 ```
 
 Output is saved to `arxiv_<document>_meta.txt` and contains:
-- **Title**: Clean plaintext title with TeX formatting stripped.
+- **Title**: ASCII-compatible title with document macros expanded and inline MathJax (`$...$`) preserved.
 - **Authors**: Comma-separated author list.
-- **Abstract**: ASCII-compatible, comment-free abstract. Standard MathJax inline TeX (`$...$`) is preserved, and paragraph breaks are formatted to match arXiv's required indentation.
-- **Submission Comments**: Automatically calculated page count and figure count (e.g. `12 pages, 6 figures`).
+- **Abstract**: ASCII-compatible, comment-free abstract with macros from `\input`/`\include` files and local `.sty` files expanded into standard inline MathJax (`$...$`), and paragraph breaks formatted with arXiv's leading-space convention. Emits `[WARN]` diagnostics for length over 1,920 characters, non-ASCII characters, unbalanced `$` or braces inside math, `\cite`/`\ref` commands, or macros outside the standard arXiv MathJax allowlist.
+- **Submission Comments**: Deduplicated figure count (from `.fls`) and page count (e.g. `12 pages, 6 figures.`).
 
 ---
 

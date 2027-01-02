@@ -4,6 +4,7 @@
 require_relative 'test_env'
 require 'minitest/autorun'
 require 'open3'
+require 'tmpdir'
 require_relative '../tools/tooling'
 
 class TestBump < Minitest::Test
@@ -31,6 +32,37 @@ class TestBump < Minitest::Test
       out, status = Open3.capture2e(File.expand_path("../tools/#{name}", __dir__), '--help')
       assert status.success?, out
       assert_match(%r{\AUsage: tools/#{name}}, out)
+    end
+  end
+
+  def test_publish_syncs_tracking_ref_and_ignores_missing_remote
+    Dir.mktmpdir('bump-sync-') do |dir|
+      remote = File.join(dir, 'origin.git')
+      clone = File.join(dir, 'work')
+      assert system('git', 'init', '--bare', '-b', 'master', remote, out: File::NULL, err: File::NULL)
+      assert system('git', 'clone', remote, clone, out: File::NULL, err: File::NULL)
+      Dir.chdir(clone) do
+        assert system('git', 'config', 'user.email', 'test@example.com')
+        assert system('git', 'config', 'user.name', 'Test')
+        File.write('README.md', "init\n")
+        assert system('git', 'add', 'README.md')
+        assert system('git', 'commit', '-m', 'init', out: File::NULL)
+        assert system('git', 'push', '-u', 'origin', 'master', out: File::NULL, err: File::NULL)
+
+        File.write('README.md', "release\n")
+        assert system('git', 'commit', '-am', 'release', out: File::NULL)
+        destination, ref, remote_name = Tooling.upstream
+        commit = Tooling.head
+        data = { version: '1.0.1', commit: commit, destination: destination, ref: ref, remote: remote_name, tag: 'v1.0.1' }
+        capture_io { Tooling.publish(data) }
+
+        tracking, = Open3.capture2('git', 'rev-parse', 'refs/remotes/origin/master')
+        assert_equal commit, tracking.strip
+        status, = Open3.capture2('git', 'status', '-sb')
+        refute_includes status, 'ahead'
+
+        assert_nil Tooling.sync_tracking_ref(destination: destination, ref: ref, commit: commit)
+      end
     end
   end
 end

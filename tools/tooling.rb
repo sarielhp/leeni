@@ -212,7 +212,7 @@ module Tooling
     destinations = git('remote', 'get-url', '--push', '--all', remote).lines.map(&:strip)
     raise 'release requires one upstream push destination' unless destinations.length == 1
 
-    [destinations.first, ref]
+    [destinations.first, ref, remote]
   end
 
   def version
@@ -245,14 +245,14 @@ module Tooling
       raise 'unfinished release; inspect local state and use tools/bump --resume, or --abandon if nothing was published'
     end
 
-    destination, ref = upstream
+    destination, ref, remote = upstream
     _, current = version
     raise 'bump requires a clean working tree' unless git('status', '--porcelain').empty?
 
     updated = next_version(current, level)
     tag = ToolSettings::RELEASE_TAG ? "v#{updated}" : nil
     release_tag_absent(tag, destination) if tag
-    data = { base: head, version: updated, destination: destination, ref: ref, tag: tag }
+    data = { base: head, version: updated, destination: destination, ref: ref, remote: remote, tag: tag }
     data[:milestone] = Language.next_milestone
     File.write(state_path('release'), JSON.generate(data))
     Language.update_version(updated)
@@ -378,9 +378,22 @@ module Tooling
       actual = git('ls-remote', '--exit-code', data.fetch(:destination), "refs/tags/#{data[:tag]}^{}").split.first
       raise "remote tag mismatch: #{actual.inspect}" unless actual == data.fetch(:commit)
     end
+    sync_tracking_ref(data)
     FileUtils.rm_f(state_path('verification'))
     FileUtils.rm_f(state_path('release'))
     puts "Released #{data.fetch(:version)}: branch and requested tag pushed and verified"
+  end
+
+  def sync_tracking_ref(data)
+    remote = data[:remote].to_s
+    ref = data[:ref].to_s
+    return if remote.empty? || !ref.start_with?('refs/heads/')
+
+    destinations = git('remote', 'get-url', '--push', '--all', remote).lines.map(&:strip)
+    return unless destinations == [data.fetch(:destination)]
+
+    tracking = "refs/remotes/#{remote}/#{ref.delete_prefix('refs/heads/')}"
+    git('update-ref', tracking, data.fetch(:commit))
   end
 
   def install(link: false, names: [])

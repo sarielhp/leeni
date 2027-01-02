@@ -410,4 +410,47 @@ class TestArxivSupport < Minitest::Test
       end
     end
   end
+
+  def test_verified_arxiv_run_removes_stale_unverified_archive
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p('junk')
+        File.write('paper.tex',
+                   "\\documentclass{article}\n\\title{T}\n\\author{Jane Doe}\n" \
+                   "\\begin{document}\\begin{abstract}Hi.\\end{abstract}\\end{document}\n")
+        File.write('paper.pdf', 'PDF-DUMMY')
+        File.write('junk/paper.fls', "INPUT ./paper.tex\n")
+        File.write('arxiv_paper.zip.unverified', 'old failed zip')
+
+        builder = LatexBuilder.new('paper.tex', { junk_dir: 'junk' })
+        packager = LatexArxivPackager.new(builder, { arxiv_verify: true })
+        capture_io do
+          builder.stub(:run_in_current_directory!, true) do
+            packager.stub(:verify_arxiv_sandbox!, true) { assert packager.package! }
+          end
+        end
+        assert File.file?('arxiv_paper.zip')
+        refute File.exist?('arxiv_paper.zip.unverified')
+
+        File.write('arxiv_paper.zip.unverified', 'keep when unverified')
+        skip_packager = LatexArxivPackager.new(builder, { arxiv_verify: false })
+        capture_io do
+          builder.stub(:run_in_current_directory!, true) { assert skip_packager.package! }
+        end
+        assert File.file?('arxiv_paper.zip.unverified')
+
+        FileUtils.rm_f('arxiv_paper.zip.unverified')
+        target = File.join(dir, 'keep_target')
+        File.write(target, 'do not delete')
+        File.symlink(target, 'arxiv_paper.zip.unverified')
+        capture_io do
+          builder.stub(:run_in_current_directory!, true) do
+            packager.stub(:verify_arxiv_sandbox!, true) { assert packager.package! }
+          end
+        end
+        assert File.symlink?('arxiv_paper.zip.unverified')
+        assert_equal 'do not delete', File.read(target)
+      end
+    end
+  end
 end

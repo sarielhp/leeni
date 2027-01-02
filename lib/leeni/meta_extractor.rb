@@ -50,8 +50,9 @@ module LaTeXMetaExtractor
 
   def self.extract(main_tex, base_dir: '.', pdf_path: nil, fls_path: nil, log_path: nil, extra_comments: nil)
     raw_content = LaTeXUtils.safe_read(File.join(base_dir, main_tex))
-    definitions = definitions_source(main_tex, base_dir)
+    definitions = definitions_source(main_tex, base_dir, fls_path: fls_path)
     title = extract_title(raw_content, definitions: definitions)
+    title_form = extract_title_for_arxiv(raw_content, definitions: definitions)
     authors = extract_authors(raw_content, definitions: definitions)
     raw_abstract = abstract_source(raw_content, definitions: definitions)
     abstract = extract_abstract(raw_content, definitions: definitions)
@@ -62,6 +63,7 @@ module LaTeXMetaExtractor
 
     {
       title: title,
+      title_form: title_form,
       authors: authors,
       abstract: abstract,
       abstract_form: abstract_form,
@@ -129,62 +131,7 @@ module LaTeXMetaExtractor
 
   # Single-pass O(n) stack unwrapper/stripper mutating `str` in place.
   def self.unwrap_macros(str, macros, replace_with_inner: false)
-    return str if macros.empty? || !str.include?('\\')
-
-    open_re = /\G\\(?:#{Regexp.union(macros).source})(?![A-Za-z@])\s*\{/
-    mode = replace_with_inner ? :unwrap : :strip
-    str.replace(unwrap_macros_scan(str, open_re, mode))
-  end
-
-  def self.unwrap_macros_scan(str, open_re, mode)
-    frames = []
-    buf = +''
-    i = 0
-    len = str.length
-    while i < len
-      ch = str[i]
-      if ch == '\\'
-        i, buf = consume_unwrap_backslash(str, i, open_re, mode, frames, buf)
-      elsif ch == '{'
-        frames << [buf, :keep, '{']
-        buf = +''
-        i += 1
-      elsif ch == '}' && frames.any?
-        buf = close_unwrap_frame(frames.pop, buf)
-        i += 1
-      else
-        next_special = str.index(/[\\{}]/, i) || len
-        buf << str[i...next_special]
-        i = next_special
-      end
-    end
-    buf = close_unclosed_frame(frames.pop, buf) while frames.any?
-    buf
-  end
-
-  def self.consume_unwrap_backslash(str, idx, open_re, mode, frames, buf)
-    m = open_re.match(str, idx)
-    if m && m.begin(0) == idx
-      frames << [buf, mode, m[0]]
-      [m.end(0), +'']
-    else
-      buf << str[idx, 2]
-      [idx + 2, buf]
-    end
-  end
-
-  def self.close_unwrap_frame(frame, buf)
-    prev, frame_mode, prefix = frame
-    case frame_mode
-    when :keep then prev << prefix << buf << '}'
-    when :unwrap then prev << buf
-    when :strip then prev
-    end
-  end
-
-  def self.close_unclosed_frame(frame, buf)
-    prev, _mode, prefix = frame
-    prev << prefix << buf
+    LaTeXArxivAbstract.unwrap_macros_inplace(str, macros, unwrap: replace_with_inner)
   end
 
   def self.clean_latex_formatting(text)
@@ -259,18 +206,72 @@ module LaTeXMetaExtractor
     clean.gsub(/\s+/, ' ').strip
   end
 
+  def self.extract_title_for_arxiv(content, definitions: content)
+    raw = find_macro_content(prepare_active_source(content, definitions), 'title')
+    return 'Untitled' if raw.nil? || raw.strip.empty?
+
+    LaTeXArxivAbstract.format_for_arxiv(raw, defs: extract_macro_defs(definitions)).gsub(/\s+/, ' ').strip
+  end
+
   def self.extract_authors(content, definitions: content)
     names = extract_author_names(content, definitions: definitions)
     names.empty? ? 'Unknown' : names.join(', ')
   end
 
-  # The main file with its \input and \include files inlined, comments kept,
-  # so macros defined in a preamble file are seen; the file alone when it
-  # cannot be flattened.
-  def self.definitions_source(main_tex, base_dir = '.')
-    LaTeXFlattener.flatten(main_tex, base_dir, nil, strip_comments: false)
-  rescue StandardError
-    LaTeXUtils.safe_read(File.join(base_dir, main_tex))
+  STYLE_SEARCH_DIRS = ['', 'styles', 'macros', 'pkg', 'packages'].freeze
+  MAX_LOCAL_STY_BYTES = 131_072
+  PACKAGE_LOAD_RE = /\\(?:use|Require)package\*?(?:\[[^\]]*\])?\{([^}]+)\}/
+
+  # The main file with its \input, \include, and local project .sty files
+  # inlined, comments kept, so macros in preamble/style files are seen.
+  def self.definitions_source(main_tex, base_dir = '.', fls_path: nil)
+    source = begin
+      LaTeXFlattener.flatten(main_tex, base_dir, nil, strip_comments: false)
+    rescue StandardError
+      LaTeXUtils.safe_read(File.join(base_dir, main_tex))
+    end
+    styles = local_style_sources(source, base_dir, fls_path)
+    styles.empty? ? source : "#{styles.join("\n")}\n#{source}"
+  end
+
+  def self.local_style_sources(source, base_dir, fls_path)
+    real_base = File.realpath(base_dir)
+    paths = fls_style_paths(fls_path, base_dir) + package_style_paths(source, base_dir)
+    seen = {}
+    paths.filter_map { |path| read_local_style(path, real_base, seen) }
+  rescue SystemCallError
+    []
+  end
+
+  def self.fls_style_paths(fls_path, base_dir)
+    return [] unless fls_path && File.file?(fls_path)
+
+    LaTeXUtils.safe_read(fls_path).each_line.filter_map do |line|
+      next unless line.start_with?('INPUT ')
+
+      raw = line.delete_prefix('INPUT ').strip
+      File.expand_path(raw, base_dir) if raw.end_with?('.sty') && !LaTeXUtils.system_tex_file?(raw)
+    end
+  end
+
+  def self.package_style_paths(source, base_dir)
+    names = strip_tex_comments(LeeniTexLex.scrub_utf8(source)).scan(PACKAGE_LOAD_RE).flat_map { |m| m[0].split(',') }
+    names.map(&:strip).reject(&:empty?).flat_map do |pkg|
+      STYLE_SEARCH_DIRS.map { |dir| File.expand_path(File.join(dir, "#{pkg}.sty"), base_dir) }
+    end
+  end
+
+  def self.read_local_style(path, real_base, seen)
+    return nil unless File.file?(path) && !LaTeXUtils.system_tex_file?(path)
+    return nil if File.basename(path).match?(/\A(?:biblatex|blx-)/i)
+
+    real = File.realpath(path)
+    return nil if seen[real] || !LeeniPlatform.inside?(real, real_base) || File.size(real) > MAX_LOCAL_STY_BYTES
+
+    seen[real] = true
+    LaTeXUtils.safe_read(real)
+  rescue SystemCallError
+    nil
   end
 
   # A % not escaped by an odd run of backslashes starts a comment, which also
@@ -727,7 +728,7 @@ module LaTeXMetaExtractor
   def self.format_meta_txt(meta)
     out = []
     out << 'Title:'
-    out << meta[:title]
+    out << (meta[:title_form] || meta[:title])
     out << ''
     out << 'Authors:'
     out << meta[:authors]

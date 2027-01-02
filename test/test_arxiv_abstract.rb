@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require_relative 'test_env'
+require 'fileutils'
 require 'minitest/autorun'
 require 'timeout'
 require 'tmpdir'
@@ -141,6 +142,66 @@ class TestArxivAbstract < Minitest::Test
       meta = LaTeXMetaExtractor.extract('paper.tex', base_dir: dir)
       assert(meta[:abstract_warnings].any? { |w| w.include?('\cite') })
       assert(meta[:abstract_warnings].any? { |w| w.include?('\unknownmacro') })
+    end
+  end
+
+  def test_extended_mathjax_commands_pass_validation
+    math = '$\lfloor n/2 \rfloor + \lceil m/2 \rceil = \langle x, y \rangle \lvert z \rvert ' \
+           '\leqslant \geqslant \coloneqq \xrightarrow{f} \lesssim \cancel{a} \dotsb$'
+    assert_empty LaTeXArxivAbstract.validate(math)
+  end
+
+  def test_extract_title_for_arxiv_expands_macros_and_preserves_extract_title
+    source = <<~'TEX'
+      \renewcommand{\Re}{\mathbb{R}}
+      \newcommand{\eps}{\varepsilon}
+      \newcommand{\DiskANN}{DiskANN\xspace}
+      \title{Fast \DiskANN in $\Re^d$ with $\eps$-error\thanks{Draft note}}
+      \begin{document}
+      \end{document}
+    TEX
+    title_form = LaTeXMetaExtractor.extract_title_for_arxiv(source)
+    assert_equal 'Fast DiskANN in $\mathbb{R}^d$ with $\varepsilon$-error', title_form
+    assert_equal Encoding::US_ASCII, title_form.encoding
+
+    meta = { title: 'Unicode α ≤ β', title_form: title_form, authors: 'A', abstract_form: 'Body.' }
+    assert_includes LaTeXMetaExtractor.format_meta_txt(meta), "Title:\n#{title_form}\n"
+
+    plain_title = LaTeXMetaExtractor.extract_title('\title{Fast $\alpha \le \beta$ in $\mathbb{R}^d$}')
+    assert_equal 'Fast α ≤ β in R^d', plain_title
+  end
+
+  def test_definitions_source_includes_local_styles_and_ignores_outside_or_biblatex
+    Dir.mktmpdir('local-sty-') do |dir|
+      Dir.mktmpdir('outside-sty-') do |outside|
+        FileUtils.mkdir_p(File.join(dir, 'styles'))
+        File.write(File.join(dir, 'styles', 'localmacros.sty'), <<~'TEX')
+          \newcommand{\StyThanks}[1]{\thanks{Grant #1}}
+          \newcommand{\StyEps}{\varepsilon}
+        TEX
+        File.write(File.join(dir, 'biblatex.sty'), "\\newcommand{\\BlxMacro}{BAD}\n")
+        File.write(File.join(outside, 'secret.sty'), "\\newcommand{\\Secret}{BAD}\n")
+        File.symlink(File.join(outside, 'secret.sty'), File.join(dir, 'styles', 'secret.sty'))
+        File.write(File.join(dir, 'viafls.sty'), "\\newcommand{\\FlsMacro}{\\mathbb{Z}}\n")
+        fls = File.join(dir, 'paper.fls')
+        File.write(fls, "INPUT ./viafls.sty\nINPUT #{File.join(dir, 'biblatex.sty')}\n")
+        File.write(File.join(dir, 'paper.tex'), <<~'TEX')
+          \documentclass{article}
+          \usepackage{localmacros,secret,biblatex}
+          \author{Ada Lovelace\StyThanks{12345}}
+          \begin{document}
+          \begin{abstract}Over $\FlsMacro$ with $\StyEps$.\end{abstract}
+          \end{document}
+        TEX
+
+        defs = LaTeXMetaExtractor.definitions_source('paper.tex', dir, fls_path: fls)
+        refute_includes defs, '\BlxMacro'
+        refute_includes defs, '\Secret'
+        assert_equal ['Ada Lovelace'], LaTeXMetaExtractor.extract_author_names(File.read(File.join(dir, 'paper.tex')),
+                                                                               definitions: defs)
+        meta = LaTeXMetaExtractor.extract('paper.tex', base_dir: dir, fls_path: fls)
+        assert_equal 'Over $\mathbb{Z}$ with $\varepsilon$.', meta[:abstract_form]
+      end
     end
   end
 end

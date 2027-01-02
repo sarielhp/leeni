@@ -80,38 +80,58 @@ module LaTeXArxivAbstract
 
   MATHJAX_RELATIONS = %w[
     le leq ge geq ne neq eq equiv approx sim simeq cong propto asymp doteq
-    in notin ni subset subseteq supset supseteq subsetneq supsetneq sqsubset
-    sqsubseteq sqsupset sqsupseteq prec preceq succ succeq ll gg mid nmid
-    parallel perp models vdash dashv bowtie join
+    leqslant geqslant leqq geqq lessapprox gtrapprox lesssim gtrsim coloneqq
+    eqqcolon triangleq nless ngtr nleq ngeq nleqslant ngeqslant nsubseteq
+    nsupseteq ncong nsim nparallel vDash Vdash nvdash nvDash lll ggg lt gt
+    colon in notin ni subset subseteq supset supseteq subsetneq supsetneq
+    sqsubset sqsubseteq sqsupset sqsupseteq prec preceq succ succeq ll gg
+    mid nmid parallel perp models vdash dashv bowtie join
   ].freeze
 
   MATHJAX_ARROWS_SYMBOLS = %w[
     to gets rightarrow leftarrow mapsto longrightarrow longleftarrow
-    longmapsto Rightarrow Leftarrow Leftrightarrow
-    leftrightarrow implies iff impliedby uparrow downarrow updownarrow
-    nearrow searrow swarrow nwarrow hookrightarrow hookleftarrow
-    cdot times div pm mp oplus ominus otimes oslash odot cup cap setminus
-    bigcirc circ bullet star ast wedge vee neg lnot forall exists
-    nexists emptyset varnothing infty partial nabla aleph beth ell hbar wp
-    Re Im angle triangle square diamond dagger ddagger top bot sharp flat
-    natural prime backslash
+    longmapsto Rightarrow Leftarrow Leftrightarrow leftrightarrow implies
+    iff impliedby uparrow downarrow updownarrow nearrow searrow swarrow
+    nwarrow hookrightarrow hookleftarrow xrightarrow xleftarrow xRightarrow
+    xLeftarrow xleftrightarrow xLeftrightarrow xhookrightarrow xhookleftarrow
+    xmapsto xlongequal twoheadrightarrow twoheadleftarrow rightarrowtail
+    leftarrowtail rightleftharpoons leftrightharpoons leadsto cdot times div
+    pm mp oplus ominus otimes oslash odot cup cap setminus smallsetminus
+    biguplus uplus sqcap sqcup bigcirc circ bullet star ast wedge vee lor
+    land neg lnot forall exists nexists emptyset varnothing infty partial
+    nabla aleph beth ell hbar wp imath jmath Re Im angle triangle square
+    blacksquare Box Diamond lozenge blacklozenge diamond triangleleft
+    triangleright bigtriangleup bigtriangledown dagger ddagger top bot sharp
+    flat natural prime complement surd
+  ].freeze
+
+  MATHJAX_DELIMITERS = %w[
+    left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr
+    Biggl Biggr bigm Bigm biggm Biggm langle rangle lfloor rfloor lceil
+    rceil lvert rvert lVert rVert vert Vert lbrace rbrace lbrack rbrack
+    lparen rparen ulcorner urcorner llcorner lrcorner backslash
   ].freeze
 
   MATHJAX_LAYOUT_ACCENTS = %w[
     frac tfrac dfrac cfrac binom tbinom dbinom choose sqrt root overline
     underline widehat widetilde tilde hat bar vec dot ddot dddot breve check
-    acute grave overbrace underbrace stackrel overset underset substack
-    left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr
-    Biggl Biggr bigm Bigm biggm Biggm phantom hphantom vphantom smash
-    quad qquad space enspace thinspace negthinspace not
-    dots ldots cdots vdots ddots
-    begin end matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases
-    aligned gathered split color textcolor
+    acute grave overbrace underbrace overrightarrow overleftarrow
+    overleftrightarrow underrightarrow underleftarrow underleftrightarrow
+    stackrel overset underset substack sideset cancel bcancel xcancel
+    phantom hphantom vphantom smash displaystyle textstyle scriptstyle
+    scriptscriptstyle limits nolimits mbox hbox mathord mathbin mathrel
+    mathopen mathclose mathpunct mathop mathinner strut mathstrut kern mkern
+    mskip hspace vspace medspace thickspace quad qquad space enspace
+    thinspace negthinspace not cr newline notag nonumber tag dots ldots
+    cdots vdots ddots dotsc dotsb dotsm dotsi dotso begin end matrix pmatrix
+    bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases aligned gathered split
+    color textcolor
   ].freeze
 
   MATHJAX_COMMANDS = (
     MATHJAX_GREEK + MATHJAX_FONTS_TEXT + MATHJAX_OPERATORS +
-    MATHJAX_RELATIONS + MATHJAX_ARROWS_SYMBOLS + MATHJAX_LAYOUT_ACCENTS
+    MATHJAX_RELATIONS + MATHJAX_ARROWS_SYMBOLS + MATHJAX_DELIMITERS +
+    MATHJAX_LAYOUT_ACCENTS
   ).uniq.to_h { |cmd| [cmd, true] }.freeze
 
   def self.format_for_arxiv(raw, defs: {})

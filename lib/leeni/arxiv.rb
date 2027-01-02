@@ -63,6 +63,7 @@ class LatexArxivPackager
       write_arxiv_metadata(metadata_candidate)
       File.rename(candidate, zip_filename)
       File.rename(metadata_candidate, meta_filename)
+      remove_stale_unverified(zip_filename) if @options[:arxiv_verify] != false
       file_count = count_zip_entries(zip_filename)
       announce_arxiv_completion(zip_filename, meta_filename, file_count)
       true
@@ -78,6 +79,11 @@ class LatexArxivPackager
     emit_arxiv("[FAIL] Verification failed (do not submit it); saved #{quarantined}.",
                color: :red, bright: true, io: $stderr)
     false
+  end
+
+  def remove_stale_unverified(zip_filename)
+    unverified = "#{zip_filename}.unverified"
+    FileUtils.rm_f(unverified) if File.file?(unverified) && !File.symlink?(unverified)
   end
 
   def ensure_compiled!
@@ -407,8 +413,9 @@ class LatexArxivPackager
 
   def verify_arxiv_authors_match(rebuilt_pdf)
     source = LaTeXUtils.safe_read(@filename)
-    authors = LaTeXMetaExtractor.extract_author_names(source,
-                                                      definitions: LaTeXMetaExtractor.definitions_source(@filename))
+    fls_path = @builder ? build_artifact('fls') : nil
+    definitions = LaTeXMetaExtractor.definitions_source(@filename, '.', fls_path: fls_path)
+    authors = LaTeXMetaExtractor.extract_author_names(source, definitions: definitions)
     if authors.empty?
       message = '[FAIL] arXiv verification could not extract any authors from the original source. ' \
                 'Add a non-empty \\author declaration.'

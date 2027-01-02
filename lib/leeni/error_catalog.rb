@@ -43,9 +43,10 @@ module LaTeXErrorCatalog
   }.freeze
 
   def self.suggest_command(raw_tok, file: nil, macro: nil, junk_dir: nil)
-    return 'Undefined command; check spelling or \\usepackage' if raw_tok.nil? || raw_tok.empty?
+    raw = LeeniTexLex.scrub_utf8(raw_tok)
+    return 'Undefined command; check spelling or \\usepackage' if raw.empty?
 
-    cmd = raw_tok.to_s.strip.sub(/\A\\/, '')
+    cmd = raw.strip.sub(/\A\\/, '')
     return "Undefined command '\\#{cmd}'; check spelling or \\usepackage" if cmd.empty?
 
     macro_ctx = macro ? " (in expansion of '#{macro}')" : ''
@@ -73,6 +74,7 @@ module LaTeXErrorCatalog
   # Remembered per command: a broken preamble reports the same few undefined
   # commands hundreds of times, and the log of a failed pass is read repeatedly.
   def self.find_closest_command(cmd, project_macros = [])
+    cmd = LeeniTexLex.scrub_utf8(cmd)
     return nil if cmd.length < 3
 
     @closest_commands.clear if @closest_commands.size >= MAX_CLOSEST_CACHE
@@ -201,7 +203,7 @@ module LaTeXErrorCatalog
     # Pass 1: Look for the undefined token itself on preceding lines
     if token && !token.empty?
       start_search.downto(min_search) do |i|
-        pos = cs_index(lines[i], token)
+        pos = cs_index(LaTeXUtils.strip_latex_comments(lines[i].to_s), token)
         return [i + 1, pos + 1] if pos
       end
     end
@@ -209,7 +211,7 @@ module LaTeXErrorCatalog
     # Pass 2: If inside a macro expansion, look for the enclosing macro on preceding lines
     if macro && !macro.empty?
       start_search.downto(min_search) do |i|
-        pos = cs_index(lines[i], macro)
+        pos = cs_index(LaTeXUtils.strip_latex_comments(lines[i].to_s), macro)
         return [i + 1, pos + 1] if pos
       end
     end
@@ -223,12 +225,24 @@ module LaTeXErrorCatalog
   # (TeX.SE 394939). @ is a letter only where the name has one: \z undefined
   # is the \z of a \z@ written without \makeatletter (78474).
   def self.cs_index(line, name)
-    return nil if line.nil? || name.nil? || name.empty? || !line.include?(name)
+    return nil if line.nil? || name.nil? || name.empty?
+
+    line = LeeniTexLex.scrub_utf8(line)
+    name = LeeniTexLex.scrub_utf8(name)
+    return nil unless line.include?(name)
     return line.index(name) unless name.match?(/[A-Za-z@]\z/)
 
     letters = name.include?('@') ? '[A-Za-z@]' : '[A-Za-z]'
-    prefix = name.start_with?('\\') ? '(?<!\\\\)' : ''
-    line =~ /#{prefix}#{Regexp.escape(name)}(?!#{letters})/
+    pat = /#{Regexp.escape(name)}(?!#{letters})/
+    return line =~ pat unless name.start_with?('\\')
+
+    pos = -1
+    while (match = pat.match(line, pos + 1))
+      return match.begin(0) if LeeniTexLex.preceding_backslash_count(line, match.begin(0)).even?
+
+      pos = match.begin(0)
+    end
+    nil
   end
 
   # TeX breaks the error context line immediately after the offending token.
@@ -272,13 +286,16 @@ module LaTeXErrorCatalog
   end
 
   def self.parse_env_tags(line)
-    clean_line = LaTeXUtils.strip_latex_comments(line)
+    clean_line = LaTeXUtils.strip_latex_comments(LeeniTexLex.scrub_utf8(line))
     matches = []
-    clean_line.scan(/\\(begin|end)\{([a-zA-Z0-9_*@-]+)\}|(\\\[|\\\])/) do |b_or_e, env, bracket|
-      matches << if bracket
-                   [bracket == '\\[' ? 'begin' : 'end', '\\[ ... \\]']
+    clean_line.scan(/\\(begin|end)\{([a-zA-Z0-9_*@-]+)\}|(\\\[|\\\])/) do
+      match = Regexp.last_match
+      next if LeeniTexLex.preceding_backslash_count(clean_line, match.begin(0)).odd?
+
+      matches << if match[3]
+                   [match[3] == '\\[' ? 'begin' : 'end', '\\[ ... \\]']
                  else
-                   [b_or_e, env]
+                   [match[1], match[2]]
                  end
     end
     matches
@@ -411,6 +428,7 @@ module LaTeXErrorCatalog
   end
 
   def self.find_best_unclosed_dollar(lines, dollars)
+    return nil if dollars.size > 120
     return dollars.first if dollars.size == 1
 
     best_cand = nil
@@ -458,8 +476,7 @@ module LaTeXErrorCatalog
     start_idx, end_idx = find_paragraph_bounds(lines, err_idx)
     dollars = extract_dollars_in_range(lines, start_idx, end_idx)
 
-    if dollars.size.odd? && !window_capped?(lines, start_idx)
-      cand = find_best_unclosed_dollar(lines, dollars)
+    if dollars.size.odd? && !window_capped?(lines, start_idx) && (cand = find_best_unclosed_dollar(lines, dollars))
       if cand[:currency]
         "Literal '$' in '$#{cand[:currency]}'; escape as '\\$' for currency"
       else
@@ -505,7 +522,8 @@ module LaTeXErrorCatalog
   end
 
   def self.classify(err_text, err_block = [], file: nil, line: nil, junk_dir: nil)
-    text = err_text.to_s
+    text = LeeniTexLex.scrub_utf8(err_text)
+    err_block = Array(err_block).map { |l| LeeniTexLex.scrub_utf8(l) }
     CATALOG.each do |entry|
       match = entry[:pattern].match(text)
       next unless match
@@ -556,7 +574,9 @@ module LaTeXErrorCatalog
   end
 
   def self.extract_root_location(entry, token, hint, file, line, err_block: [])
-    return [Regexp.last_match(1).to_i, Regexp.last_match(2)&.to_i] if hint =~ /opened on line (\d+)(?:\s*\(col\s*(\d+)\))?/i
+    if entry[:id] == :missing_dollar && hint =~ /\AUnclosed '\$' opened on line (\d+)(?:\s*\(col\s*(\d+)\))?/i
+      return [Regexp.last_match(1).to_i, Regexp.last_match(2)&.to_i]
+    end
 
     if entry[:id] == :misplaced_alignment_tab
       col = extract_misplaced_tab_col(file, line)
@@ -642,7 +662,7 @@ module LaTeXErrorCatalog
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 
-    pos = LaTeXUtils.unescaped_char_index(lines[idx], '&')
+    pos = LaTeXUtils.unescaped_char_index(LaTeXUtils.strip_latex_comments(lines[idx].to_s), '&')
     pos ? pos + 1 : nil
   rescue StandardError
     nil
@@ -658,7 +678,7 @@ module LaTeXErrorCatalog
     idx = line.to_i - 1
     return nil if idx.negative? || idx >= lines.size
 
-    pos = cs_index(lines[idx], token)
+    pos = cs_index(LaTeXUtils.strip_latex_comments(lines[idx].to_s), token)
     pos ? pos + 1 : nil
   rescue StandardError
     nil

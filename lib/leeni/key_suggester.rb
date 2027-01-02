@@ -7,6 +7,7 @@
 # ==============================================================================
 
 require 'find'
+require_relative 'tex_lex'
 
 # Finds the defined key an undefined one was most likely meant to be. A key
 # such as lem:main_result has a category prefix and a name. Confusing the
@@ -38,6 +39,9 @@ module LeeniKeySuggester
   # little), a file that exists under another extension is named outright,
   # and even a short name may take one edit (ref.bib for refs.bib).
   def suggest_file(name, root = '.')
+    name = LeeniTexLex.scrub_utf8(name)
+    return [] if name.empty? || name.include?("\0")
+
     ext = File.extname(name)
     stem = name.delete_suffix(ext).delete_prefix('./')
     by_stem = project_files(root).group_by { |path| path.delete_suffix(File.extname(path)) }

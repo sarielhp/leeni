@@ -246,7 +246,7 @@ module LaTeXDiagnostics
       escaped = Regexp.escape(stem)
       pattern = /
         \\(?:includegraphics\s*\*?\s*(?:\[[^\]]*\])?\s*\{|special\s*\{)
-        [^}]*(?<![A-Za-z0-9_.-])#{escaped}(?:\.[A-Za-z0-9]+)?(?=[},"\s]|\z)
+        [^}]*(?<![A-Za-z0-9_.-])#{escaped}(?:\.[A-Za-z0-9]+)?(?=[}),"\s]|\z)
       /x
       collect_source_candidates.each do |src_file|
         LaTeXUtils.source_lines(src_file).each.with_index(1) do |line, line_no|

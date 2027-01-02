@@ -146,4 +146,26 @@ class TestKeySuggester < LeeniTestBase
       assert_nil found[:no_such_field]
     end
   end
+
+  def test_error_catalog_fuzz_regressions
+    assert_equal [], LaTeXErrorCatalog.parse_env_tags('x \\\\[2ex]')
+    assert_equal [], LaTeXErrorCatalog.parse_env_tags('\\\\begin{center}')
+    assert_equal 4, LaTeXErrorCatalog.cs_index('a \\\\\\foo', '\\foo')
+    assert_equal [], S.suggest_file("foo\0.tex")
+    assert_nil LaTeXErrorCatalog.classify("\xFF".dup.force_encoding('UTF-8'))
+    assert_equal 4, LaTeXErrorCatalog.classify("File `x opened on line 7 (col 2).tex' not found.", [], line: 4)[:root_line]
+
+    Dir.mktmpdir('leeni_errcat_reg') do |dir|
+      file = File.join(dir, 'doc.tex')
+      File.write(file, "text % & \\foo\n\\alpha\n")
+      assert_nil LaTeXErrorCatalog.extract_misplaced_tab_col(file, 1)
+      assert_nil LaTeXErrorCatalog.extract_token_col(file, 1, '\\foo')
+
+      long_dollars = File.join(dir, 'dollars.tex')
+      File.write(long_dollars, "#{'$a' * 4001}\n")
+      t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      LaTeXErrorCatalog.detect_missing_dollar(long_dollars, 1)
+      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0, :<, 1.0
+    end
+  end
 end

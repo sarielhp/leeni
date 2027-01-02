@@ -263,4 +263,46 @@ class TestRelatexSynctex < LeeniTestBase
     end
     assert_equal 2, calls
   end
+
+  def test_finish_relatex_synctex_does_not_record_or_announce_dead_pid
+    in_paper do
+      dead_pid = Process.spawn('ruby', '-e', 'exit 0')
+      Process.wait(dead_pid)
+      b = builder
+      b.instance_variable_set(:@relatex_pid, dead_pid)
+
+      out, = capture_io { b.send(:finish_relatex_synctex, 'ok') }
+
+      refute_path_exists 'junk/relatex_synctex.pid'
+      refute_includes strip_ansi(out), 'relatex SyncTeX running in background'
+      assert_nil b.instance_variable_get(:@relatex_pid)
+    end
+  end
+
+  def test_cache_failure_recovery_clears_and_restarts_relatex_synctex
+    in_paper do
+      b = builder
+      b.instance_variable_set(:@relatex_pid, 12_345)
+      attempts = 0
+      pid_before_restart = :unset
+      restarted = false
+
+      b.define_singleton_method(:quarantine_build) { |_failure| nil }
+      b.define_singleton_method(:announce_recovery) { |_failure, _repeat| nil }
+      b.define_singleton_method(:start_relatex_synctex) do
+        pid_before_restart = @relatex_pid
+        restarted = true
+      end
+      b.define_singleton_method(:run_convergence_loop) do
+        attempts += 1
+        raise LeeniQuarantine::CacheFailure.new('stale aux', 'error', 'junk/err.log') if attempts == 1
+      end
+
+      b.send(:run_convergence_loop_with_recovery)
+
+      assert_equal 2, attempts
+      assert restarted, 'expected start_relatex_synctex to be called during cache recovery'
+      assert_nil pid_before_restart, 'expected @relatex_pid to be cleared before restarting relatex'
+    end
+  end
 end

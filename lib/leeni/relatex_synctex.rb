@@ -192,7 +192,7 @@ module LeeniRelatexSynctex
     def finish_relatex_synctex(result)
       return unless @relatex_pid
 
-      if result == 'ok'
+      if result == 'ok' && LeeniRelatexSynctex.relatex_process?(@relatex_pid)
         # A cache recovery may have cleaned the build directory, pid file included.
         LeeniRelatexSynctex.record(@junk_dir, @relatex_pid)
         return announce_relatex_synctex

@@ -632,9 +632,11 @@ module LatexBuildRuntime
     announce_recovery(e, repeat)
     saved_preview = @preview_failure_log && File.file?(@preview_failure_log) ? File.binread(@preview_failure_log) : nil
     LaTeXUtils.clean_directory('.', false, workspace_dir: @junk_dir)
+    @relatex_pid = nil
     junk_dir_create
     LeeniPlatform.atomic_write(@preview_failure_log, saved_preview) if saved_preview
     sync_bbl_before_compile
+    start_relatex_synctex
     run_convergence_loop_with_recovery
   end
 

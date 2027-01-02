@@ -562,21 +562,28 @@ module LaTeXUtils
   end
 
   # A clean resets the build, not the project's history: project.json survives.
-  def self.remove_workspace(path)
+  def self.remove_workspace(path, marker: nil)
     LeeniRelatexSynctex.stop(path) if defined?(LeeniRelatexSynctex) && File.directory?(path)
     record = LeeniProjectRecord.read(path)
     FileUtils.rm_rf(path)
-    LeeniProjectRecord.write(path, record) if record
+    return unless record
+
+    LeeniProjectRecord.write(path, record)
+    LeeniPlatform.atomic_write(File.join(path, '.leeni_workspace'), "#{marker}\n") if marker
   end
 
   def self.clean_custom_workspace(target_dir, workspace_dir)
     path = File.expand_path(workspace_dir, target_dir)
     return if path == LeeniBuildWorkspace.cache_dir(target_dir)
     return if path == target_dir || target_dir.start_with?(path + File::SEPARATOR)
-    return unless File.file?(File.join(path, '.leeni_workspace'))
-    return unless File.read(File.join(path, '.leeni_workspace')).strip == LeeniBuildWorkspace.project_root(target_dir)
 
-    remove_workspace(path)
+    marker_path = File.join(path, '.leeni_workspace')
+    return unless File.file?(marker_path)
+
+    marker = File.read(marker_path).strip
+    return unless marker == LeeniBuildWorkspace.project_root(target_dir)
+
+    remove_workspace(path, marker: marker)
   end
 
   # The TeX trees kpathsea still searches once --no-env has cleared the

@@ -416,4 +416,24 @@ class TestDestructivePaths < Minitest::Test
       end
     end
   end
+
+  def test_deep_clean_preserves_workspace_marker_for_external_junk_dir
+    Dir.mktmpdir('leeni_custom_ws_clean') do |dir|
+      ext_build = File.join(dir, 'ext_build')
+      repo = File.join(dir, 'repo')
+      FileUtils.mkdir_p(repo)
+      File.write(File.join(repo, 'paper.tex'), 'x')
+      Dir.chdir(repo) do
+        builder = LatexBuilder.new('paper.tex', build_options.merge(junk_dir: '../ext_build'))
+        builder.send(:junk_dir_create)
+        LeeniProjectRecord.start!(ext_build, project: LeeniBuildWorkspace.project_root('.'),
+                                             main_file: 'paper.tex', engine: 'xelatex')
+        LaTeXUtils.clean_directory('.', true, workspace_dir: '../ext_build')
+
+        assert_path_exists File.join(ext_build, '.leeni_workspace')
+        builder.send(:junk_dir_create)
+        assert_path_exists File.join(ext_build, '.leeni_workspace')
+      end
+    end
+  end
 end

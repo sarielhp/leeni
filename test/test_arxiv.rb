@@ -500,4 +500,13 @@ class TestArxivSupport < Minitest::Test
       end
     end
   end
+
+  def test_flattener_unclosed_code_and_bib_braces_are_linear
+    require 'timeout'
+    Timeout.timeout(0.5) do
+      LaTeXFlattener.transform_tex('\mintinline{' * 2000) { |c| c }
+      LaTeXFlattener.drop_bib_calls('\usepackage{' * 2000, biblatex: true, preamble: true)
+    end
+    assert_equal ['foo', 1], [LaTeXFlattener.drop_bib_calls('\usepackage{biblatex}foo', biblatex: false, preamble: true).first, 1]
+  end
 end

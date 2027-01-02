@@ -22,6 +22,7 @@ module LaTeXFlattener
   def self.transform_tex(content)
     output = +''
     missing_ends = Set.new
+    brace_matches = nil
     pos = 0
     chunk_start = 0
 
@@ -31,7 +32,8 @@ module LaTeXFlattener
         pos = start + 1
         next
       end
-      span_end = literal_span_end(content, m, missing_ends)
+      brace_matches ||= build_literal_brace_matches(content) if m[:code_cmd]
+      span_end = literal_span_end(content, m, missing_ends, brace_matches)
       unless span_end
         pos = m.end(0)
         next
@@ -43,7 +45,7 @@ module LaTeXFlattener
     output << yield(content[chunk_start..])
   end
 
-  def self.literal_span_end(content, match, missing_ends)
+  def self.literal_span_end(content, match, missing_ends, brace_matches = nil)
     if (env = match[:env])
       return nil if missing_ends.include?(env)
 
@@ -56,7 +58,7 @@ module LaTeXFlattener
         nil
       end
     elsif match[:code_cmd]
-      inline_code_span_end(content, match.end(0), match[:code_cmd])
+      inline_code_span_end(content, match.end(0), match[:code_cmd], brace_matches)
     else
       match.end(0)
     end
@@ -67,17 +69,17 @@ module LaTeXFlattener
     pos
   end
 
-  def self.inline_code_span_end(content, pos, cmd)
+  def self.inline_code_span_end(content, pos, cmd, brace_matches = nil)
     pos = skip_hspaces(content, pos)
     if cmd == 'mintinline'
-      pos = literal_brace_end(content, pos)
+      pos = literal_brace_end(content, pos, brace_matches)
       return nil unless pos
 
       pos = skip_hspaces(content, pos)
     end
     ch = content[pos]
     return nil unless ch
-    return literal_brace_end(content, pos) if ch == '{'
+    return literal_brace_end(content, pos, brace_matches) if ch == '{'
     return nil if ch.match?(/[\sa-zA-Z]/)
 
     eol = content.index("\n", pos + 1) || content.length
@@ -85,8 +87,30 @@ module LaTeXFlattener
     close && close < eol ? close + 1 : nil
   end
 
-  def self.literal_brace_end(content, start)
+  def self.build_literal_brace_matches(content)
+    matches = {}
+    stack = []
+    i = 0
+    while i < content.length
+      ch = content[i]
+      if ch == '\\'
+        i += 2
+        next
+      end
+      stack << i if ch == '{'
+      matches[stack.pop] = i if ch == '}' && stack.any?
+      i += 1
+    end
+    matches
+  end
+
+  def self.literal_brace_end(content, start, brace_matches = nil)
     return nil unless content[start] == '{'
+
+    if brace_matches
+      close = brace_matches[start]
+      return close ? close + 1 : nil
+    end
 
     depth = 0
     i = start
@@ -380,10 +404,32 @@ module LaTeXFlattener
     nil
   end
 
+  def self.build_comment_aware_brace_matches(text)
+    matches = {}
+    stack = []
+    i = 0
+    while i < text.length
+      ch = text[i]
+      if ch == '%'
+        i = text.index("\n", i) || text.length
+        next
+      end
+      if ch == '\\'
+        i += 2
+        next
+      end
+      stack << i if ch == '{'
+      matches[stack.pop] = i if ch == '}' && stack.any?
+      i += 1
+    end
+    matches
+  end
+
   def self.drop_bib_calls(chunk, biblatex:, preamble:)
     out = +''
     pos = 0
     count = 0
+    brace_matches = chunk.include?('{') ? build_comment_aware_brace_matches(chunk) : {}
     while (match = COMMENT_OR_BIB.match(chunk, pos))
       idx = m_start = match.begin(0)
       out << chunk[pos...idx]
@@ -392,7 +438,8 @@ module LaTeXFlattener
         out << chunk[idx...eol]
         pos = eol
       elsif match[1] && LeeniTexLex.preceding_backslash_count(chunk, m_start).even? && !definition_target?(chunk, m_start)
-        finish, arg = bib_call_extent(chunk, match.end(0), braced: match[1] != 'printbibliography')
+        finish, arg = bib_call_extent(chunk, match.end(0), braced: match[1] != 'printbibliography',
+                                                           brace_matches: brace_matches)
         replacement = bib_call_replacement(match[1], arg, biblatex: biblatex, preamble: preamble)
         out << (replacement || chunk[m_start...finish])
         count += 1 if replacement
@@ -410,7 +457,7 @@ module LaTeXFlattener
   end
 
   # End of a call's optional [..] and (when BRACED) its {..} argument: [end, argument].
-  def self.bib_call_extent(text, index, braced:)
+  def self.bib_call_extent(text, index, braced:, brace_matches: nil)
     cursor = skip_blanks_and_comments(text, index)
     if text[cursor] == '['
       after_opt = balanced_bracket(text, cursor)
@@ -421,6 +468,10 @@ module LaTeXFlattener
     end
     return [index, nil] unless braced && text[cursor] == '{'
 
+    if brace_matches
+      close = brace_matches[cursor]
+      return close ? [close + 1, text[(cursor + 1)...close]] : [index, nil]
+    end
     arg, after = balanced_group(text, cursor)
     arg ? [after, arg] : [index, nil]
   end

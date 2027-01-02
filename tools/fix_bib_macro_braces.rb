@@ -17,6 +17,7 @@
 
 require 'fileutils'
 require 'optparse'
+require_relative '../lib/leeni/platform'
 
 module BibMacroFixer
   DEFAULT_SHORTCUTS = File.expand_path('/home/sariel/papers/bib/shortcuts.bib')
@@ -148,13 +149,17 @@ module BibMacroFixer
   end
 
   def self.apply_changes(target_bib, new_lines, create_backup)
+    raise Errno::ELOOP, "Refusing to write through symlink: #{target_bib}" if File.symlink?(target_bib)
+
     if create_backup
       backup_file = "#{target_bib}.bak.#{Time.now.strftime('%Y%m%d_%H%M%S')}"
-      FileUtils.cp(target_bib, backup_file)
+      raise Errno::ELOOP, "Refusing to write backup through symlink: #{backup_file}" if File.symlink?(backup_file)
+
+      LeeniPlatform.atomic_copy(target_bib, backup_file, preserve_mtime: true)
       puts "Backed up original to: #{backup_file}"
     end
 
-    File.write(target_bib, new_lines.join)
+    LeeniPlatform.atomic_write(target_bib, new_lines.join)
   end
 end
 

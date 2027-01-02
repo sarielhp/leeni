@@ -279,4 +279,12 @@ class TestSecurityHardening < LeeniTestBase
       refute_path_exists File.join(pkg_stage, 'paper.bbl')
     end
   end
+
+  def test_fix_bib_macro_braces_refuses_symlink_target
+    require_relative '../tools/fix_bib_macro_braces'
+    target_bib = File.join(@dir, 'refs.bib')
+    File.symlink(@secret, target_bib)
+    assert_raises(Errno::ELOOP) { BibMacroFixer.apply_changes(target_bib, ["new\n"], false) }
+    assert_equal "TOP-SECRET\n", File.read(@secret)
+  end
 end

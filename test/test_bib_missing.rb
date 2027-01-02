@@ -75,6 +75,7 @@ class TestBibMissing < LeeniTestBase
   def test_output_formats_are_overridden
     options = { bib_missing: true, llm: true, json: true, compile: true, emacs: true, trace: true }
     LatexBibMissing.validate_options!(options, 'leeni')
+    LatexCLI.resolve_effective_options!(options)
     refute(options.values_at(:llm, :json, :compile, :emacs, :trace).any?)
   end
 

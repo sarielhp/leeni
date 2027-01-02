@@ -36,18 +36,13 @@ module LeeniOptionSpecs
     spec(:pass, '--force-file', 'Force using specified .tex file even if it matches exclude_main_tex',
          key: :force_file),
     spec(:pass, '--single-pass', 'Execute a single LaTeX pass only (no BibTeX/Biber or convergence passes)',
-         short: '-u', key: :single_pass,
-         apply: ->(o, _) { o.merge!(single_pass: true, passes: 1, bib: false) }),
+         short: '-u', key: :single_pass),
     spec(:pass, '--passes',
          -> { "Maximum number of compilation passes (1-#{LaTeXUtils::MAX_PASSES}, default: #{LaTeXUtils::DEFAULT_PASSES})" },
          short: '-n', arg: 'NUM', type: Integer, key: :passes, explicit: :explicit_passes, config_key: 'passes',
-         apply: lambda { |o, v|
-           clamped = v.clamp(1, LaTeXUtils::MAX_PASSES)
-           o.merge!(passes: clamped, explicit_passes: true, requested_passes: clamped)
-         }),
+         apply: ->(o, v) { o.merge!(passes: v.clamp(1, LaTeXUtils::MAX_PASSES), explicit_passes: true) }),
     spec(:pass, '--[no-]bib', 'Explicitly enable or skip bibliography pass (default: auto-detect)',
-         short: '-b', key: :bib, explicit: :explicit_bib, config_key: 'bib',
-         apply: ->(o, v) { o.merge!(bib: v, explicit_bib: true, requested_bib: v) }),
+         short: '-b', key: :bib, explicit: :explicit_bib, config_key: 'bib'),
     spec(:pass, '--[no-]index', 'Run makeindex pass when .idx changes (default: false or config)',
          key: :index, explicit: :explicit_index, config_key: 'index'),
     spec(:pass, '--[no-]draft-passes', 'Skip PDF output on passes certain to be followed by another (default: off)',
@@ -275,6 +270,18 @@ module LeeniOptionSpecs
   EXTRA_SAVABLE_MAPPINGS = [
     [:main_file_explicit, 'main_file', :main_file, nil].freeze
   ].freeze
+
+  # Mutually exclusive output-mode flags checked before resolving derived options.
+  OUTPUT_MODE_CLASHES = [
+    [:json, '--json', { llm: '--llm', raw: '--raw', trace: '--trace', score: '--score' }.freeze].freeze
+  ].freeze
+
+  # Shared clash table for bibliography analysis/repair workflows (--bib-missing, --bib-fix).
+  BIB_WORKFLOW_CLASHES = {
+    score: '--score', single_pass: '--single-pass', zip: '--zip', verify: '--verify',
+    arxiv: '--arxiv', meta_only: '--meta', bib_extract: '--bib-extract', sandbox: '--sandbox',
+    make_indep: '--make-indep', deps: '--deps'
+  }.freeze
 
   # Mutually exclusive workflow combinations checked by LatexCLI.validate_exclusive_workflows!.
   WORKFLOW_CLASHES = [

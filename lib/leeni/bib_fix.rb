@@ -13,16 +13,16 @@
 
 require 'fileutils'
 require_relative 'bib_checks'
+require_relative 'option_specs'
 
 class LatexBibFix
   UNDEFINED_MACRO = [/Warning--string name "([^"]+)" is undefined/, /undefined macro "([^"]+)"/].freeze
+  CLASHES = LeeniOptionSpecs::BIB_WORKFLOW_CLASHES.merge(bib_missing: '--bib-missing').freeze
 
   def self.validate_options!(options, prog_name)
     return unless options[:bib_fix]
 
-    clashing = { zip: '--zip', arxiv: '--arxiv', bib_extract: '--bib-extract', bib_missing: '--bib-missing',
-                 meta_only: '--meta', make_indep: '--make-indep', sandbox: '--sandbox', single_pass: '--single-pass' }
-               .select { |key, _| options[key] }.values
+    clashing = CLASHES.select { |key, _| options[key] }.values
     clashing << '--no-bib' if options[:bib] == false
     return if clashing.empty?
 

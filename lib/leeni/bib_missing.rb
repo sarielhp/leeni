@@ -10,25 +10,23 @@
 
 require 'set'
 require 'stringio'
+require_relative 'option_specs'
 
 module LatexBibMissing
-  # --bib-missing prints only the missing keys, so it overrides the output
-  # formats (any of which may come from the config) and refuses the options
-  # that would build no bibliography or run another target instead.
-  CLASHES = { score: '--score', single_pass: '--single-pass', zip: '--zip', verify: '--verify',
-              arxiv: '--arxiv', meta_only: '--meta', bib_extract: '--bib-extract', sandbox: '--sandbox',
-              make_indep: '--make-indep', deps: '--deps' }.freeze
+  # --bib-missing prints only the missing keys, so it refuses options that
+  # would build no bibliography or run another target instead. Output-format
+  # overrides run in LatexCLI.resolve_effective_options! after validation.
+  CLASHES = LeeniOptionSpecs::BIB_WORKFLOW_CLASHES
 
   def self.validate_options!(options, prog_name)
     return unless options[:bib_missing]
 
     clashing = CLASHES.select { |key, _| options[key] }.values
     clashing << '--no-bib' if options[:bib] == false
-    unless clashing.empty?
-      warn "#{prog_name}: error: --bib-missing cannot be combined with #{clashing.join(', ')}"
-      exit 2
-    end
-    options.merge!(compile: false, llm: false, agent: false, json: false, emacs: false, raw: false, trace: false)
+    return if clashing.empty?
+
+    warn "#{prog_name}: error: --bib-missing cannot be combined with #{clashing.join(', ')}"
+    exit 2
   end
 
   # Cited keys the build directory's .bbl does not provide, plus the keys

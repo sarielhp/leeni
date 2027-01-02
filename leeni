@@ -185,34 +185,44 @@ module LatexCLI
   end
 
   def self.validate_output_mode!(options, prog_name)
+    validate_cli_options!(options, prog_name)
+    resolve_effective_options!(options)
+  end
+
+  def self.validate_cli_options!(options, prog_name)
     validate_theme_arg!(options, prog_name)
-    validate_json_clashes!(options, prog_name)
+    validate_output_mode_clashes!(options, prog_name)
     if options[:compile] && options[:emacs_explicit]
       warn "#{prog_name}: error: --compile and --emacs cannot be used together"
       warn '  Use --compile for GNU standard compiler diagnostics (file:line:col: severity: msg)'
       warn '  Use --emacs for AUCTeX integration (TeX parenthesized file stack & l.<line> anchors)'
       exit 2
     end
-    if options[:llm] || options[:json]
-      options[:compile] = true
-      options[:color] = false
-      options[:link] = false
-    end
-    options[:emacs] = false if options[:compile]
     validate_pass_and_config_clashes!(options, prog_name)
     validate_make_indep!(options, prog_name)
     LatexBibMissing.validate_options!(options, prog_name)
     LatexBibFix.validate_options!(options, prog_name)
   end
 
-  def self.validate_json_clashes!(options, prog_name)
-    return unless options[:json]
+  def self.resolve_effective_options!(options)
+    options.merge!(passes: 1, bib: false) if options[:single_pass]
+    options.merge!(compile: true, color: false, link: false) if options[:llm] || options[:json]
+    options[:emacs] = false if options[:compile]
+    return unless options[:bib_missing]
 
-    clash = [[:llm, '--llm'], [:raw, '--raw'], [:trace, '--trace'], [:score, '--score']].find { |key, _| options[key] }
-    return unless clash
+    options.merge!(compile: false, llm: false, agent: false, json: false, emacs: false, raw: false, trace: false)
+  end
 
-    warn "#{prog_name}: error: --json cannot be combined with #{clash[1]}"
-    exit 2
+  def self.validate_output_mode_clashes!(options, prog_name)
+    LeeniOptionSpecs::OUTPUT_MODE_CLASHES.each do |key, label, conflicts|
+      next unless options[key]
+
+      clash = conflicts.find { |other_key, _| options[other_key] }
+      next unless clash
+
+      warn "#{prog_name}: error: #{label} cannot be combined with #{clash[1]}"
+      exit 2
+    end
   end
 
   def self.validate_theme_arg!(options, prog_name)
@@ -225,10 +235,8 @@ module LatexCLI
   end
 
   def self.validate_pass_and_config_clashes!(options, prog_name)
-    bib_req = options.key?(:requested_bib) ? options[:requested_bib] : options[:bib]
-    passes_req = (options[:requested_passes] || options[:passes]).to_i
-    if options[:single_pass] && ((options[:explicit_bib] && bib_req == true) ||
-                                 (options[:explicit_passes] && passes_req > 1))
+    if options[:single_pass] && ((options[:explicit_bib] && options[:bib] == true) ||
+                                 (options[:explicit_passes] && options[:passes].to_i > 1))
       warn "#{prog_name}: error: -u/--single-pass cannot be combined with -b/--bib or -n/--passes > 1"
       exit 2
     end

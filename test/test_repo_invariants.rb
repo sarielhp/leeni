@@ -98,7 +98,8 @@ class TestRepoInvariants < Minitest::Test
       assert_equal 1, st.exitstatus, err
       assert_equal 'paper.tex', JSON.parse(out).dig('build', 'file')
 
-      [%w[-b -u paper.tex], %w[-u -b paper.tex], %w[--json --raw paper.tex]].each do |args|
+      [%w[-b -u paper.tex], %w[-u -b paper.tex], %w[-n 3 -u paper.tex], %w[-u -n 3 paper.tex],
+       %w[--json --raw paper.tex], %w[--bib-fix --deps paper.tex], %w[--bib-fix --score paper.tex]].each do |args|
         _, clash_err, clash_st = Open3.capture3(BIN, *args, chdir: dir)
         assert_equal 2, clash_st.exitstatus, "expected exit 2 for #{args.inspect}: #{clash_err}"
       end

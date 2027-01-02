@@ -144,16 +144,31 @@ class TestAnalyzeLog < LeeniTestBase
     _, _, status_werr = Open3.capture3(BIN, '-s', '-W', '--no-color', '--analyze-log', stdin_data: WARNING_LOG, chdir: @dir)
     assert_equal 1, status_werr.exitstatus
 
-    # --json with TTY stdin emits JSON usage error
+    # --json with TTY stdin emits JSON usage error with matching exit_code 2
     fake_tty = Struct.new(:tty_flag) { def tty? = tty_flag }.new(true)
     json_out, = capture_io do
       assert_equal 2, LeeniLogAnalyzer.run([], { analyze_log: '-', json: true }, stdin: fake_tty)
     end
-    assert_equal 'usage', JSON.parse(json_out)['diagnostics'].first['category']
+    parsed_tty = JSON.parse(json_out)
+    assert_equal 'usage', parsed_tty['diagnostics'].first['category']
+    assert_equal 2, parsed_tty['exit_code']
 
     # Nonexistent target directory returns clean error instead of Errno::ENOENT
     _, err_dir, st_dir = Open3.capture3(BIN, '--analyze-log', 'no_such_dir/paper.tex', stdin_data: CLEAN_LOG, chdir: @dir)
     assert_equal 1, st_dir.exitstatus
     refute_includes err_dir, 'Errno::ENOENT'
+  end
+
+  def test_infer_filename_strips_nul_and_dash_target_order
+    inferred = LeeniLogAnalyzer.infer_filename_from_log("(\0evil.tex\n! Bad", '-')
+    assert_equal 'evil.tex', inferred
+
+    File.write(File.join(@dir, 'paper.tex'), "\\documentclass{article}\n\\begin{document}\n\\typodCommand\n\\end{document}\n")
+    out, err, status = Open3.capture3(BIN, '--analyze-log', '--json', '-', 'paper.tex',
+                                      stdin_data: ERROR_LOG, chdir: @dir)
+    assert_equal 1, status.exitstatus, err
+    assert_empty err
+    parsed = JSON.parse(out)
+    assert_equal 'paper.tex', parsed.dig('build', 'file')
   end
 end

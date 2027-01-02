@@ -225,8 +225,10 @@ module LatexCLI
   end
 
   def self.validate_pass_and_config_clashes!(options, prog_name)
-    if options[:single_pass] && ((options[:explicit_bib] && options[:bib] == true) ||
-                                 (options[:explicit_passes] && options[:passes].to_i > 1))
+    bib_req = options.key?(:requested_bib) ? options[:requested_bib] : options[:bib]
+    passes_req = (options[:requested_passes] || options[:passes]).to_i
+    if options[:single_pass] && ((options[:explicit_bib] && bib_req == true) ||
+                                 (options[:explicit_passes] && passes_req > 1))
       warn "#{prog_name}: error: -u/--single-pass cannot be combined with -b/--bib or -n/--passes > 1"
       exit 2
     end

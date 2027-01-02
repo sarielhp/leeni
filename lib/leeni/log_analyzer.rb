@@ -57,7 +57,8 @@ module LeeniLogAnalyzer
       if stdin.tty?
         msg = '--analyze-log requires a log file path or piped stdin'
         if options[:json]
-          LeeniDiagnosticEngine.new(source, options: options).emit_json_preflight_failure("Error: #{msg}.", category: :usage)
+          LeeniDiagnosticEngine.new(source, options: options)
+                               .emit_json_preflight_failure("Error: #{msg}.", category: :usage, exit_code: 2)
         else
           warn "leeni: #{msg}"
         end
@@ -85,8 +86,9 @@ module LeeniLogAnalyzer
   end
 
   def resolve_document_context(argv, content, source, options)
-    if argv.any?
-      target = argv.first
+    args = argv.first == '-' ? argv[1..] : argv
+    if args.any?
+      target = args.first
       return [File.expand_path(target), detect_tex_in_dir(target, options, content, source)] if File.directory?(target)
 
       dir = File.dirname(target)
@@ -110,10 +112,13 @@ module LeeniLogAnalyzer
   end
 
   def infer_filename_from_log(content, source)
-    match = content.to_s.match(%r{\(\s*(?:\./)?([^()\s"]+\.tex)\b}i)
+    cleaned = content.to_s.delete("\0")
+    match = cleaned.match(%r{\(\s*(?:\./)?([^()\s"]+\.tex)\b}i)
     return File.basename(match[1]) if match
-    return "#{File.basename(source, '.*')}.tex" unless source.empty? || source == '-'
+    return "#{File.basename(source.to_s.delete("\0"), '.*')}.tex" unless source.empty? || source == '-'
 
+    'document.tex'
+  rescue ArgumentError
     'document.tex'
   end
 

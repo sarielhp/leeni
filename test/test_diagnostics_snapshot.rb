@@ -205,6 +205,42 @@ class TestDiagnosticsSnapshot < LeeniTestBase
     assert_equal :overfull_hbox, hbox_item[:type]
   end
 
+  def test_diagnostics_directory_target_resolves_subdir_snapshot
+    sub = File.join(@dir, 'sub')
+    sub_build = File.join(sub, 'build')
+    FileUtils.mkdir_p([@build_dir, sub_build])
+    File.write(File.join(@dir, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
+    File.write(File.join(sub, '.l.jsonc'), JSON.generate('junk_dir' => 'build'))
+    File.write(File.join(@dir, 'paper.tex'), "\\documentclass{article}\n")
+    File.write(File.join(sub, 'paper.tex'), "\\documentclass{article}\n")
+
+    parent_payload = LeeniDiagnosticsSnapshot.build_payload(
+      project_dir: @dir, main_file: 'paper.tex', build_dir: @build_dir,
+      engine: 'xelatex', pdf_path: 'paper.pdf', status: 'ok', success: true, exit_code: 0,
+      final_profile: false, sources: ['paper.tex'], records_by_tier: {}
+    )
+    sub_payload = LeeniDiagnosticsSnapshot.build_payload(
+      project_dir: sub, main_file: 'paper.tex', build_dir: sub_build,
+      engine: 'xelatex', pdf_path: nil, status: 'failed', success: false, exit_code: 1,
+      final_profile: false, sources: ['paper.tex'],
+      records_by_tier: { errors: [{ file: 'paper.tex', line: 1, tier: 'errors', message: 'SUBDIR_ERR' }] }
+    )
+    LeeniDiagnosticsSnapshot.write!(build_dir: @build_dir, main_file: 'paper.tex', payload: parent_payload)
+    LeeniDiagnosticsSnapshot.write!(build_dir: sub_build, main_file: 'paper.tex', payload: sub_payload)
+
+    out, err, st = Open3.capture3(BIN, '--diagnostics', '--no-color', 'sub', chdir: @dir)
+    assert_equal 1, st.exitstatus, err
+    assert_includes out, 'SUBDIR_ERR'
+  end
+
+  def test_single_pass_clashes_are_order_independent
+    [%w[-u -b paper.tex], %w[-b -u paper.tex], %w[-u -n 3 paper.tex], %w[-n 3 -u paper.tex]].each do |args|
+      _, err, st = Open3.capture3(BIN, *args, chdir: @dir)
+      assert_equal 2, st.exitstatus, "expected exit 2 for #{args.inspect}"
+      assert_includes err, 'single-pass'
+    end
+  end
+
   private
 
   def setup_sample_snapshot

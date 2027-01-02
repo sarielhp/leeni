@@ -41,9 +41,13 @@ module LeeniOptionSpecs
     spec(:pass, '--passes',
          -> { "Maximum number of compilation passes (1-#{LaTeXUtils::MAX_PASSES}, default: #{LaTeXUtils::DEFAULT_PASSES})" },
          short: '-n', arg: 'NUM', type: Integer, key: :passes, explicit: :explicit_passes, config_key: 'passes',
-         apply: ->(o, v) { o.merge!(passes: v.clamp(1, LaTeXUtils::MAX_PASSES), explicit_passes: true) }),
+         apply: lambda { |o, v|
+           clamped = v.clamp(1, LaTeXUtils::MAX_PASSES)
+           o.merge!(passes: clamped, explicit_passes: true, requested_passes: clamped)
+         }),
     spec(:pass, '--[no-]bib', 'Explicitly enable or skip bibliography pass (default: auto-detect)',
-         short: '-b', key: :bib, explicit: :explicit_bib, config_key: 'bib'),
+         short: '-b', key: :bib, explicit: :explicit_bib, config_key: 'bib',
+         apply: ->(o, v) { o.merge!(bib: v, explicit_bib: true, requested_bib: v) }),
     spec(:pass, '--[no-]index', 'Run makeindex pass when .idx changes (default: false or config)',
          key: :index, explicit: :explicit_index, config_key: 'index'),
     spec(:pass, '--[no-]draft-passes', 'Skip PDF output on passes certain to be followed by another (default: off)',

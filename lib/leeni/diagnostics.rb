@@ -475,7 +475,7 @@ module LaTeXDiagnostics
   # summarize_and_check_werror printed `errors` and then ignored it, so a run
   # that reported "Errors: 2" still exited 0 -- and -W only ever looked at
   # alerts and warnings, so even that flag could not make an error fatal.
-  def emit_json_preflight_failure(message, category: :preflight_error)
+  def emit_json_preflight_failure(message, category: :preflight_error, exit_code: 1)
     item = Leeni::DiagnosticItem.new(
       file: @filename, line: 0, line_str: '', text: message, err_block: [message], category: category,
       catalog: {}, base_color: :red, tier: 'errors', source: :leeni, synthetic: true
@@ -484,7 +484,7 @@ module LaTeXDiagnostics
     result = LaTeXDiagnosticResult.new(
       build: json_build_report || {},
       success: false,
-      exit_code: 1,
+      exit_code: exit_code,
       pdf_path: nil,
       records: [record],
       summary: { errors: 1, alerts: 0, warnings: 0, whatevers: 0 }

@@ -57,7 +57,10 @@ module LeeniDiagnosticsViewer
 
   def resolve_dir_target(dir, options)
     local = LatexCLI.apply_target_local_config(File.join(dir, 'placeholder.tex'), options)
-    LaTeXUtils.find_main_latex_file(dir, local[:exclude_main_tex], local[:main_file])
+    main = LaTeXUtils.find_main_latex_file(dir, local[:exclude_main_tex], local[:main_file])
+    return nil unless main
+
+    dir == '.' ? main : File.join(dir, main)
   rescue SystemExit
     nil
   end

@@ -222,4 +222,61 @@ class TestSecurityHardening < LeeniTestBase
     File.symlink(@secret, snap)
     assert_nil LeeniDiagnosticsSnapshot.read(@dir, 'paper.tex')
   end
+
+  def test_create_vscode_template_refuses_symlink_dir
+    File.symlink(@outside, File.join(@dir, '.vscode'))
+    assert_raises(Errno::ELOOP) { LaTeXConfig.create_vscode_template!(@dir) }
+    refute_path_exists File.join(@outside, 'tasks.json')
+    refute_path_exists File.join(@outside, 'settings.json')
+  end
+
+  def test_copy_tree_confined_breaks_multiple_self_loops
+    src = File.join(@dir, 'src')
+    FileUtils.mkdir_p(src)
+    File.write(File.join(src, 'a.txt'), "ok\n")
+    File.symlink('.', File.join(src, 'loop-a'))
+    File.symlink('.', File.join(src, 'loop-b'))
+    dest = File.join(@outside, 'loop_dest')
+
+    LaTeXPackagingShared.copy_tree_confined(src, dest, File.realpath(@dir))
+
+    assert_path_exists File.join(dest, 'a.txt')
+    refute_path_exists File.join(dest, 'loop-b', 'loop-b')
+    refute_path_exists File.join(dest, 'loop-a', 'loop-a')
+  end
+
+  def test_arxiv_and_packager_skip_escaping_symlinks
+    Dir.chdir(@dir) do
+      secret_bbl = File.join(@outside, 'secret.bbl')
+      File.write(secret_bbl, "\\begin{thebibliography}{1}\\bibitem{k} SECRET\\end{thebibliography}\n")
+      FileUtils.mkdir_p(%w[biblatex junk])
+      File.symlink(@secret, 'biblatex/evil.sty')
+      File.symlink(@secret, 'paper.pdf')
+      File.symlink(secret_bbl, 'paper.bbl')
+      File.write('paper.tex', "\\documentclass{article}\\begin{document}x\\end{document}\n")
+      File.write('junk/paper.fls',
+                 "PWD #{@dir}\nINPUT #{@dir}/biblatex/evil.sty\n" \
+                 "INPUT /usr/share/texmf/tex/latex/biblatex/biblatex.sty\n")
+
+      builder = legacy_builder('paper.tex', { engine: 'pdflatex' })
+      builder.instance_variable_set(:@junk_dir, File.join(@dir, 'junk'))
+
+      arxiv_stage = File.join(@dir, 'arxiv_stage')
+      FileUtils.mkdir_p(arxiv_stage)
+      arxiv = LatexArxivPackager.new(builder, {})
+      arxiv.define_singleton_method(:harvest_kpsewhich_core_files) { |_h| nil }
+      capture_io do
+        arxiv.send(:stage_biblatex_shield, arxiv_stage)
+        arxiv.send(:stage_bbl, arxiv_stage)
+      end
+      refute_path_exists File.join(arxiv_stage, 'evil.sty')
+      refute_path_exists File.join(arxiv_stage, 'paper.bbl')
+
+      pkg_stage = File.join(@dir, 'pkg_stage')
+      FileUtils.mkdir_p(pkg_stage)
+      capture_io { LatexPackager.new(builder).send(:copy_target_outputs, pkg_stage) }
+      refute_path_exists File.join(pkg_stage, 'paper.pdf')
+      refute_path_exists File.join(pkg_stage, 'paper.bbl')
+    end
+  end
 end

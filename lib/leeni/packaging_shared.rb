@@ -56,7 +56,8 @@ module LaTeXPackagingShared
     return FileUtils.cp(src, dest) unless File.directory?(src)
 
     real_src = realpath_or(src, nil)
-    return unless real_src && visited.add?(real_src)
+    added = real_src && visited.add?(real_src)
+    return unless added
 
     FileUtils.mkdir_p(dest)
     Dir.children(src).sort.each do |entry|
@@ -67,7 +68,17 @@ module LaTeXPackagingShared
       copy_tree_confined(child, File.join(dest, entry), real_cwd, visited)
     end
   ensure
-    visited.delete(real_src) if real_src
+    visited.delete(real_src) if added
+  end
+
+  def confined_output_file?(path, real_cwd, real_junk = nil)
+    return false unless path && File.file?(path)
+
+    real = realpath_or(path, nil)
+    return false unless real
+
+    real == real_cwd || LeeniPlatform.inside?(real, real_cwd) ||
+      (real_junk && (real == real_junk || LeeniPlatform.inside?(real, real_junk)))
   end
 
   # The bibliography pass copies styles/ into the build directory, and TeX

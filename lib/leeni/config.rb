@@ -316,6 +316,8 @@ module LaTeXConfig
 
   def self.create_vscode_template!(dir = '.')
     vscode_dir = File.join(dir, '.vscode')
+    raise Errno::ELOOP, "Refusing to write VS Code config through symlink: #{vscode_dir}" if File.symlink?(vscode_dir)
+
     FileUtils.mkdir_p(vscode_dir)
 
     tasks_path = write_vscode_tasks!(vscode_dir)

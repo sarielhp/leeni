@@ -166,8 +166,13 @@ class LatexArxivPackager
   def stage_bbl(stage_dir)
     bbl_source, bbl_warnings = LaTeXPackagingShared.shipped_bbl(@bfilename, junk_dir)
     bbl_warnings.each { |w| emit_arxiv("[WARN] #{w}", color: :yellow, io: $stderr) }
-    if bbl_source
+    real_cwd = File.realpath(Dir.pwd)
+    real_junk = File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
+    if bbl_source && LaTeXPackagingShared.confined_output_file?(bbl_source, real_cwd, real_junk)
       FileUtils.cp(bbl_source, File.join(stage_dir, "#{@bfilename}.bbl"))
+    elsif bbl_source
+      emit_arxiv("[WARN] #{bbl_source} resolves outside the paper directory; not included in the arXiv package",
+                 color: :yellow, io: $stderr)
     else
       emit_arxiv("[WARN] No bibliography entries found in #{@bfilename}.bbl!", color: :yellow, io: $stderr)
     end
@@ -248,9 +253,15 @@ class LatexArxivPackager
 
     harvest_kpsewhich_core_files(harvested)
 
+    real_cwd = File.realpath(Dir.pwd)
+    real_junk = File.exist?(junk_dir) ? File.realpath(junk_dir) : nil
     harvested.uniq.each do |f|
+      real = LaTeXPackagingShared.realpath_or(f, nil)
+      next unless real && (LaTeXUtils.system_tex_file?(real) ||
+                           LaTeXPackagingShared.confined_output_file?(f, real_cwd, real_junk))
+
       dest = File.join(stage_dir, File.basename(f))
-      FileUtils.cp(f, dest) unless File.exist?(dest)
+      FileUtils.cp(real, dest) unless File.exist?(dest)
     end
   end
 

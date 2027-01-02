@@ -6,6 +6,7 @@ require 'tmpdir'
 require 'fileutils'
 require 'open3'
 require 'json'
+require_relative '../lib/leeni/jsonc_editor'
 
 class TestConfigSave < Minitest::Test
   BIN = File.expand_path('../leeni', __dir__)
@@ -101,5 +102,17 @@ class TestConfigSave < Minitest::Test
       assert_includes out_merged, '# Active leeni Configuration'
       assert_includes out_merged, '"index": true'
     end
+  end
+
+  def test_jsonc_editor_uncomment_tracks_depth_and_strings
+    nested = "{\n  \"sec\": {\n    // \"a\": 1,\n    \"b\": 2\n  }\n}"
+    updated_nested = LeeniJsoncEditor.update_key(nested, 'a', 5)
+    assert_includes updated_nested, '// "a": 1,'
+    assert_match(/\n  "a": 5\n\}\z/, updated_nested)
+
+    block_in_str = "{\n  \"url\": \"/*\",\n  // \"a\": 1,\n  \"b\": 2\n}"
+    updated_str = LeeniJsoncEditor.update_key(block_in_str, 'a', 5)
+    assert_includes updated_str, '  "a": 5,'
+    refute_includes updated_str, '// "a": 1,'
   end
 end

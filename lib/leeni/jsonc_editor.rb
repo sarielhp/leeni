@@ -62,25 +62,61 @@ module LeeniJsoncEditor
     "#{head.rstrip}\n  #{JSON.generate(key)}: #{raw_json_val}\n#{content[close_idx..]}"
   end
 
-  # Only uncomments a single-line `// "key": scalar` placeholder outside /* */ blocks.
+  # Only uncomments a single-line `// "key": scalar` placeholder at root depth outside /* */ blocks.
   def uncomment_default_key(content, open_idx, close_idx, key, json_val)
     scalar = /"(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/
     pat = %r{\A[ \t]*//[ \t]*#{Regexp.escape(JSON.generate(key))}\s*:\s*(?:#{scalar.source}),?}
+    depth = 1
     in_block = false
-    offset = open_idx
-    slice = content[open_idx...close_idx]
-    slice.each_line do |line|
-      if in_block
-        in_block = false if line.include?('*/')
-      elsif line.include?('/*') && !line.include?('*/') && line.index('/*') < (line.index('//') || line.length)
-        in_block = true
-      elsif line.match?(pat)
+    offset = open_idx + 1
+    content[(open_idx + 1)...close_idx].each_line do |line|
+      if depth == 1 && !in_block && line.match?(pat)
         replaced = line.sub(pat) { "  #{JSON.generate(key)}: #{json_val}," }
         return "#{content[0...offset]}#{replaced}#{content[(offset + line.length)..]}"
       end
+      depth, in_block = advance_jsonc_line_state(line, depth, in_block)
       offset += line.length
     end
     nil
+  end
+
+  def advance_jsonc_line_state(line, depth, in_block)
+    i = 0
+    in_string = false
+    while i < line.length
+      if in_block
+        close = line.index('*/', i)
+        return [depth, true] unless close
+
+        in_block = false
+        i = close + 2
+      elsif in_string
+        in_string, i = step_jsonc_string(line, i)
+      else
+        in_block, in_string, depth, i = step_jsonc_code(line, i, in_string, depth)
+        return [depth, false] if i.nil?
+      end
+    end
+    [depth, in_block]
+  end
+
+  def step_jsonc_string(line, idx)
+    ch = line[idx]
+    return [true, idx + 2] if ch == '\\'
+    return [false, idx + 1] if ch == '"'
+
+    [true, idx + 1]
+  end
+
+  def step_jsonc_code(line, idx, in_string, depth)
+    two = line[idx, 2]
+    return [false, false, depth, nil] if two == '//'
+    return [true, false, depth, idx + 2] if two == '/*'
+
+    ch = line[idx]
+    depth += 1 if ch == '{'
+    depth -= 1 if ch == '}'
+    [false, ch == '"' ? true : in_string, depth, idx + 1]
   end
 
   def find_root_open_brace(content)

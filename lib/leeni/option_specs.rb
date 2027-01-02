@@ -346,4 +346,15 @@ module LeeniOptionSpecs
   def self.explicit_defaults
     @explicit_defaults ||= ALL.filter_map(&:explicit).reject { |k| k == :theme_arg }.uniq.to_h { |k| [k, false] }.freeze
   end
+
+  # Pure validator shared by --bib-fix and --bib-missing (no warn/exit here).
+  def self.bib_workflow_clash_error(options, flag_key:, flag_name:, clashes:, prog_name:)
+    return nil unless options[flag_key]
+
+    clashing = clashes.select { |key, _| options[key] }.values
+    clashing << '--no-bib' if options[:bib] == false
+    return nil if clashing.empty?
+
+    "#{prog_name}: error: #{flag_name} cannot be combined with #{clashing.join(', ')}"
+  end
 end

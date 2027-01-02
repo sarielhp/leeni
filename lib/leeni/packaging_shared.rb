@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'set'
 require_relative 'document_sources'
+require_relative 'bib_checks'
 
 module LaTeXPackagingShared
   STYLE_EXTS = LeeniDocumentSources::STYLE_EXTS
@@ -135,8 +136,8 @@ module LaTeXPackagingShared
   # the project tree (copy_preserving_path ships only those).
   def bibliography_sources(bfilename, junk_dir)
     names = recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
+    names += LatexBibChecks.aux_bibdata(junk_dir).map { |s| with_ext(s, '.bib') }
     aux = LaTeXUtils.glob_under(junk_dir, '**/*.aux').map { |f| LaTeXUtils.safe_read(f) }.join("\n")
-    names += aux.scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |s| s.split(',') }.map { |s| with_ext(s, '.bib') }
     names += aux.scan(LaTeXUtils::AUX_BIBSTYLE).flatten.map { |s| with_ext(s, '.bst') }
     names += LaTeXUtils.safe_read(File.join(junk_dir, "#{bfilename}.blg"))
                        .scan(/(?:Found BibTeX data source|Looking for bibtex file)\s+'([^']+)'|Database file #\d+:\s*(\S+)/)
@@ -145,7 +146,7 @@ module LaTeXPackagingShared
   end
 
   def recorded_bcf_datasources(bcf)
-    LaTeXUtils.safe_read(bcf).scan(%r{<bcf:datasource[^>]*>([^<]+)</bcf:datasource>}).flatten.map(&:strip)
+    LatexBibChecks.recorded_bcf_datasources(bcf)
   end
 
   def with_ext(name, ext)

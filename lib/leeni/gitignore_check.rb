@@ -77,11 +77,7 @@ class LeeniGitignore
   end
 
   def local_bibs
-    bib_dirs = @options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS
-    LatexBibChecks.bibliography_sources(@builder.junk_dir, @bfilename).filter_map do |name|
-      path = LatexBibChecks.resolve(name, bib_dirs)
-      path && project_relative(path)
-    end
+    LatexBibChecks.local_bibliography_paths(@builder.junk_dir, @bfilename, bib_dirs: @options[:bib_dirs])
   end
 
   # A file of the project, outside the build directory; nil otherwise.

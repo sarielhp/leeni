@@ -16,6 +16,7 @@ require 'json'
 require 'open3'
 require 'set'
 require_relative 'json_store'
+require_relative 'document_sources'
 require_relative 'bibkit_fixer'
 
 module LatexBibChecks
@@ -27,14 +28,30 @@ module LatexBibChecks
   # The bibliography files the paper names: Biber's datasources from the
   # .bcf, else BibTeX's \bibdata from the .aux.
   def self.bibliography_sources(junk_dir, bfilename)
-    names = LaTeXPackagingShared.recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
-    if names.empty?
-      aux_files = ([File.join(junk_dir, "#{bfilename}.aux")] + LaTeXUtils.glob_under(junk_dir, '**/*.aux')).uniq
-      names = aux_files.select { |f| File.file?(f) }.flat_map do |aux_path|
-        LaTeXUtils.safe_read(aux_path).scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |list| list.split(',') }
-      end
-    end
+    names = recorded_bcf_datasources(File.join(junk_dir, "#{bfilename}.bcf"))
+    names = aux_bibdata(junk_dir, bfilename) if names.empty?
     names.map(&:strip).reject(&:empty?).uniq
+  end
+
+  def self.recorded_bcf_datasources(bcf)
+    LaTeXUtils.safe_read(bcf).scan(%r{<bcf:datasource[^>]*>([^<]+)</bcf:datasource>}).flatten.map(&:strip)
+  end
+
+  def self.aux_bibdata(junk_dir, bfilename = nil)
+    aux_files = LaTeXUtils.glob_under(junk_dir, '**/*.aux')
+    aux_files.unshift(File.join(junk_dir, "#{bfilename}.aux")) if bfilename
+    aux_files.uniq.select { |f| File.file?(f) }.flat_map do |aux_path|
+      LaTeXUtils.safe_read(aux_path).scan(LaTeXUtils::AUX_BIBDATA).flatten.flat_map { |list| list.split(',') }
+    end
+  end
+
+  # Project-relative paths of bibliography files the build uses.
+  def self.local_bibliography_paths(junk_dir, bfilename, bib_dirs: nil)
+    dirs = bib_dirs || LaTeXUtils::DEFAULT_BIB_DIRS
+    bibliography_sources(junk_dir, bfilename).filter_map do |name|
+      path = resolve(name, dirs)
+      path && LeeniDocumentSources.project_relative(path, junk_dir: junk_dir)
+    end
   end
 
   # A name as the paper gives it, found in the project (and its bib_dirs).

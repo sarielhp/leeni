@@ -203,7 +203,7 @@ class LatexPackager
 
     bcf_file = File.join(junk_dir, "#{@bfilename}.bcf")
     if File.file?(bcf_file)
-      LaTeXPackagingShared.recorded_bcf_datasources(bcf_file).each do |ds|
+      LatexBibChecks.recorded_bcf_datasources(bcf_file).each do |ds|
         candidates << ds if File.file?(ds)
       end
     end

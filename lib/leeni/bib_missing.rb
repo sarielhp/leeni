@@ -19,13 +19,11 @@ module LatexBibMissing
   CLASHES = LeeniOptionSpecs::BIB_WORKFLOW_CLASHES
 
   def self.validate_options!(options, prog_name)
-    return unless options[:bib_missing]
+    msg = LeeniOptionSpecs.bib_workflow_clash_error(options, flag_key: :bib_missing, flag_name: '--bib-missing',
+                                                             clashes: CLASHES, prog_name: prog_name)
+    return unless msg
 
-    clashing = CLASHES.select { |key, _| options[key] }.values
-    clashing << '--no-bib' if options[:bib] == false
-    return if clashing.empty?
-
-    warn "#{prog_name}: error: --bib-missing cannot be combined with #{clashing.join(', ')}"
+    warn msg
     exit 2
   end
 

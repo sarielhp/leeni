@@ -48,4 +48,37 @@ module LeeniTexEnv
       ENV.delete(key) if key =~ /\A(?:TEX|BIB|BST|LUA|MF|MP)INPUTS/i
     end
   end
+
+  # Builds BIBINPUTS (and optionally BSTINPUTS) anchored at `root`.
+  def bibliography_search_env(root: Dir.pwd, bib_dirs: nil, include_styles: false, include_bst: false,
+                              no_env: false, expand_env_dirs: false)
+    dirs = [root]
+    dirs << File.join(root, 'styles') if include_styles
+    dirs.concat(Array(bib_dirs).map { |d| File.expand_path(d.to_s.strip, root) })
+    dirs = dirs.uniq.select { |dir| File.directory?(dir) }
+
+    bib_val = build_bib_search_path(dirs, no_env ? '' : ENV.fetch('BIBINPUTS', nil), expand_env_dirs)
+    env = { 'BIBINPUTS' => bib_val }
+    env['BSTINPUTS'] = append_search_path(dirs, no_env ? '' : ENV.fetch('BSTINPUTS', nil)) if include_bst
+    env
+  end
+
+  def build_bib_search_path(dirs, current, expand_env_dirs)
+    return append_search_path(dirs, current) unless expand_env_dirs
+
+    env_dirs = current.to_s.split(File::PATH_SEPARATOR).filter_map do |d|
+      expanded = File.expand_path(d.strip, dirs.first)
+      expanded if File.directory?(expanded)
+    end
+    "#{(dirs + env_dirs).uniq.join(File::PATH_SEPARATOR)}#{File::PATH_SEPARATOR}"
+  end
+
+  # An unset variable keeps the default search after the project directories
+  # (trailing separator); a set one is appended unchanged.
+  def append_search_path(dirs, current)
+    current = current.to_s
+    return "#{dirs.join(File::PATH_SEPARATOR)}#{File::PATH_SEPARATOR}" if current.empty?
+
+    (dirs + [current]).join(File::PATH_SEPARATOR)
+  end
 end

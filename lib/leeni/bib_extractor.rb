@@ -173,17 +173,7 @@ class LaTeXBibExtractor
   end
 
   def build_bibinputs_env
-    search_dirs = [Dir.pwd]
-    Array(@options[:bib_dirs]).each do |d|
-      p = File.expand_path(d.to_s.strip)
-      search_dirs << p if File.directory?(p)
-    end
-    ENV['BIBINPUTS']&.split(File::PATH_SEPARATOR)&.each do |d|
-      p = File.expand_path(d.strip)
-      search_dirs << p if File.directory?(p)
-    end
-    bibinputs_str = search_dirs.uniq.join(File::PATH_SEPARATOR) + File::PATH_SEPARATOR
-    { 'BIBINPUTS' => bibinputs_str }
+    LeeniTexEnv.bibliography_search_env(root: Dir.pwd, bib_dirs: @options[:bib_dirs], expand_env_dirs: true)
   end
 
   def verify_and_install!(stage_file, target_name)

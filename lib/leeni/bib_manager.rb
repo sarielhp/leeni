@@ -378,23 +378,17 @@ class LaTeXBibManager
   # pointed at the project instead of copying styles, .bst and .bib files
   # there: copies go stale, and TeX reads its output directory first.
   def bibliography_search_env
-    root = File.expand_path('.')
-    dirs = [root, File.join(root, 'styles')] +
-           Array(options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS).map { |dir| File.expand_path(dir.to_s, root) }
-    dirs = dirs.uniq.select { |dir| File.directory?(dir) }
-    bst_cur = options[:no_env] ? '' : ENV.fetch('BSTINPUTS', nil)
-    bib_cur = options[:no_env] ? '' : ENV.fetch('BIBINPUTS', nil)
-    { 'BSTINPUTS' => search_path(dirs, bst_cur),
-      'BIBINPUTS' => search_path(dirs, bib_cur) }
+    LeeniTexEnv.bibliography_search_env(
+      root: File.expand_path('.'),
+      bib_dirs: options[:bib_dirs] || LaTeXUtils::DEFAULT_BIB_DIRS,
+      include_styles: true,
+      include_bst: true,
+      no_env: options[:no_env] == true
+    )
   end
 
-  # An unset variable keeps the default search after the project
-  # directories (trailing colon); a set one is appended unchanged.
   def search_path(dirs, current)
-    current = current.to_s
-    return "#{dirs.join(File::PATH_SEPARATOR)}#{File::PATH_SEPARATOR}" if current.empty?
-
-    (dirs + [current]).join(File::PATH_SEPARATOR)
+    LeeniTexEnv.append_search_path(dirs, current)
   end
 
   BIBTEX_STYLE_USED = /^The style file: (\S+)$/

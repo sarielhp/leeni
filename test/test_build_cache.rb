@@ -506,4 +506,13 @@ class TestBuildCache < Minitest::Test
              'stat_cache_hit? must reject entries whose ctime is inside RACY_STAT_WINDOW_NS'
     end
   end
+
+  def test_up_to_date_pipeline_does_not_run_paper_cleanup
+    in_cached_project('refs') do |builder, _bib_path|
+      File.write('paper.aux', "\\relax\n")
+      out, = capture_io { assert builder.send(:execute_compile_pipeline) }
+      assert_includes out, 'All targets (paper.pdf) are up-to-date.'
+      assert_path_exists 'paper.aux', 'cached up-to-date builds must inspect before paper_cleanup mutates files'
+    end
+  end
 end

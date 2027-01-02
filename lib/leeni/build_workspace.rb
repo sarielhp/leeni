@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'fileutils'
 require 'pathname'
 require 'time'
 require_relative 'tmp_space'
@@ -222,5 +223,31 @@ module LeeniBuildWorkspace
     return unless clean[key].is_a?(Array)
 
     clean[key] = clean[key].select { |entry| safe_local_path?(entry, dir) }
+  end
+
+  # A clean resets the build, not the project's history: project.json survives,
+  # and an owned external workspace keeps its .leeni_workspace marker.
+  def reset_workspace(path, marker: nil)
+    LeeniRelatexSynctex.stop(path) if defined?(LeeniRelatexSynctex) && File.directory?(path)
+    record = defined?(LeeniProjectRecord) ? LeeniProjectRecord.read(path) : nil
+    FileUtils.rm_rf(path)
+    return unless record
+
+    LeeniProjectRecord.write(path, record)
+    LeeniPlatform.atomic_write(File.join(path, '.leeni_workspace'), "#{marker}\n") if marker
+  end
+
+  def clean_custom_workspace(target_dir, workspace_dir)
+    path = File.expand_path(workspace_dir, target_dir)
+    return if path == cache_dir(target_dir)
+    return if path == target_dir || target_dir.start_with?(path + File::SEPARATOR)
+
+    marker_path = File.join(path, '.leeni_workspace')
+    return unless File.file?(marker_path)
+
+    marker = File.read(marker_path).strip
+    return unless marker == project_root(target_dir)
+
+    reset_workspace(path, marker: marker)
   end
 end

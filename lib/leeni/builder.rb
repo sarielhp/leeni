@@ -183,7 +183,6 @@ class LatexBuilder
     @relatex_outcome = nil
     setup_environment
     deep_clean if @options[:clean]
-    paper_cleanup
     record_build_start
     @relatex_outcome = @build_result = run_build_steps
     report_preview_failure
@@ -205,6 +204,7 @@ class LatexBuilder
       return 'up_to_date'
     end
 
+    paper_cleanup
     start_relatex_synctex
     snapshot_build_inputs!
     FileUtils.rm_f(File.join(@junk_dir, '.build_state.json'))

@@ -162,6 +162,12 @@ module LeeniRelatexSynctex
       @relatex_pid = LeeniRelatexSynctex.spawn(pass_environment, @junk_dir, @filename, replace_pdf: preview, tag_off:)
     end
 
+    # Clears the previous handle after a workspace clean killed it, then spawns a fresh run.
+    def restart_relatex_synctex
+      @relatex_pid = nil
+      start_relatex_synctex
+    end
+
     # The engine leeni's passes run: XeLaTeX for a preview of a lualatex document
     # whose PDF relatex replaces; the document's engine otherwise.
     def preview_engine(engine)

@@ -639,11 +639,7 @@ module LatexBuildRuntime
   end
 
   def read_raw_build_state(state_file)
-    return nil unless File.file?(state_file)
-
-    JSON.parse(File.read(state_file))
-  rescue StandardError
-    nil
+    LeeniJsonStore.read_hash(state_file)
   end
 
   def read_target_build_state(state_file)

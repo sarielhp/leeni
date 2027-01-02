@@ -15,6 +15,7 @@
 require 'json'
 require 'open3'
 require 'set'
+require_relative 'json_store'
 require_relative 'bibkit_fixer'
 
 module LatexBibChecks
@@ -163,14 +164,12 @@ module LatexBibChecks
   end
 
   def self.read_cache(path)
-    data = JSON.parse(File.read(path))
-    data['format'] == CACHE_FORMAT ? data['files'] : {}
-  rescue StandardError
-    {}
+    data = LeeniJsonStore.read_hash(path)
+    data && data['format'] == CACHE_FORMAT && data['files'].is_a?(Hash) ? data['files'] : {}
   end
 
   def self.write_cache(path, files)
-    LeeniPlatform.atomic_write(path, JSON.generate({ 'format' => CACHE_FORMAT, 'files' => files }))
+    LeeniJsonStore.write_hash(path, { 'format' => CACHE_FORMAT, 'files' => files })
   rescue SystemCallError
     nil
   end

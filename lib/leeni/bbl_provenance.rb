@@ -17,6 +17,8 @@ require 'open3'
 
 require_relative 'utils'
 
+require_relative 'json_store'
+
 module LeeniBblProvenance
   RECORD = '.bbl_inputs.json'
   BIBER_SOURCE = /INFO - Found \S+ data source '([^']+)'/
@@ -96,11 +98,7 @@ module LeeniBblProvenance
   end
 
   def read_raw(file)
-    return nil unless File.file?(file)
-
-    JSON.parse(File.read(file))
-  rescue StandardError
-    nil
+    LeeniJsonStore.read_hash(file)
   end
 
   def target_entry(dir, bbl)

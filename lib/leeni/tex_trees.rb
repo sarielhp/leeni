@@ -17,6 +17,8 @@ require_relative 'platform'
 # defined them; the cached answer holds while kpsewhich and those files are
 # unchanged. The user's TeX variables are cleared for the run (`env`), so
 # kpathsea reads only the installation's own configuration.
+require_relative 'json_store'
+
 module LeeniTexTrees
   module_function
 
@@ -52,17 +54,18 @@ module LeeniTexTrees
   def stamps(paths) = paths.to_h { |path| [path, File.mtime(path).to_f] }
 
   def read_cache(kpsewhich)
-    data = JSON.parse(File.binread(cache_file))
-    return nil unless data['kpsewhich'] == kpsewhich && data['stamps'] == stamps(data['stamps'].keys)
+    data = LeeniJsonStore.read_hash(cache_file)
+    return nil unless data && data['kpsewhich'] == kpsewhich && data['stamps'].is_a?(Hash)
+    return nil unless data['stamps'] == stamps(data['stamps'].keys)
 
     data['trees']
-  rescue SystemCallError, JSON::ParserError, NoMethodError, TypeError
+  rescue SystemCallError, TypeError
     nil
   end
 
   def write_cache(kpsewhich, cnf_files, found)
     data = { 'kpsewhich' => kpsewhich, 'stamps' => stamps([kpsewhich, *cnf_files]), 'trees' => found }
-    LeeniPlatform.atomic_write(cache_file, JSON.generate(data))
+    LeeniJsonStore.write_hash(cache_file, data)
   rescue SystemCallError
     nil
   end

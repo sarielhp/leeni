@@ -13,6 +13,7 @@ require 'digest'
 require 'json'
 require 'time'
 require_relative 'version'
+require_relative 'json_store'
 require_relative 'platform'
 require_relative 'build_workspace'
 
@@ -59,13 +60,8 @@ module LeeniDiagnosticsSnapshot
   def read(build_dir, main_file)
     return nil unless exist?(build_dir, main_file)
 
-    p = path(build_dir, main_file)
-    return nil if File.size(p) > MAX_SNAPSHOT_BYTES
-
-    data = JSON.parse(File.read(p))
+    data = LeeniJsonStore.read_hash(path(build_dir, main_file), max_bytes: MAX_SNAPSHOT_BYTES)
     valid_snapshot?(data) ? data : nil
-  rescue JSON::ParserError, SystemCallError
-    nil
   end
 
   def valid_snapshot?(data)

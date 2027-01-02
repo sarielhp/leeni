@@ -14,6 +14,7 @@
 require 'fileutils'
 require 'json'
 require 'time'
+require_relative 'json_store'
 require_relative 'version'
 
 module LeeniProjectRecord
@@ -29,18 +30,12 @@ module LeeniProjectRecord
   end
 
   def read(build_dir)
-    file = path(build_dir)
-    return nil unless File.file?(file)
-
-    data = JSON.parse(File.read(file))
-    data.is_a?(Hash) ? data : nil
-  rescue JSON::ParserError, SystemCallError
-    nil
+    LeeniJsonStore.read_hash(path(build_dir))
   end
 
   # Write-then-rename, so a reader never sees a half-written record.
   def write(build_dir, record)
-    LeeniPlatform.atomic_write(path(build_dir), JSON.pretty_generate(record))
+    LeeniJsonStore.write_hash(path(build_dir), record, pretty: true)
     record
   rescue SystemCallError
     nil

@@ -9,9 +9,15 @@
 # ==============================================================================
 
 require 'digest'
+require_relative 'json_store'
 
 module LeeniBuildState
   RACY_STAT_WINDOW_NS = 2_100_000_000
+  STATE_FILE = '.build_state.json'
+
+  def self.state_path(junk_dir) = File.join(junk_dir, STATE_FILE)
+  def self.read(junk_dir) = LeeniJsonStore.read_hash(state_path(junk_dir))
+  def self.write(junk_dir, data) = LeeniJsonStore.write_hash(state_path(junk_dir), data)
 
   private
 

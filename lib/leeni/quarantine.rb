@@ -16,6 +16,8 @@ require_relative 'platform'
 require_relative 'build_workspace'
 require_relative 'version'
 
+require_relative 'json_store'
+
 module LeeniQuarantine
   # Raised by the pass gate when the first error of a failed pass lies in a
   # generated file; the pipeline catches it, stores a case, cleans and retries.
@@ -166,13 +168,7 @@ module LeeniQuarantine
   end
 
   def read_manifest_safe(dir)
-    path = File.join(dir, 'manifest.json')
-    return nil unless File.file?(path)
-
-    data = JSON.parse(File.read(path))
-    data.is_a?(Hash) ? data : nil
-  rescue JSON::ParserError, SystemCallError
-    nil
+    LeeniJsonStore.read_hash(File.join(dir, 'manifest.json'))
   end
 
   def clear!

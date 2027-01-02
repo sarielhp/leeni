@@ -486,12 +486,8 @@ class LatexBuilder
         nil
       end }
     end
-    state = begin
-      JSON.parse(File.read(File.join(@junk_dir, '.build_state.json')))
-    rescue StandardError
-      nil
-    end
-    return unless state.is_a?(Hash)
+    state = LeeniBuildState.read(@junk_dir)
+    return unless state
 
     bib_manager.last_bib_citations ||= state['citations'] if state['citations'].is_a?(Array)
     bib_manager.last_bib_sources ||= state['sources'] if state['sources'].is_a?(Hash)
@@ -530,13 +526,13 @@ class LatexBuilder
     idx_file = File.join(@junk_dir, "#{@bfilename}.idx")
     state['idx_sha'] = Digest::SHA256.file(idx_file).hexdigest if File.file?(idx_file)
 
-    state_file = File.join(@junk_dir, '.build_state.json')
+    state_file = LeeniBuildState.state_path(@junk_dir)
     existing = read_raw_build_state(state_file)
     targets = existing.is_a?(Hash) && existing['targets'].is_a?(Hash) ? existing['targets'].dup : {}
     targets["#{@bfilename}.pdf"] = state
     combined = state.merge('targets' => targets)
 
-    LeeniPlatform.atomic_write(state_file, JSON.generate(combined))
+    LeeniBuildState.write(@junk_dir, combined)
   rescue StandardError => e
     warn "Warning: Could not save build state: #{e.message}" if @options[:verbose]
   end
@@ -576,15 +572,8 @@ class LatexBuilder
 
   def export_dependencies
     deps = []
-    state_file = File.join(@junk_dir, '.build_state.json')
-    if File.exist?(state_file)
-      state = begin
-        JSON.parse(File.read(state_file))
-      rescue StandardError
-        nil
-      end
-      deps = state['sources'].keys if state.is_a?(Hash) && state['sources'].is_a?(Hash)
-    end
+    state = LeeniBuildState.read(@junk_dir)
+    deps = state['sources'].keys if state && state['sources'].is_a?(Hash)
 
     fls_file = File.join(@junk_dir, "#{@bfilename}.fls")
     deps = extract_fls_dependencies(fls_file) + external_fls_dependencies(fls_file) if deps.empty? && File.exist?(fls_file)

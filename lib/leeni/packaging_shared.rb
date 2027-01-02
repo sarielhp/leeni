@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'open3'
 require 'set'
 require_relative 'document_sources'
 require_relative 'bib_checks'
@@ -166,6 +167,38 @@ module LaTeXPackagingShared
   def archive_candidate_path(zip_filename)
     absolute = File.expand_path(zip_filename)
     File.join(File.dirname(absolute), ".#{File.basename(absolute, '.zip')}.tmp.#{Process.pid}.zip")
+  end
+
+  # Injects `\input@path` before the first \documentclass/\RequirePackage/\input line.
+  def inject_input_path(content, path_expr, skip_if_present: false)
+    return content if skip_if_present && content.include?('input@path')
+
+    definition = if content.include?('input@path')
+                   "\\providecommand\\input@path{}\n\\g@addto@macro\\input@path{#{path_expr}}"
+                 else
+                   "\\def\\input@path{#{path_expr}}"
+                 end
+    lines = content.lines
+    index = lines.find_index { |line| line =~ /^\s*\\(documentclass|RequirePackage|input)/ } || 0
+    lines.insert(index, "\\makeatletter\n#{definition}\n\\makeatother\n").join
+  end
+
+  # Zips `stage_dir` into a temp candidate archive alongside `zip_filename`.
+  # Returns [candidate_path, nil, nil] on success or [false, reason, output] on failure.
+  def create_zip_from_dir(stage_dir, zip_filename, excluded: [], drop_nested: false)
+    return [false, :missing_zip, nil] unless LaTeXUtils.command_available?('zip')
+
+    candidate = archive_candidate_path(zip_filename)
+    FileUtils.rm_f(candidate)
+    drop_nested_archives!(stage_dir) if drop_nested
+    args = excluded.empty? ? [] : ['-x', *excluded]
+    out, status = Open3.capture2e('zip', '-q', '-r', candidate, '.', *args, chdir: stage_dir)
+    valid = status.success? && File.file?(candidate) && File.size(candidate).positive?
+    return [candidate, nil, nil] if valid
+
+    [false, :zip_failed, out]
+  ensure
+    FileUtils.rm_f(candidate) if candidate && !valid && File.file?(candidate)
   end
 
   def realpath_or(path, fallback)

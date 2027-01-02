@@ -305,14 +305,7 @@ class LatexIndependizer
   end
 
   def inject_search_path(content)
-    definition = if content.include?('input@path')
-                   "\\providecommand\\input@path{}\n\\g@addto@macro\\input@path{{#{STYLES_DIR}/}}"
-                 else
-                   "\\def\\input@path{{#{STYLES_DIR}/}}"
-                 end
-    lines = content.lines
-    index = lines.find_index { |line| line =~ /^\s*\\(documentclass|RequirePackage|input)/ } || 0
-    lines.insert(index, "\\makeatletter\n#{definition}\n\\makeatother\n").join
+    LaTeXPackagingShared.inject_input_path(content, "{#{STYLES_DIR}/}")
   end
 
   def current_content(plan, rel)
@@ -428,26 +421,16 @@ class LatexIndependizer
 
   def copy_project_to(tmpdir)
     junk = File.expand_path(@builder.junk_dir)
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: tmpdir, junk_dir: @builder.junk_dir)
     Dir.children('.').each do |entry|
       next if SKIP_IN_SANDBOX.include?(entry) || File.extname(entry).casecmp?('.zip')
       next if File.expand_path(entry) == junk
 
-      copy_sandbox_entry(entry, File.join(tmpdir, entry))
+      stager.copy_preserving_path(entry, recursive: true)
     end
     pdf = "#{@bfilename}.pdf"
     delivered = @builder.respond_to?(:delivered_pdf) ? @builder.delivered_pdf : File.join(@builder.junk_dir, pdf)
-    FileUtils.cp(delivered, File.join(tmpdir, pdf)) if delivered && File.file?(delivered) && !File.file?(File.join(tmpdir, pdf))
-  end
-
-  def copy_sandbox_entry(src, dest)
-    return if File.symlink?(src) && !File.exist?(src)
-
-    if File.directory?(src) && !File.symlink?(src)
-      FileUtils.mkdir_p(dest)
-      Dir.children(src).each { |child| copy_sandbox_entry(File.join(src, child), File.join(dest, child)) }
-    elsif File.file?(src)
-      FileUtils.cp(src, dest)
-    end
+    stager.copy_confined_file(delivered, pdf) if delivered && File.file?(delivered) && !File.file?(File.join(tmpdir, pdf))
   end
 
   # --------------------------------------------------------------- backup

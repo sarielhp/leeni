@@ -45,7 +45,6 @@ module LatexBundler
     utils.rb
     cache_pruner.rb
     doctor.rb
-    report.rb
     help_manual.rb
     cli_help.rb
     diagnostic_record.rb
@@ -104,6 +103,7 @@ module LatexBundler
     bib_extractor.rb
     bib_fix.rb
     packaging_shared.rb
+    report.rb
     packager.rb
     arxiv.rb
     sandbox.rb

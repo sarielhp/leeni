@@ -259,24 +259,15 @@ class LatexArxivPackager
   end
 
   def build_arxiv_zip(stage_dir, zip_filename)
-    unless LaTeXUtils.command_available?('zip')
+    candidate, reason, zip_out = LaTeXPackagingShared.create_zip_from_dir(stage_dir, zip_filename, drop_nested: true)
+    return candidate if candidate
+
+    if reason == :missing_zip
       emit_arxiv("[ERROR] 'zip' command not found in PATH! Cannot create archive.", color: :red, bright: true, io: $stderr)
-      return false
+    else
+      emit_arxiv("[FAIL] Failed to create #{zip_filename}: #{zip_out}", color: :red, bright: true, io: $stderr)
     end
-
-    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
-    FileUtils.rm_f(candidate)
-    LaTeXPackagingShared.drop_nested_archives!(stage_dir)
-    zip_out, status = Dir.chdir(stage_dir) do
-      Open3.capture2e('zip', '-q', '-r', candidate, '.')
-    end
-    valid = status.success? && File.file?(candidate) && File.size(candidate).positive?
-    return candidate if valid
-
-    emit_arxiv("[FAIL] Failed to create #{zip_filename}: #{zip_out}", color: :red, bright: true, io: $stderr)
     false
-  ensure
-    FileUtils.rm_f(candidate) if candidate && !valid && File.file?(candidate)
   end
 
   def metadata_candidate_path(meta_filename)

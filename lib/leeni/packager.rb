@@ -76,8 +76,8 @@ class LatexPackager
       return false
     end
 
-    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
-    return false unless zip_directory(sandbox.paper_dir, candidate, zip_filename, '*.synctex.gz', '*.bak')
+    candidate = zip_directory(sandbox.paper_dir, zip_filename, '*.synctex.gz', '*.bak')
+    return false unless candidate
 
     File.rename(candidate, zip_filename)
     announce_zip(zip_filename)
@@ -85,18 +85,16 @@ class LatexPackager
     FileUtils.rm_f(candidate) if candidate && File.file?(candidate)
   end
 
-  def zip_directory(dir, candidate, zip_filename, *excluded)
-    unless LaTeXUtils.command_available?('zip')
-      warn Rainbow("[ERROR] 'zip' command not found in PATH! Cannot create archive.").red.bright
-      return false
-    end
+  def zip_directory(dir, zip_filename, *excluded)
+    candidate, reason, out = LaTeXPackagingShared.create_zip_from_dir(dir, zip_filename, excluded: excluded)
+    return candidate if candidate
 
-    FileUtils.rm_f(candidate)
-    args = excluded.empty? ? [] : ['-x', *excluded]
-    out, status = Open3.capture2e('zip', '-q', '-r', candidate, '.', *args, chdir: dir)
-    return true if status.success? && File.file?(candidate) && File.size(candidate).positive?
-
-    warn Rainbow("[FAIL] Failed to create #{zip_filename}: #{out}").red.bright
+    msg = if reason == :missing_zip
+            "[ERROR] 'zip' command not found in PATH! Cannot create archive."
+          else
+            "[FAIL] Failed to create #{zip_filename}: #{out}"
+          end
+    warn Rainbow(msg).red.bright
     false
   end
 
@@ -281,13 +279,9 @@ class LatexPackager
   end
 
   def stage_and_create_zip(zip_filename)
-    candidate = LaTeXPackagingShared.archive_candidate_path(zip_filename)
-    succeeded = LeeniTmp.mktmpdir('zip-stage') do |stage_dir|
-      stage_into(stage_dir) && zip_directory(stage_dir, candidate, zip_filename)
+    LeeniTmp.mktmpdir('zip-stage') do |stage_dir|
+      stage_into(stage_dir) && zip_directory(stage_dir, zip_filename)
     end
-    succeeded ? candidate : false
-  ensure
-    FileUtils.rm_f(candidate) if candidate && !succeeded && File.file?(candidate)
   end
 
   def copy_target_outputs(stage_dir)
@@ -311,20 +305,8 @@ class LatexPackager
 
   def inject_style_search_path(content, has_styles)
     return content unless @options[:inject_styles] && has_styles
-    return content if content.include?('input@path') && !@options[:zip_alone]
 
-    definition = if content.include?('input@path')
-                   "\\providecommand\\input@path{}\n\\g@addto@macro\\input@path{{styles/}{./}}"
-                 else
-                   '\\def\\input@path{{styles/}{./}}'
-                 end
-    inject_into_tex(content, "\\makeatletter\n#{definition}\n\\makeatother\n")
-  end
-
-  def inject_into_tex(content, injection)
-    lines = content.lines
-    insert_idx = lines.find_index { |l| l =~ /^\s*\\(documentclass|RequirePackage|input)/ } || 0
-    lines.insert(insert_idx, injection).join
+    LaTeXPackagingShared.inject_input_path(content, '{styles/}{./}', skip_if_present: !@options[:zip_alone])
   end
 
   def stage_styles(styles, stage_dir)

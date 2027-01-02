@@ -16,6 +16,7 @@ require 'open3'
 require 'time'
 require_relative 'tmp_space'
 require_relative 'document_sources'
+require_relative 'packaging_shared'
 require_relative 'utils'
 require_relative 'build_workspace'
 require_relative 'quarantine'
@@ -84,12 +85,13 @@ module LeeniReport
   def copy_build_files(build_dir, dest)
     return [] unless File.directory?(build_dir)
 
+    FileUtils.mkdir_p(dest)
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: dest, junk_dir: build_dir)
     BUILD_FILE_PATTERNS.flat_map { |pat| Dir.glob(pat, File::FNM_DOTMATCH, base: build_dir) }.uniq.sort.each do |rel|
       src = File.join(build_dir, rel)
       next if File.symlink?(src) || !File.file?(src) || File.size(src) > MAX_FILE_BYTES
 
-      FileUtils.mkdir_p(dest)
-      FileUtils.cp(src, File.join(dest, rel))
+      stager.copy_confined_file(src, rel)
     end
   end
 
@@ -116,11 +118,12 @@ module LeeniReport
   end
 
   def copy_sources(build_dir, target, dest)
+    FileUtils.mkdir_p(dest)
+    stager = LaTeXPackagingShared::Stager.new(stage_dir: dest, junk_dir: build_dir)
     project_inputs(build_dir, target).each do |rel|
       next if File.size(rel) > MAX_FILE_BYTES
 
-      FileUtils.mkdir_p(File.dirname(File.join(dest, rel)))
-      FileUtils.cp(rel, File.join(dest, rel))
+      stager.copy_preserving_path(rel)
     end
   end
 

@@ -243,4 +243,24 @@ class TestArxivAbstract < Minitest::Test
     assert_equal 'hrefutext', LaTeXArxivAbstract.format_for_arxiv('\\\\href{u}{text}')
     refute_includes LaTeXArxivAbstract.format_for_arxiv('\\\\ensuremath{x}'), '$'
   end
+
+  def test_root_dir_local_sty_and_require_package_discovery
+    Dir.mktmpdir('root-sty-') do |dir|
+      File.write(File.join(dir, 'rootpkg.sty'), "\\newcommand{\\RootPkgMacro}{OK}\n")
+      File.write(File.join(dir, 'optpkg.sty'), "\\newcommand{\\OptPkgMacro}{OK}\n")
+      File.write(File.join(dir, 'reqpkg.sty'), "\\newcommand{\\ReqPkgMacro}{OK}\n")
+      File.write(File.join(dir, 'paper.tex'), <<~'TEX')
+        \documentclass{article}
+        \usepackage{rootpkg}
+        \usepackage [a4paper]{optpkg}
+        \RequirePackage {reqpkg}
+        \begin{document}Hi.\end{document}
+      TEX
+
+      defs = LaTeXMetaExtractor.definitions_source('paper.tex', dir)
+      assert_includes defs, '\RootPkgMacro'
+      assert_includes defs, '\OptPkgMacro'
+      assert_includes defs, '\ReqPkgMacro'
+    end
+  end
 end

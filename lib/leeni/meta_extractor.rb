@@ -220,7 +220,7 @@ module LaTeXMetaExtractor
 
   STYLE_SEARCH_DIRS = ['', 'styles', 'macros', 'pkg', 'packages'].freeze
   MAX_LOCAL_STY_BYTES = 131_072
-  PACKAGE_LOAD_RE = /\\(?:use|Require)package\*?(?:\[[^\]]*\])?\{([^}]+)\}/
+  PACKAGE_LOAD_RE = /\\(?:usepackage|RequirePackage)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/
 
   # The main file with its \input, \include, and local project .sty files
   # inlined, comments kept, so macros in preamble/style files are seen.
@@ -257,7 +257,10 @@ module LaTeXMetaExtractor
   def self.package_style_paths(source, base_dir)
     names = strip_tex_comments(LeeniTexLex.scrub_utf8(source)).scan(PACKAGE_LOAD_RE).flat_map { |m| m[0].split(',') }
     names.map(&:strip).reject(&:empty?).flat_map do |pkg|
-      STYLE_SEARCH_DIRS.map { |dir| File.expand_path(File.join(dir, "#{pkg}.sty"), base_dir) }
+      STYLE_SEARCH_DIRS.map do |dir|
+        rel = dir.empty? ? "#{pkg}.sty" : File.join(dir, "#{pkg}.sty")
+        File.expand_path(rel, base_dir)
+      end
     end
   end
 
